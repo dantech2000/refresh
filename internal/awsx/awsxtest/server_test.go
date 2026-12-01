@@ -27,6 +27,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/encoding/cbor"
 	"github.com/google/go-cmp/cmp"
@@ -442,7 +443,7 @@ func TestInjectedCodeStatus(t *testing.T) {
 		{fleettest.STSGetCallerIdentity, fleettest.Fault{Code: "ExpiredTokenException"}, func(c *clients) error {
 			_, err := c.sts.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 			return err
-		}, wireError{"ExpiredTokenException", generic}, 403, false},
+		}, wireError{"ExpiredTokenException", is[*ststypes.ExpiredTokenException]}, 403, false},
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%s/%s/%d", tt.op, tt.fault.Code, tt.fault.Status), func(t *testing.T) {
