@@ -210,8 +210,22 @@ func (b *Live) add(h *change.Handle, key state.Key, elsewhere bool, r change.Res
 	e := &entry{id: b.nextChange, key: key, handle: h, elsewhere: elsewhere, resource: r, view: h.View()}
 	b.entries = append(b.entries, e)
 	b.byCluster[key] = append(b.byCluster[key], e.id)
+	// The watch may have attached already: a state that shows its steps
+	// has its line in the feed too.
+	b.announceLocked(e)
 	b.wg.Go(func() { b.follow(e) })
 	return e
+}
+
+// announceLocked names a watch in the feed, once, when the view of its
+// entry shows that it attached to the update: then it is a change. The
+// caller holds b.mu, and has set the view under the same lock.
+func (b *Live) announceLocked(e *entry) {
+	if !e.elsewhere || e.announced || len(e.view.Steps) == 0 {
+		return
+	}
+	e.announced = true
+	b.say(e.key, view.Progress, "watching a change started elsewhere: "+e.resource.String())
 }
 
 // follow reads the handle on every change and publishes it, and at the
@@ -249,12 +263,7 @@ func (b *Live) store(e *entry, after uint64) (uint64, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	e.view = v
-	if e.elsewhere && !e.announced && len(v.Steps) > 0 {
-		// The watch attached to the update: it is a change, and the feed
-		// says so once.
-		e.announced = true
-		b.say(e.key, view.Progress, "watching a change started elsewhere: "+e.resource.String())
-	}
+	b.announceLocked(e)
 	if len(entries) > 0 {
 		e.log = appendLog(e.log, entries)
 		after = entries[len(entries)-1].Seq
