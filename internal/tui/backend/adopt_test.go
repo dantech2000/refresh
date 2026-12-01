@@ -61,7 +61,7 @@ func TestAddNamesAWatchThatHasAttached(t *testing.T) {
 	}
 
 	b.mu.Lock()
-	e := b.add(h, state.Key{Region: region, Name: "prod"}, true, r)
+	b.add(h, state.Key{Region: region, Name: "prod"}, true, r)
 	st := b.build()
 	b.mu.Unlock()
 	const want = "watching a change started elsewhere: nodegroup web"
@@ -71,10 +71,13 @@ func TestAddNamesAWatchThatHasAttached(t *testing.T) {
 	if len(st.Feed) != 1 || st.Feed[0].Text != want {
 		t.Fatalf("feed = %+v, want one line %q", st.Feed, want)
 	}
-	b.store(e, 0)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if len(b.feed) != 1 {
-		t.Errorf("feed after the next read = %+v, want one line", b.feed)
+	// The first read of the handle fills the log, and adds no second line.
+	for len(st.Changes[0].Log) == 0 {
+		if st, err = b.Next(t.Context(), st.Version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(st.Feed) != 1 {
+		t.Errorf("feed after the next read = %+v, want one line", st.Feed)
 	}
 }
