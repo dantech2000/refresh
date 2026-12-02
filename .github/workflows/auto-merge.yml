@@ -3,17 +3,27 @@ name: Auto-merge Dependabot PRs
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # The auto-merge job decides once per head commit. When a check fails,
+  # it fails too, and a rerun of the check that passes would not merge
+  # the PR. The recheck job, below, reruns that decision. It runs when a
+  # check workflow of a Dependabot branch ends, also after a rerun, and
+  # once a day.
+  workflow_run:
+    workflows: [Test, Lint, Docs]
+    types: [completed]
+    branches: ["dependabot/**"]
+  schedule:
+    - cron: "41 7 * * *" # daily, after Dependabot's Monday 06:00 run
+  workflow_dispatch:
 
 # A new push to the PR starts a new run, which decides on its own head
-# commit; the superseded run stops polling.
+# commit; the superseded run stops polling. Rechecks share one group and
+# queue: each one reads every open Dependabot PR again.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'recheck' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-permissions:
-  contents: write
-  pull-requests: write
-  checks: read
+permissions: {}
 
 jobs:
   auto-merge:
@@ -21,7 +31,13 @@ jobs:
     # Above the 40-minute wait for the checks below, which covers Race stress
     # (25-minute timeout) and the time a job can spend in the queue.
     timeout-minutes: 45
-    if: github.actor == 'dependabot[bot]'
+    # A rerun keeps the event and the actor of the first run, so a rerun
+    # that the recheck job asks for passes this test.
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
 
     steps:
       # fetch-metadata v2.4+ verifies the Dependabot commit signature by shelling
@@ -164,9 +180,8 @@ jobs:
           # mergeability and this call — a real race whenever several Dependabot
           # PRs are in flight at once (it stranded #115). The failure is transient:
           # GitHub recomputes the merge on the next attempt. A retry matters more
-          # here than elsewhere because nothing re-drives a stranded PR — this
-          # workflow only fires on opened/synchronize/reopened, so a PR that loses
-          # the race sits open until someone merges it by hand.
+          # here than elsewhere: a PR that loses the race stays open until the
+          # recheck job reruns this one, at the latest the next day.
           for attempt in 1 2 3 4 5; do
             if gh pr merge "$PR" --squash --delete-branch --match-head-commit "$HEAD_SHA"; then
               echo "Merged on attempt ${attempt}."
@@ -208,3 +223,75 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           gh pr comment "$PR" --body "⚠️ This Dependabot PR requires manual review (a GitHub Actions bump, a major version update, or a non-version change)."
+
+  # recheck reruns the failed auto-merge job of an open Dependabot PR once
+  # no other check of its head commit fails or is pending, at most twice.
+  # The rerun keeps the pull_request event, Dependabot's permissions, and
+  # the head commit of the first run, so it decides with the same rules:
+  # the metadata, the wait for every check, and --match-head-commit. This job checks out
+  # nothing and runs no code of a PR: it reads checks and requests reruns.
+  recheck:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      pull-requests: read
+    steps:
+      - name: Rerun the failed auto-merge of each ready Dependabot PR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SELF: ${{ github.workflow }}
+        run: |
+          # Dependabot rebases a PR with conflicts and pushes, which starts
+          # a new auto-merge run; a rerun of the old one would fail again.
+          prs="$(gh pr list --app dependabot --state open --json number,headRefOid,mergeable \
+            --jq '.[] | select(.mergeable != "CONFLICTING") | "\(.number) \(.headRefOid)"')"
+          if [ -z "$prs" ]; then
+            echo "No open Dependabot PR without conflicts."
+            exit 0
+          fi
+          while read -r pr sha; do
+            checks="$(gh pr checks "$pr" --json name,bucket,workflow \
+              --jq "[.[] | select(.workflow != \"$SELF\")]")" || {
+              echo "#$pr: could not read the checks; skipped."
+              continue
+            }
+            # A check that failed needs a person or a rerun of that check;
+            # one that is pending ends with a workflow_run of its own.
+            waiting="$(jq -r '.[] | select(.bucket != "pass" and .bucket != "skipping") | "\(.name)=\(.bucket)"' <<<"$checks")"
+            if [ -n "$waiting" ]; then
+              echo "#$pr: not ready: ${waiting//$'\n'/, }"
+              continue
+            fi
+            run="$(gh run list --workflow auto-merge.yml --event pull_request --commit "$sha" \
+              --limit 1 --json databaseId,status,conclusion,attempt \
+              --jq '.[0] // empty | "\(.databaseId) \(.status) \(.conclusion) \(.attempt)"')" || {
+              echo "#$pr: could not read the auto-merge runs; skipped."
+              continue
+            }
+            if [ -z "$run" ]; then
+              echo "#$pr: no auto-merge run for $sha; nothing to do."
+              continue
+            fi
+            read -r id status conclusion attempt <<<"$run"
+            # Only a run that failed or timed out is rerun. A cancelled run
+            # may be a person stopping the merge. Two reruns are the limit:
+            # a failure that stays, such as a required check that skipped,
+            # needs a person.
+            case "$status/$conclusion" in
+              completed/failure | completed/timed_out) ;;
+              *)
+                echo "#$pr: auto-merge run $id is $status/${conclusion:-none}; nothing to do."
+                continue
+                ;;
+            esac
+            if [ "$attempt" -ge 3 ]; then
+              echo "#$pr: auto-merge run $id failed $attempt times; it needs a person."
+              continue
+            fi
+            echo "#$pr: every check passed; rerunning the failed auto-merge run $id (attempt $attempt)."
+            gh run rerun "$id" --failed || echo "#$pr: the rerun of $id was refused."
+          done <<<"$prs"
