@@ -225,10 +225,10 @@ jobs:
           gh pr comment "$PR" --body "⚠️ This Dependabot PR requires manual review (a GitHub Actions bump, a major version update, or a non-version change)."
 
   # recheck reruns the failed auto-merge job of an open Dependabot PR once
-  # no other check of its head commit fails or is pending. The rerun keeps
-  # the pull_request event, Dependabot's permissions, and the head commit
-  # of the first run, so it decides with the same rules: the metadata, the
-  # wait for every check, and --match-head-commit. This job checks out
+  # no other check of its head commit fails or is pending, at most twice.
+  # The rerun keeps the pull_request event, Dependabot's permissions, and
+  # the head commit of the first run, so it decides with the same rules:
+  # the metadata, the wait for every check, and --match-head-commit. This job checks out
   # nothing and runs no code of a PR: it reads checks and requests reruns.
   recheck:
     if: github.event_name != 'pull_request'
@@ -267,16 +267,31 @@ jobs:
               continue
             fi
             run="$(gh run list --workflow auto-merge.yml --event pull_request --commit "$sha" \
-              --limit 1 --json databaseId,status,conclusion \
-              --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"')"
-            read -r id status conclusion <<<"$run"
+              --limit 1 --json databaseId,status,conclusion,attempt \
+              --jq '.[0] // empty | "\(.databaseId) \(.status) \(.conclusion) \(.attempt)"')" || {
+              echo "#$pr: could not read the auto-merge runs; skipped."
+              continue
+            }
+            if [ -z "$run" ]; then
+              echo "#$pr: no auto-merge run for $sha; nothing to do."
+              continue
+            fi
+            read -r id status conclusion attempt <<<"$run"
+            # Only a run that failed or timed out is rerun. A cancelled run
+            # may be a person stopping the merge. Two reruns are the limit:
+            # a failure that stays, such as a required check that skipped,
+            # needs a person.
             case "$status/$conclusion" in
-              completed/failure | completed/cancelled | completed/timed_out | completed/startup_failure)
-                echo "#$pr: every check passed; rerunning the failed auto-merge run $id."
-                gh run rerun "$id" --failed
-                ;;
+              completed/failure | completed/timed_out) ;;
               *)
-                echo "#$pr: auto-merge run ${id:-none} is $status/${conclusion:-none}; nothing to do."
+                echo "#$pr: auto-merge run $id is $status/${conclusion:-none}; nothing to do."
+                continue
                 ;;
             esac
+            if [ "$attempt" -ge 3 ]; then
+              echo "#$pr: auto-merge run $id failed $attempt times; it needs a person."
+              continue
+            fi
+            echo "#$pr: every check passed; rerunning the failed auto-merge run $id (attempt $attempt)."
+            gh run rerun "$id" --failed || echo "#$pr: the rerun of $id was refused."
           done <<<"$prs"
