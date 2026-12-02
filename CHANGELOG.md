@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.18.3](https://github.com/dantech2000/refresh/compare/v0.18.2...v0.18.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump charm.land/bubbletea/v2 from 2.1.1 to 2.1.2 ([#667](https://github.com/dantech2000/refresh/issues/667)) ([869dd79](https://github.com/dantech2000/refresh/commit/869dd79cee28c42e3f8cc8c9d3b11fe1c90e77ca))
+* **deps:** bump charm.land/bubbletea/v2 from 2.1.2 to 2.2.0 ([#682](https://github.com/dantech2000/refresh/issues/682)) ([ed3c985](https://github.com/dantech2000/refresh/commit/ed3c98543d8704a4d4d9ee99fcad06cf2c31e4f6))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/config from 1.33.16 to 1.33.22 ([#685](https://github.com/dantech2000/refresh/issues/685)) ([1b3a4fd](https://github.com/dantech2000/refresh/commit/1b3a4fd37cd32719d30ae90d20a1fd76b0074a78))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/feature/ec2/imds ([#687](https://github.com/dantech2000/refresh/issues/687)) ([dc8fb7e](https://github.com/dantech2000/refresh/commit/dc8fb7e01fb1a9b9db700f8592d0efca5872a45e))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 ([#690](https://github.com/dantech2000/refresh/issues/690)) ([4352a36](https://github.com/dantech2000/refresh/commit/4352a36263cdb4db8a87ebd4735790e279a412ab))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/cloudwatch ([#675](https://github.com/dantech2000/refresh/issues/675)) ([bcbc5c7](https://github.com/dantech2000/refresh/commit/bcbc5c7e9803a5c9d74987502b4f5247b07ea672))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/ec2 ([#669](https://github.com/dantech2000/refresh/issues/669)) ([e1daf29](https://github.com/dantech2000/refresh/commit/e1daf296b9c22efa03474cdf5b3a786afd3941a3))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/ec2 ([#681](https://github.com/dantech2000/refresh/issues/681)) ([ecf3c23](https://github.com/dantech2000/refresh/commit/ecf3c238bee2587212e560327be3a5a76f3b1441))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/internal/presigned-url ([#680](https://github.com/dantech2000/refresh/issues/680)) ([9704193](https://github.com/dantech2000/refresh/commit/9704193a6cd084c152bd89bfe68cb14ab9b1af6b))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/servicequotas ([#689](https://github.com/dantech2000/refresh/issues/689)) ([3a58b39](https://github.com/dantech2000/refresh/commit/3a58b3968a034378b1469dfe33ba5693689a02dd))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/sso ([#673](https://github.com/dantech2000/refresh/issues/673)) ([f82db54](https://github.com/dantech2000/refresh/commit/f82db546b4398d7a529555db83a11a7d60a59004))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/sso ([#688](https://github.com/dantech2000/refresh/issues/688)) ([977abdb](https://github.com/dantech2000/refresh/commit/977abdbcb3404d63ef3818b649ae668b3f5c06b3))
+* **deps:** bump github.com/charmbracelet/x/ansi from 0.11.9 to 0.11.10 ([#674](https://github.com/dantech2000/refresh/issues/674)) ([3931d0a](https://github.com/dantech2000/refresh/commit/3931d0ae92b43b65a4d637cc5e50c41e51537a78))
+* **deps:** bump github.com/go-openapi/jsonpointer from 1.0.2 to 1.0.3 ([#686](https://github.com/dantech2000/refresh/issues/686)) ([502a2b5](https://github.com/dantech2000/refresh/commit/502a2b5cce027b76cd4bd50c0b24c1b8e93137cb))
+* **deps:** bump github.com/pb33f/go-yaml from 0.1.1 to 0.2.0 ([#666](https://github.com/dantech2000/refresh/issues/666)) ([79a1018](https://github.com/dantech2000/refresh/commit/79a1018cf481cf7c2433d2616ec9b646aeda6140))
+* **deps:** bump go.yaml.in/yaml/v3 from 3.0.5 to 3.0.6 ([#670](https://github.com/dantech2000/refresh/issues/670)) ([ea66814](https://github.com/dantech2000/refresh/commit/ea66814ae8376255124d71774f33f58d96b2f752))
+* **deps:** bump golang.org/x/net from 0.62.0 to 0.63.0 ([#668](https://github.com/dantech2000/refresh/issues/668)) ([a972dc0](https://github.com/dantech2000/refresh/commit/a972dc021fb341c8bae932ccfaaee2a2b7ad251c))
+* **deps:** bump golang.org/x/text from 0.43.0 to 0.44.0 ([#671](https://github.com/dantech2000/refresh/issues/671)) ([dfa8d34](https://github.com/dantech2000/refresh/commit/dfa8d348712b8e86f514edf3b477684e20f97af9))
+* **deps:** bump k8s.io/metrics from 0.37.2 to 0.37.3 ([#683](https://github.com/dantech2000/refresh/issues/683)) ([aa33df5](https://github.com/dantech2000/refresh/commit/aa33df58ad6b6f74e34082dcbf307a1c4a7b7dac))
+* **tui:** name an adopted change in the feed as soon as it shows ([#692](https://github.com/dantech2000/refresh/issues/692)) ([1a41b26](https://github.com/dantech2000/refresh/commit/1a41b266c807e58d4d74aa153162fabd63148823))
+
 ## [0.18.2](https://github.com/dantech2000/refresh/compare/v0.18.1...v0.18.2) (2026-11-21)
 
 
