@@ -52,16 +52,27 @@ func (r *runner) runEngine(cp *ClusterPlan) []StepResult {
 		} else {
 			// A step that the plan gave no work was never going to be
 			// attempted: it is Skipped, whatever ended the run.
-			for i, s := range ph.Steps {
-				if !s.work() {
-					results[i].Status = StepSkipped
-					r.reportStep(results[i])
-				}
-			}
+			r.skipIdle(ph, results)
 		}
 		out = append(out, results...)
 	}
 	return out
+}
+
+// skipStep makes row i of results Skipped, and reports it.
+func (r *runner) skipStep(results []StepResult, i int) {
+	results[i].Status = StepSkipped
+	r.reportStep(results[i])
+}
+
+// skipIdle skips the row of each step of the phase that the plan gave no
+// work.
+func (r *runner) skipIdle(ph Phase, results []StepResult) {
+	for i, s := range ph.Steps {
+		if !s.work() {
+			r.skipStep(results, i)
+		}
+	}
 }
 
 // engineEnded reports whether the run can start nothing more: a question
@@ -96,18 +107,10 @@ func waitPassedBefore(what string) string {
 // The plan has no Blocked step: a Blocked step comes with a blocker, and a
 // plan with a blocker is refused before it runs (runner.next).
 func (r *runner) runEnginePhase(cp *ClusterPlan, ph Phase, results []StepResult) bool {
-	skipAll := func() {
-		for i, s := range ph.Steps {
-			if !s.work() {
-				results[i].Status = StepSkipped
-				r.reportStep(results[i])
-			}
-		}
-	}
 	if !slices.ContainsFunc(ph.Steps, Step.work) {
 		// Nothing to run or to attach to: skipped, with no read and no
 		// busy rule.
-		skipAll()
+		r.skipIdle(ph, results)
 		r.emit(Event{Kind: PhaseEnded, Phase: ph.Ref, Skipped: true})
 		return true
 	}
@@ -121,8 +124,7 @@ func (r *runner) runEnginePhase(cp *ClusterPlan, ph Phase, results []StepResult)
 		// The steps that the phase did not have to run.
 		for i := range results {
 			if results[i].Status == StepNotAttempted {
-				results[i].Status = StepSkipped
-				r.reportStep(results[i])
+				r.skipStep(results, i)
 			}
 		}
 	}
@@ -135,18 +137,18 @@ func (r *runner) runEnginePhase(cp *ClusterPlan, ph Phase, results []StepResult)
 // false when the run ends in the phase.
 func (r *runner) runEngineSteps(cp *ClusterPlan, ph Phase, results []StepResult) bool {
 	first := true
-	for i := range ph.Steps {
-		if !ph.Steps[i].work() {
-			results[i].Status = StepSkipped
-			r.reportStep(results[i])
+	for i, planned := range ph.Steps {
+		if !planned.work() {
+			r.skipStep(results, i)
 			continue
 		}
-		if !first && (r.engineEnded(cp, stepName(ph.Steps[i].Ref)) || !r.checkpoint(ph.Steps[i].Ref, stepName(ph.Steps[i].Ref))) {
+		ref := planned.Ref
+		if !first && (r.engineEnded(cp, stepName(ref)) || !r.checkpoint(ref, stepName(ref))) {
 			return false
 		}
 		// Each step starts a read budget: its reads follow a wait.
 		r.newRead(r.common.Limits.Read)
-		res := StepResult{Ref: ph.Steps[i].Ref}
+		res := StepResult{Ref: ref}
 		snap, err := r.phaseRead(cp)
 		if err != nil {
 			results[i] = r.unsent(cp, res, err)
@@ -171,8 +173,7 @@ func (r *runner) runEngineSteps(cp *ClusterPlan, ph Phase, results []StepResult)
 			if s.Action == Skip {
 				r.notice(noChangeLeft(s.Ref))
 			}
-			results[i].Status = StepSkipped
-			r.reportStep(results[i])
+			r.skipStep(results, i)
 			continue
 		}
 		reported := false
@@ -264,18 +265,9 @@ func busyStepMessage(b Blocker, ref StepRef) string {
 
 // rederive derives the steps of a phase again from a read of the cluster.
 // The version that a step moves to is the one of the plan, and never
-// changes here: what changes is whether the step still has work.
-//
-//   - The control plane: Skip at the goal, Attach while the cluster is
-//     UPDATING, and Submit otherwise.
-//   - An add-on: Skip when it is gone or at the goal, Attach while it is
-//     CREATING or UPDATING at any version, and Submit otherwise.
-//   - A nodegroup: Skip when it is gone, or at the goal and ACTIVE. Verify
-//     at the goal and not ACTIVE, and at the goal for a step that the plan
-//     would attach to or verify: its roll ended since the plan, and no
-//     run verified it. Attach below the goal while UPDATING,
-//     and Submit otherwise: a nodegroup that is CREATING below the goal is
-//     not attached to, and its gate refuses it.
+// changes here: what changes is whether the step still has work. Each kind
+// of step has its own rows: see rederiveControlPlane, rederiveAddon, and
+// rederiveNodegroup.
 //
 // The goal has a direction: an upgrade is done at the version of the step
 // or above it, and a rollback at it or below it. A rollback never takes a
@@ -289,56 +281,84 @@ func rederive(kind Kind, ph Phase, snap *fleet.Snapshot) []Step {
 		}
 		switch s.Ref.Kind {
 		case StepControlPlane:
-			switch {
-			case versionDone(kind, snap.Cluster.Version.String(), s.To):
-				s.Action, s.Reason = Skip, AlreadyAtTarget
-			case snap.Cluster.Status == clusterUpdating:
-				s.Action, s.Reason = Attach, InFlight
-			default:
-				s.Action = Submit
-			}
+			rederiveControlPlane(kind, s, snap)
 		case StepAddon:
-			j := slices.IndexFunc(snap.Addons, func(a fleet.Addon) bool { return a.Name == s.Ref.Name })
-			if j < 0 {
-				s.Action, s.Reason = Skip, NoChange
-				continue
-			}
-			done, bad := addonDone(kind, s.Ref.Name, snap.Addons[j].Version, s.To)
-			switch {
-			case snap.Addons[j].State != fleet.Collected:
-				// The fresh read of the step decides.
-			case snap.Addons[j].Status == "CREATING" || snap.Addons[j].Status == "UPDATING":
-				s.Action, s.Reason = Attach, InFlight
-			case bad != nil:
-				// A version that does not parse: the fresh read of the
-				// step decides, and blocks it.
-			case done:
-				s.Action, s.Reason = Skip, AlreadyAtTarget
-			default:
-				s.Action = Submit
-			}
+			rederiveAddon(kind, s, snap)
 		case StepNodegroup:
-			j := slices.IndexFunc(snap.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == s.Ref.Name })
-			switch {
-			case j < 0:
-				s.Action, s.Reason = Skip, NoChange
-			case snap.Nodegroups[j].State != fleet.Collected:
-			case versionDone(kind, snap.Nodegroups[j].Version.String(), s.To) && unsettled(snap.Nodegroups[j]):
-				s.Action, s.Reason = Verify, Unsettled
-			case versionDone(kind, snap.Nodegroups[j].Version.String(), s.To) && (s.Action == Attach || s.Action == Verify):
-				// The roll that the plan would wait for ended since the
-				// plan. Nobody verified it: this run does.
-				s.Action, s.Reason = Verify, Unsettled
-			case versionDone(kind, snap.Nodegroups[j].Version.String(), s.To):
-				s.Action, s.Reason = Skip, AlreadyAtTarget
-			case snap.Nodegroups[j].Status == nodegroupUpdating:
-				s.Action, s.Reason = Attach, InFlight
-			default:
-				s.Action = Submit
-			}
+			rederiveNodegroup(kind, s, snap)
 		}
 	}
 	return out
+}
+
+// rederiveControlPlane is rederive for the step of the control plane: Skip
+// at the goal, Attach while the cluster is UPDATING, and Submit otherwise.
+func rederiveControlPlane(kind Kind, s *Step, snap *fleet.Snapshot) {
+	switch {
+	case versionDone(kind, snap.Cluster.Version.String(), s.To):
+		s.Action, s.Reason = Skip, AlreadyAtTarget
+	case snap.Cluster.Status == clusterUpdating:
+		s.Action, s.Reason = Attach, InFlight
+	default:
+		s.Action = Submit
+	}
+}
+
+// rederiveAddon is rederive for the step of an add-on: Skip when it is
+// gone or at the goal, Attach while it is CREATING or UPDATING at any
+// version, and Submit otherwise.
+func rederiveAddon(kind Kind, s *Step, snap *fleet.Snapshot) {
+	i := slices.IndexFunc(snap.Addons, func(a fleet.Addon) bool { return a.Name == s.Ref.Name })
+	if i < 0 {
+		s.Action, s.Reason = Skip, NoChange
+		return
+	}
+	addon := snap.Addons[i]
+	done, bad := addonDone(kind, s.Ref.Name, addon.Version, s.To)
+	switch {
+	case addon.State != fleet.Collected:
+		// The fresh read of the step decides.
+	case addon.Status == "CREATING" || addon.Status == "UPDATING":
+		s.Action, s.Reason = Attach, InFlight
+	case bad != nil:
+		// A version that does not parse: the fresh read of the
+		// step decides, and blocks it.
+	case done:
+		s.Action, s.Reason = Skip, AlreadyAtTarget
+	default:
+		s.Action = Submit
+	}
+}
+
+// rederiveNodegroup is rederive for the step of a nodegroup: Skip when it
+// is gone, or at the goal and ACTIVE. Verify at the goal and not ACTIVE,
+// and at the goal for a step that the plan would attach to or verify: its
+// roll ended since the plan, and no run verified it. Attach below the goal
+// while UPDATING, and Submit otherwise: a nodegroup that is CREATING below
+// the goal is not attached to, and its gate refuses it.
+func rederiveNodegroup(kind Kind, s *Step, snap *fleet.Snapshot) {
+	i := slices.IndexFunc(snap.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == s.Ref.Name })
+	if i < 0 {
+		s.Action, s.Reason = Skip, NoChange
+		return
+	}
+	nodegroup := snap.Nodegroups[i]
+	atGoal := versionDone(kind, nodegroup.Version.String(), s.To)
+	switch {
+	case nodegroup.State != fleet.Collected:
+	case atGoal && unsettled(nodegroup):
+		s.Action, s.Reason = Verify, Unsettled
+	case atGoal && (s.Action == Attach || s.Action == Verify):
+		// The roll that the plan would wait for ended since the
+		// plan. Nobody verified it: this run does.
+		s.Action, s.Reason = Verify, Unsettled
+	case atGoal:
+		s.Action, s.Reason = Skip, AlreadyAtTarget
+	case nodegroup.Status == nodegroupUpdating:
+		s.Action, s.Reason = Attach, InFlight
+	default:
+		s.Action = Submit
+	}
 }
 
 // runEngineStep runs one step with work. reported says that the step

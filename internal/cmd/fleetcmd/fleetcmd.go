@@ -180,15 +180,34 @@ func SweepError(ctx context.Context, p *awsx.Provider, res *fleet.SweepResult) e
 		}
 	}
 	if lookalike && ctx.Err() == nil {
-		region := fleetdata.AlwaysOnRegion(p.Region())
-		_, err := p.Clients(region).STS.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
-		switch {
-		case err != nil && awsx.IsCredentialError(err):
-			return awsx.FormatAWSError(err, "checking the credentials")
-		case err == nil && closed != nil:
-			return &RegionsClosedError{STSRegion: region, Err: closed}
+		if err := credentialsError(ctx, p, closed); err != nil {
+			return err
 		}
 	}
+	return noAnswerError(res, unknown)
+}
+
+// credentialsError asks STS once, in a region that every account has
+// enabled, whether it accepts the credentials. It returns the error of
+// credentials that STS refuses, or a RegionsClosedError when STS accepts
+// them and closed, the error of a region that refused them, is not nil.
+// It returns nil when STS tells nothing: the caller reports the sweep.
+func credentialsError(ctx context.Context, p *awsx.Provider, closed error) error {
+	region := fleetdata.AlwaysOnRegion(p.Region())
+	_, err := p.Clients(region).STS.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	switch {
+	case err != nil && awsx.IsCredentialError(err):
+		return awsx.FormatAWSError(err, "checking the credentials")
+	case err == nil && closed != nil:
+		return &RegionsClosedError{STSRegion: region, Err: closed}
+	}
+	return nil
+}
+
+// noAnswerError returns the error of a sweep in which no region answered,
+// in the words of its regions. unknown is the number of regions whose
+// endpoint does not resolve.
+func noAnswerError(res *fleet.SweepResult, unknown int) error {
 	regions := len(res.Regions.Names)
 	if unknown > 0 && unknown == len(res.Errs) && len(res.Skipped) == 0 {
 		var names []string

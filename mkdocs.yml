@@ -154,6 +154,3 @@ nav:
       - Coming from eksctl or the AWS CLI: migration.md
   - Changelog: changelog.md
 
-# Design notes of the rewrite are for contributors, not for the site.
-exclude_docs: |
-  design/

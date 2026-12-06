@@ -44,6 +44,7 @@ linters:
     - gocritic        # diagnostic tag only
     - gocyclo         # ratchet
     - gocognit        # ratchet
+    - forbidigo       # terminal output only from the front ends; see settings
   settings:
     revive:
       rules:
@@ -71,6 +72,15 @@ linters:
         - name: package-comments
         - name: redefines-builtin-id
         - name: unused-parameter
+    forbidigo:
+      # Machine output is one document on stdout. Code below the commands
+      # that prints can corrupt it, so it returns values and errors, and a
+      # front end writes them through IOStreams.
+      forbid:
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: terminal output goes through IOStreams, from main, internal/cmd, cmdutil, view, and tui only
+        - pattern: ^os\.(Stdout|Stderr)$
+          msg: terminal output goes through IOStreams, from main, internal/cmd, cmdutil, view, and tui only
     gocritic:
       enabled-tags: [diagnostic]
     gocyclo:
@@ -89,6 +99,8 @@ linters:
       # args, and assert on known types; these findings there are noise.
       - path: _test\.go
         linters: [gosec, unparam, forcetypeassert]
+      - path: (^|/)(cmd|tools|test|internal/(cmd|cmdutil|view|tui))/|_test\.go$|test/[^/]*\.go$
+        linters: [forbidigo]
 
 formatters:
   enable:

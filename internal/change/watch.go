@@ -1,9 +1,11 @@
 package change
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
@@ -11,6 +13,7 @@ import (
 	metricsv1beta1 "k8s.io/metrics/pkg/client/clientset/versioned/typed/metrics/v1beta1"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
+	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fanout"
 	"github.com/dantech2000/refresh/internal/fleet"
@@ -86,18 +89,7 @@ func watchUpdate(ctx, rctx context.Context, read *budget, d Deps, r Resource, o 
 		startedAt = d.now()
 	}
 	describeAs(kind, startedAt)
-	stepKind := r.Kind
-	if kind == NodegroupScale {
-		stepKind = StepScale
-	}
-	// The step moves to the version of the update when it names one: a
-	// nodegroup or a control plane reports its old version until the
-	// update ends.
-	to := settled.Version
-	if in.Version != "" {
-		to = in.Version
-	}
-	step := Step{Ref: StepRef{Phase: PhaseRef{Target: r.Target, Kind: phase}, Kind: stepKind, Name: r.Name}, Action: Attach, Reason: InFlight, From: settled.Version, To: to}
+	step := watchStep(r, kind, phase, in, settled)
 	plan := &Plan{Kind: kind, Clusters: []ClusterPlan{{Target: r.Target, Phases: []Phase{{Ref: step.Ref.Phase, Steps: []Step{step}}}}}, At: d.now()}
 	emit(Event{At: d.now(), Kind: PlanReady, Plan: plan})
 	emit(Event{At: d.now(), Kind: PhaseStarted, Phase: step.Ref.Phase})
@@ -106,6 +98,13 @@ func watchUpdate(ctx, rctx context.Context, read *budget, d Deps, r Resource, o 
 		emit(Event{At: d.now(), Kind: StepChanged, Phase: step.Ref.Phase, Step: step.Ref, Result: &res})
 	}
 	report()
+	// end reports the step as it is now, ends the phase, and gives the
+	// result of the watch.
+	end := func(verification []health.Result, failures []apidoc.Failure) Result {
+		report()
+		emit(Event{At: d.now(), Kind: PhaseEnded, Phase: step.Ref.Phase})
+		return watchResult(plan, r, res, verification, failures)
+	}
 
 	wctx, wait := d.budget(ctx, o.Limits.Wait, ErrWaitTimeout)
 	wait.start()
@@ -114,39 +113,18 @@ func watchUpdate(ctx, rctx context.Context, read *budget, d Deps, r Resource, o 
 		emit(Event{At: d.now(), Kind: UpdatePolled, Phase: step.Ref.Phase, Step: step.Ref, Update: &p})
 	}}
 	poll := d.AWS.PollClients(r.Region)
-	waitFn := func(ctx context.Context) error {
-		if in.ID == "" {
-			_, err := waitSettled(ctx, poll, r, settledFn(r), opts)
-			return err
-		}
-		if err := waitUpdate(ctx, poll, r, in.ID, opts); err != nil || in.Version == "" {
-			return err
-		}
-		// A Successful update is done only at its version.
-		got, err := waitSettled(ctx, poll, r, settledFn(r), opts)
-		if err != nil {
-			return err
-		}
-		if v, g, ok := parseVersions(got.Version, in.Version); !ok || v.Compare(g) != 0 {
-			return fmt.Errorf("update %s reported Successful, but %s reports version %s, not %s", in.ID, r, orUnknown(got.Version), in.Version)
-		}
-		return nil
-	}
 
 	// The snapshot gives the endpoint that the kubeconfig is matched to,
 	// and the nodegroup that the verification judges. It is the last of
 	// the first reads.
 	fetcher := d.fetcher()
-	var snap *fleet.Snapshot
 	var kube kubeClients
 	if r.Kind == StepNodegroup {
-		snap, _ = fetcher.Fetch(rctx, clients, r.Cluster, fleet.Need{})
+		snap, _ := fetcher.Fetch(rctx, clients, r.Cluster, fleet.Need{})
 		if rctx.Err() != nil {
 			read.stop()
 			res = waitOutcome(rctx, r.Target, res, rctx.Err(), d.now())
-			report()
-			emit(Event{At: d.now(), Kind: PhaseEnded, Phase: step.Ref.Phase})
-			return watchResult(plan, r, res, nil, nil)
+			return end(nil, nil)
 		}
 		kube.client, kube.metrics, kube.noKube = kubeAccess(d, snap)
 	}
@@ -156,35 +134,67 @@ func watchUpdate(ctx, rctx context.Context, read *budget, d Deps, r Resource, o 
 			observeNodes(ctx, d, emit, kube.client, step, startedAt, opts.interval())
 		}
 	}
+	waitFn := func(ctx context.Context) error { return waitInFlight(ctx, poll, r, in, opts) }
 	if err := fanout.RunAlongside(wctx, observe, waitFn); err != nil {
 		res = waitOutcome(wctx, r.Target, res, err, d.now())
-		report()
-		emit(Event{At: d.now(), Kind: PhaseEnded, Phase: step.Ref.Phase})
-		return watchResult(plan, r, res, nil, nil)
+		return end(nil, nil)
 	}
 	res.Status, res.FinishedAt = StepSucceeded, d.now()
-
-	var verification []health.Result
-	var failures []apidoc.Failure
-	if r.Kind == StepNodegroup {
-		// The verification of a run, for the one nodegroup: a check that
-		// fails is an issue, named by its check, and one that could not
-		// read is a failure.
-		after, _ := fetcher.Fresh().Fetch(wctx, clients, r.Cluster, fleet.Need{OnlyNodegroups: []string{r.Name}})
-		checks := health.Verify([]string{r.Name}, health.Baseline{}, health.WaitOptions{Interval: opts.interval(), After: d.After, Now: d.Now})
-		verification = health.Run(wctx, checks, &health.Input{Snapshot: after, Targets: []string{r.Name}, Clients: clients, Kube: kube.client, NoKube: kube.noKube, Metrics: kube.metrics, Now: d.now()})
-		emit(Event{At: d.now(), Kind: VerifyReport, Phase: step.Ref.Phase, Step: step.Ref, Checks: verification})
-		for _, v := range verification {
-			if v.Outcome == health.Fail {
-				res.VerifyIssue = v.Name + ": " + v.Message
-				break
-			}
-		}
-		failures = verifyFailures(r.Target, verification, after)
+	if r.Kind != StepNodegroup {
+		return end(nil, nil)
 	}
-	report()
-	emit(Event{At: d.now(), Kind: PhaseEnded, Phase: step.Ref.Phase})
-	return watchResult(plan, r, res, verification, failures)
+
+	// The verification of a run, for the one nodegroup: a check that
+	// fails is an issue, named by its check, and one that could not
+	// read is a failure.
+	after, _ := fetcher.Fresh().Fetch(wctx, clients, r.Cluster, fleet.Need{OnlyNodegroups: []string{r.Name}})
+	checks := health.Verify([]string{r.Name}, health.Baseline{}, health.WaitOptions{Interval: opts.interval(), After: d.After, Now: d.Now})
+	verification := health.Run(wctx, checks, &health.Input{Snapshot: after, Targets: []string{r.Name}, Clients: clients, Kube: kube.client, NoKube: kube.noKube, Metrics: kube.metrics, Now: d.now()})
+	emit(Event{At: d.now(), Kind: VerifyReport, Phase: step.Ref.Phase, Step: step.Ref, Checks: verification})
+	if i := slices.IndexFunc(verification, func(v health.Result) bool { return v.Outcome == health.Fail }); i >= 0 {
+		res.VerifyIssue = verification[i].Name + ": " + verification[i].Message
+	}
+	return end(verification, verifyFailures(r.Target, verification, after))
+}
+
+// watchStep is the one step of a watch: the update in flight on r, as a
+// step that attaches to it.
+func watchStep(r Resource, kind Kind, phase PhaseKind, in inFlight, settled settledResource) Step {
+	stepKind := r.Kind
+	if kind == NodegroupScale {
+		stepKind = StepScale
+	}
+	// The step moves to the version of the update when it names one: a
+	// nodegroup or a control plane reports its old version until the
+	// update ends.
+	return Step{
+		Ref:    StepRef{Phase: PhaseRef{Target: r.Target, Kind: phase}, Kind: stepKind, Name: r.Name},
+		Action: Attach,
+		Reason: InFlight,
+		From:   settled.Version,
+		To:     cmp.Or(in.Version, settled.Version),
+	}
+}
+
+// waitInFlight waits for the update in flight on r to end. With no update
+// to follow, it waits for the resource to settle. An update that names a
+// version is done only when the resource reports that version.
+func waitInFlight(ctx context.Context, poll awsx.PollClients, r Resource, in inFlight, o waitOptions) error {
+	if in.ID == "" {
+		_, err := waitSettled(ctx, poll, r, settledFn(r), o)
+		return err
+	}
+	if err := waitUpdate(ctx, poll, r, in.ID, o); err != nil || in.Version == "" {
+		return err
+	}
+	got, err := waitSettled(ctx, poll, r, settledFn(r), o)
+	if err != nil {
+		return err
+	}
+	if v, g, ok := parseVersions(got.Version, in.Version); !ok || v.Compare(g) != 0 {
+		return fmt.Errorf("update %s reported Successful, but %s reports version %s, not %s", in.ID, r, orUnknown(got.Version), in.Version)
+	}
+	return nil
 }
 
 // kubeClients is the Kubernetes access of a watch.

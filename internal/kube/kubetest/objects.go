@@ -173,6 +173,11 @@ func pdbs(c *fleettest.Cluster) []item {
 				Conditions: []metav1.Condition{{Type: policyv1.DisruptionAllowedCondition, Status: metav1.ConditionTrue, Reason: policyv1.SufficientPodsReason}},
 			},
 		}
+		for _, r := range p.Expressions {
+			budget.Spec.Selector.MatchExpressions = append(budget.Spec.Selector.MatchExpressions, metav1.LabelSelectorRequirement{
+				Key: r.Key, Operator: metav1.LabelSelectorOperator(r.Operator), Values: r.Values,
+			})
+		}
 		if p.NoSelector {
 			budget.Spec.Selector = nil
 		}
@@ -235,16 +240,23 @@ func events(c *fleettest.Cluster) []item {
 	out := make([]item, 0, len(c.Events))
 	for _, e := range c.Events {
 		at := metav1.NewTime(e.At.UTC())
+		// A node has no namespace. The API server accepts an event about
+		// one in the namespace default only (test/kwok has the real
+		// answer), so that is where a world's event about a node is.
+		namespace, about := e.Namespace, e.Namespace
+		if e.Kind == "Node" {
+			namespace, about = metav1.NamespaceDefault, ""
+		}
 		out = append(out, item{
-			namespace: e.Namespace, name: e.Name,
+			namespace: namespace, name: e.Name,
 			fields: map[string]string{
-				"metadata.name": e.Name, "metadata.namespace": e.Namespace, "type": e.Type, "reason": e.Reason,
+				"metadata.name": e.Name, "metadata.namespace": namespace, "type": e.Type, "reason": e.Reason,
 				"involvedObject.kind": e.Kind, "involvedObject.name": e.Object,
 			},
 			state: Item{Name: e.Kind + "/" + e.Object, State: e.Type + ":" + e.Reason},
 			object: corev1.Event{
-				TypeMeta: metav1.TypeMeta{Kind: "Event", APIVersion: "v1"}, ObjectMeta: meta(e.Namespace, e.Name, nil, e.At),
-				InvolvedObject: corev1.ObjectReference{Kind: e.Kind, Name: e.Object, Namespace: e.Namespace},
+				TypeMeta: metav1.TypeMeta{Kind: "Event", APIVersion: "v1"}, ObjectMeta: meta(namespace, e.Name, nil, e.At),
+				InvolvedObject: corev1.ObjectReference{Kind: e.Kind, Name: e.Object, Namespace: about},
 				Type:           e.Type, Reason: e.Reason, Message: e.Message, FirstTimestamp: at, LastTimestamp: at, Count: 1,
 			},
 		})

@@ -34,14 +34,20 @@ func AddOutputFlag(cmd *cobra.Command, p *Format, allowed ...Format) {
 	if *p == "" {
 		*p = allowed[0]
 	}
-	names := make([]string, len(allowed))
-	for i, f := range allowed {
-		names[i] = string(f)
-	}
+	names := formatNames(allowed)
 	cmd.Flags().VarP(&formatValue{format: p, allowed: allowed}, "output", "o",
 		"Output format: "+strings.Join(names, ", "))
 	// The flag was added on the line above, so this cannot fail.
 	_ = cmd.RegisterFlagCompletionFunc("output", cobra.FixedCompletions(names, cobra.ShellCompDirectiveNoFileComp))
+}
+
+// formatNames returns the formats as the flag takes them.
+func formatNames(formats []Format) []string {
+	names := make([]string, len(formats))
+	for i, f := range formats {
+		names[i] = string(f)
+	}
+	return names
 }
 
 // formatValue is the pflag.Value of the output flag.
@@ -57,11 +63,7 @@ func (v *formatValue) Type() string { return "format" }
 func (v *formatValue) Set(s string) error {
 	f := Format(strings.ToLower(s))
 	if !slices.Contains(v.allowed, f) {
-		names := make([]string, len(v.allowed))
-		for i, a := range v.allowed {
-			names[i] = string(a)
-		}
-		return fmt.Errorf("must be one of: %s", strings.Join(names, ", "))
+		return fmt.Errorf("must be one of: %s", strings.Join(formatNames(v.allowed), ", "))
 	}
 	*v.format = f
 	return nil

@@ -199,43 +199,11 @@ func (f *Fetcher) fetchAMIs(ctx context.Context, c *awsx.Clients, nodegroups []N
 		zones     map[string][]string // the Availability Zones of each group
 		groupsErr error
 	)
-	// The lookups of the nodegroups: one task each, started as the region
-	// has tickets.
-	type task struct {
-		index    int
-		template bool // the image of the launch template, not the latest AMI
-		path     string
-	}
-	var tasks []task
-	var groupNames []string
-	for i := range nodegroups {
-		n := &nodegroups[i]
-		if n.State != Collected {
-			continue
-		}
-		switch {
-		case need.InstanceIDs:
-			groupNames = append(groupNames, n.AutoScalingGroups...)
-		case len(n.AutoScalingGroups) > 0:
-			groupNames = append(groupNames, n.AutoScalingGroups[0])
-		}
-		if !need.AMI {
-			continue
-		}
-		if path, ok := fleetdata.AMIParameter(n.Version.String(), n.AMIType); ok {
-			tasks = append(tasks, task{index: i, path: path})
-		}
-		// Only a CUSTOM nodegroup can name an image in its launch
-		// template: for every other AMI type EKS chooses the image, and a
-		// nodegroup cannot switch between the two.
-		if n.AMIType == "CUSTOM" && n.LaunchTemplate.ID != "" && n.LaunchTemplate.Version != "" {
-			tasks = append(tasks, task{index: i, template: true})
-		}
-	}
+	tasks, groupNames := amiReads(nodegroups, need)
 	if len(groupNames) > 0 {
 		wg.Go(func() { groups, zones, groupsErr = groupInstances(ctx, c, groupNames) })
 	}
-	_, started := fanout.ForEachIn(ctx, f.tickets(c), tasks, func(ctx context.Context, t task) struct{} {
+	_, started := fanout.ForEachIn(ctx, f.tickets(c), tasks, func(ctx context.Context, t amiTask) struct{} {
 		// Each task writes its own fields of its own nodegroup.
 		n, l := &nodegroups[t.index], &lookups[t.index]
 		if t.template {
@@ -282,6 +250,44 @@ func (f *Fetcher) fetchAMIs(ctx context.Context, c *awsx.Clients, nodegroups []N
 		failures = append(failures, n.fill(lookups[i], members, instances, groups, zones, groupErr, fromGroupErr, need)...)
 	}
 	return failures
+}
+
+// amiTask is one lookup of a nodegroup in the first step of fetchAMIs.
+type amiTask struct {
+	index    int    // of the nodegroup
+	template bool   // the image of the launch template, not the latest AMI
+	path     string // the SSM parameter of the latest AMI
+}
+
+// amiReads returns what the first step of fetchAMIs reads for the
+// nodegroups that were described: the lookups, one task each, started as
+// the region has tickets, and the names of the Auto Scaling groups.
+func amiReads(nodegroups []Nodegroup, need Need) (tasks []amiTask, groupNames []string) {
+	for i := range nodegroups {
+		n := &nodegroups[i]
+		if n.State != Collected {
+			continue
+		}
+		switch {
+		case need.InstanceIDs:
+			groupNames = append(groupNames, n.AutoScalingGroups...)
+		case len(n.AutoScalingGroups) > 0:
+			groupNames = append(groupNames, n.AutoScalingGroups[0])
+		}
+		if !need.AMI {
+			continue
+		}
+		if path, ok := fleetdata.AMIParameter(n.Version.String(), n.AMIType); ok {
+			tasks = append(tasks, amiTask{index: i, path: path})
+		}
+		// Only a CUSTOM nodegroup can name an image in its launch
+		// template: for every other AMI type EKS chooses the image, and a
+		// nodegroup cannot switch between the two.
+		if n.AMIType == "CUSTOM" && n.LaunchTemplate.ID != "" && n.LaunchTemplate.Version != "" {
+			tasks = append(tasks, amiTask{index: i, template: true})
+		}
+	}
+	return tasks, groupNames
 }
 
 // instancesToRead returns the IDs of the instances that the second step
@@ -495,22 +501,7 @@ func instancesByID(ctx context.Context, c *awsx.Clients, ids []string) (map[stri
 		firstErr = cmp.Or(firstErr, a.err)
 		for _, r := range a.reservations {
 			for _, in := range r.Instances {
-				inst := Instance{
-					ID:         aws.ToString(in.InstanceId),
-					ImageID:    aws.ToString(in.ImageId),
-					Type:       string(in.InstanceType),
-					Lifecycle:  "on-demand",
-					LaunchTime: aws.ToTime(in.LaunchTime),
-				}
-				if in.InstanceLifecycle != "" {
-					inst.Lifecycle = string(in.InstanceLifecycle)
-				}
-				if in.State != nil {
-					inst.State = string(in.State.Name)
-				}
-				if in.Placement != nil {
-					inst.AvailabilityZone = aws.ToString(in.Placement.AvailabilityZone)
-				}
+				inst := newInstance(in)
 				out[inst.ID] = inst
 			}
 		}
@@ -519,6 +510,27 @@ func instancesByID(ctx context.Context, c *awsx.Clients, ids []string) (map[stri
 		firstErr = cmp.Or(firstErr, notSent(ctx))
 	}
 	return out, firstErr
+}
+
+// newInstance returns the instance that DescribeInstances returned.
+func newInstance(in ec2types.Instance) Instance {
+	inst := Instance{
+		ID:         aws.ToString(in.InstanceId),
+		ImageID:    aws.ToString(in.ImageId),
+		Type:       string(in.InstanceType),
+		Lifecycle:  "on-demand",
+		LaunchTime: aws.ToTime(in.LaunchTime),
+	}
+	if in.InstanceLifecycle != "" {
+		inst.Lifecycle = string(in.InstanceLifecycle)
+	}
+	if in.State != nil {
+		inst.State = string(in.State.Name)
+	}
+	if in.Placement != nil {
+		inst.AvailabilityZone = aws.ToString(in.Placement.AvailabilityZone)
+	}
+	return inst
 }
 
 // imageAges fills when the AMI of each nodegroup with an outdated AMI was

@@ -144,7 +144,7 @@ func scopeWarnings(events []*corev1.Event, names map[string]time.Time, now time.
 		case !seen:
 			order = append(order, k)
 			latest[k] = e
-		case warningTime(e).After(warningTime(prev)):
+		case at.After(warningTime(prev)):
 			latest[k] = e
 		}
 	}

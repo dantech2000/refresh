@@ -74,6 +74,33 @@ func RollPanel(th Theme, p RollProgress, desired int, elapsed time.Duration) []s
 	replaced := max(desired-old, 0)
 	active := snap.Joining > 0 || snap.Draining > 0 || replaced < desired
 
+	progress := th.bar(replaced, desired, rollBarWidth, colorGreen) + "  " +
+		th.Strong(fmt.Sprintf("%d/%d replaced", replaced, desired)) + th.Dim(", ") + th.Strong(fmt.Sprintf("%d new ready", snap.ReadyTarget))
+	if !p.Watching {
+		progress += th.Dim(", polled")
+	}
+	out := []string{rollHeader(th, p, active, elapsed), progress}
+	for _, note := range p.Notes[max(len(p.Notes)-rollNotes, 0):] {
+		out = append(out, th.Token(Warn, strings.Join(strings.Fields(note), " ")))
+	}
+	out = append(out, "")
+	out = append(out, rollNodeTable(th, snap.Nodes)...)
+
+	out = append(out, "", th.Dim("events"))
+	for _, e := range p.Recent[max(len(p.Recent)-rollEvents, 0):] {
+		status, text := rollEventText(e.Kind)
+		out = append(out, indent+indent+th.Glyph(status)+" "+th.Strong(e.Node)+th.Dim("  "+text))
+	}
+	if snap.WarningsCapped > 0 {
+		out = append(out, indent+indent+th.Dim(fmt.Sprintf("(showing first %d warning events)", snap.WarningsCapped)))
+	}
+	return append(out, rollWarnings(th, snap.Warnings)...)
+}
+
+// rollHeader returns the first line of the panel: a mark, which turns
+// with elapsed while the roll is active, the nodegroup, the old and the
+// new version, and elapsed when it is above 0.
+func rollHeader(th Theme, p RollProgress, active bool, elapsed time.Duration) string {
 	head := th.Glyph(Healthy)
 	if active {
 		head = th.spin(elapsed)
@@ -88,43 +115,23 @@ func RollPanel(th Theme, p RollProgress, desired int, elapsed time.Duration) []s
 	if elapsed > 0 {
 		head += th.Dim("   " + elapsed.Truncate(time.Second).String())
 	}
-	progress := th.bar(replaced, desired, rollBarWidth, colorGreen) + "  " +
-		th.Strong(fmt.Sprintf("%d/%d replaced", replaced, desired)) + th.Dim(", ") + th.Strong(fmt.Sprintf("%d new ready", snap.ReadyTarget))
-	if !p.Watching {
-		progress += th.Dim(", polled")
-	}
-	out := []string{head, progress}
-	notes := p.Notes
-	if len(notes) > rollNotes {
-		notes = notes[len(notes)-rollNotes:]
-	}
-	for _, note := range notes {
-		out = append(out, th.Token(Warn, strings.Join(strings.Fields(note), " ")))
-	}
-	out = append(out, "")
-	out = append(out, rollNodeTable(th, snap.Nodes)...)
+	return head
+}
 
-	out = append(out, "", th.Dim("events"))
-	recent := p.Recent
-	if len(recent) > rollEvents {
-		recent = recent[len(recent)-rollEvents:]
+// rollWarnings returns the section of the Warning events about the nodes:
+// a blank line, a heading, and one line for each event. It returns nil
+// when there are none.
+func rollWarnings(th Theme, warnings []noderoll.WarnEvent) []string {
+	if len(warnings) == 0 {
+		return nil
 	}
-	for _, e := range recent {
-		status, text := rollEventText(e.Kind)
-		out = append(out, indent+indent+th.Glyph(status)+" "+th.Strong(e.Node)+th.Dim("  "+text))
-	}
-	if snap.WarningsCapped > 0 {
-		out = append(out, indent+indent+th.Dim(fmt.Sprintf("(showing first %d warning events)", snap.WarningsCapped)))
-	}
-	if len(snap.Warnings) > 0 {
-		out = append(out, "", th.Dim("warnings"))
-		for _, w := range snap.Warnings {
-			line := indent + indent + th.Token(Warn, w.Reason) + " " + th.Strong(w.Node)
-			if msg := oneLineWarning(w.Message, th.Unicode); msg != "" {
-				line += th.Dim("  " + msg)
-			}
-			out = append(out, line)
+	out := []string{"", th.Dim("warnings")}
+	for _, w := range warnings {
+		line := indent + indent + th.Token(Warn, w.Reason) + " " + th.Strong(w.Node)
+		if msg := oneLineWarning(w.Message, th.Unicode); msg != "" {
+			line += th.Dim("  " + msg)
 		}
+		out = append(out, line)
 	}
 	return out
 }

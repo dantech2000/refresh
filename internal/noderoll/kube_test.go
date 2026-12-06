@@ -129,8 +129,11 @@ func TestAttach_WatchesARoll(t *testing.T) {
 	if s.ReadyTarget != 2 || s.Draining != 0 || s.Joining != 0 {
 		t.Errorf("after the roll: %+v", s)
 	}
-	if got := len(requests(srv, fleettest.KubeListNodes)); got != nodeLists {
-		t.Errorf("%d more lists of the nodes during the roll; want none, the watch has them", got-nodeLists)
+	// The watch has the nodes. The clock moved three times by more than
+	// watchProofLimit, and a snapshot that comes before the next event of
+	// the watch proves the cache with a list: three lists at most.
+	if got := len(requests(srv, fleettest.KubeListNodes)) - nodeLists; got > 3 {
+		t.Errorf("%d more lists of the nodes during the roll; want 3 at most, one for each move of the clock", got)
 	}
 	for _, sel := range requests(srv, fleettest.KubeListPods) {
 		if sel == "" {
@@ -248,7 +251,7 @@ func TestDrainingPods_ListsRunTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := &Observer{client: client, nodegroup: ng, now: newClock().now}
-	counts, _ := o.drainingPods(testContext(t), []string{"a-1", "a-2"})
+	counts, _, _ := o.drainingPods(testContext(t), []string{"a-1", "a-2"})
 	if diff := cmp.Diff(map[string]int{"a-1": 1, "a-2": 1}, counts); diff != "" {
 		t.Errorf("pods of each node (-want +got):\n%s", diff)
 	}

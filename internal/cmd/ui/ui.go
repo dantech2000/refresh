@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/spf13/cobra"
 
+	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/change"
 	"github.com/dantech2000/refresh/internal/cmd/changecmd"
 	"github.com/dantech2000/refresh/internal/cmd/fleetcmd"
@@ -118,29 +119,10 @@ func (o *options) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	global := &o.f.Global
 	bctx, cancel := backendContext(ctx)
 	defer cancel()
 
-	b := backend.New(bctx, provider, backend.Options{
-		Regions:         fleetcmd.SweepRegions(global, provider.Region(), o.allRegions),
-		Interval:        o.interval,
-		AllowChanges:    o.allowChanges,
-		ReadTimeout:     global.Timeout,
-		WaitTimeout:     o.waitTimeout,
-		WaitTimeoutSet:  o.waitTimeoutSet,
-		Deps:            changecmd.DepsOf(o.f, provider),
-		Profile:         global.Profile,
-		ProfileInEffect: profile,
-		Context:         o.contextName(),
-		Kubeconfig:      global.Kubeconfig,
-		KubeContext:     global.KubeContext,
-		SweepError: func(ctx context.Context, res *fleet.SweepResult) error {
-			return fleetcmd.SweepError(ctx, provider, res)
-		},
-		Now:   o.f.Now,
-		After: o.f.After,
-	})
+	b := backend.New(bctx, provider, o.backendOptions(provider, profile))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -177,6 +159,31 @@ func (o *options) run(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+// backendOptions returns the options of the backend from the flags and
+// the factory. profile is the AWS profile in effect, for the top bar.
+func (o *options) backendOptions(provider *awsx.Provider, profile string) backend.Options {
+	global := &o.f.Global
+	return backend.Options{
+		Regions:         fleetcmd.SweepRegions(global, provider.Region(), o.allRegions),
+		Interval:        o.interval,
+		AllowChanges:    o.allowChanges,
+		ReadTimeout:     global.Timeout,
+		WaitTimeout:     o.waitTimeout,
+		WaitTimeoutSet:  o.waitTimeoutSet,
+		Deps:            changecmd.DepsOf(o.f, provider),
+		Profile:         global.Profile,
+		ProfileInEffect: profile,
+		Context:         o.contextName(),
+		Kubeconfig:      global.Kubeconfig,
+		KubeContext:     global.KubeContext,
+		SweepError: func(ctx context.Context, res *fleet.SweepResult) error {
+			return fleetcmd.SweepError(ctx, provider, res)
+		},
+		Now:   o.f.Now,
+		After: o.f.After,
+	}
 }
 
 // panicked is the error of a session that Run ended with err: a panic in
@@ -222,43 +229,13 @@ func sayPanic(w io.Writer, err error, trace string) {
 func sayUnfinished(w io.Writer, changes []state.Change) {
 	var inEKS, cut []string
 	for _, c := range changes {
-		var ids, notStarted []string
-		for _, s := range c.Steps {
-			switch {
-			case s.UpdateID != "" && s.FinishedAt.IsZero():
-				ids = append(ids, s.UpdateID)
-			case s.Status == change.StepNotAttempted:
-				notStarted = append(notStarted, stepName(s.Ref))
-			}
+		running, stopped := unfinishedLines(c)
+		if running != "" {
+			inEKS = append(inEKS, running)
 		}
-		what := "  " + kindWord(c.Kind) + " " + c.Target.Cluster + " (" + c.Target.Region + ")"
-		if c.Elsewhere || len(ids) > 0 {
-			line := what
-			if len(ids) > 0 {
-				line += ": update " + strings.Join(ids, ", ")
-			}
-			if c.Elsewhere {
-				line += " (started elsewhere)"
-			}
-			inEKS = append(inEKS, line)
+		if stopped != "" {
+			cut = append(cut, stopped)
 		}
-		var line string
-		switch {
-		case c.Elsewhere:
-			continue
-		case len(notStarted) > 0:
-			line = what + ": did not start " + strings.Join(notStarted, ", ")
-		case len(ids) > 0:
-			continue // the update in flight is the rest of it
-		case len(c.Steps) == 0:
-			line = what + ": nothing was started"
-		default:
-			line = what + ": stopped before its end"
-		}
-		if c.Command != "" {
-			line += "\n    the same change from the command line: " + c.Command
-		}
-		cut = append(cut, line)
 	}
 	if len(inEKS) > 0 {
 		_, _ = fmt.Fprintf(w, "%s still running in EKS; the UI no longer follows %s:\n", view.Plural(len(inEKS), "change"), them(len(inEKS)))
@@ -272,6 +249,48 @@ func sayUnfinished(w io.Writer, changes []state.Change) {
 			_, _ = fmt.Fprintln(w, line)
 		}
 	}
+}
+
+// unfinishedLines returns what sayUnfinished says about one change:
+// running is its line among the changes that go on in EKS, and stopped
+// its line among the changes of this UI that stopped with it. Each is ""
+// when the change is not of that kind.
+func unfinishedLines(c state.Change) (running, stopped string) {
+	var ids, notStarted []string
+	for _, s := range c.Steps {
+		switch {
+		case s.UpdateID != "" && s.FinishedAt.IsZero():
+			ids = append(ids, s.UpdateID)
+		case s.Status == change.StepNotAttempted:
+			notStarted = append(notStarted, stepName(s.Ref))
+		}
+	}
+	what := "  " + kindWord(c.Kind) + " " + c.Target.Cluster + " (" + c.Target.Region + ")"
+	if c.Elsewhere || len(ids) > 0 {
+		running = what
+		if len(ids) > 0 {
+			running += ": update " + strings.Join(ids, ", ")
+		}
+		if c.Elsewhere {
+			running += " (started elsewhere)"
+		}
+	}
+	switch {
+	case c.Elsewhere:
+		return running, ""
+	case len(notStarted) > 0:
+		stopped = what + ": did not start " + strings.Join(notStarted, ", ")
+	case len(ids) > 0:
+		return running, "" // the update in flight is the rest of it
+	case len(c.Steps) == 0:
+		stopped = what + ": nothing was started"
+	default:
+		stopped = what + ": stopped before its end"
+	}
+	if c.Command != "" {
+		stopped += "\n    the same change from the command line: " + c.Command
+	}
+	return running, stopped
 }
 
 // stepName names a step for a person.

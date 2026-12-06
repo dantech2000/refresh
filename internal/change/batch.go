@@ -1,6 +1,7 @@
 package change
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -36,26 +37,7 @@ func (r *runner) runBatch(cp *ClusterPlan, ph Phase) []StepResult {
 	report := func(i int) {
 		r.emit(Event{Kind: StepChanged, Phase: ph.Ref, Step: ph.Steps[i].Ref, Result: &results[i]})
 	}
-	// The plan decided the steps that send nothing: Blocked, Busy, and
-	// Skipped. Their rows are what was decided, and they are reported
-	// whatever happens to the submits, also when the run has no time left
-	// to start one.
-	var submit []int
-	for i, s := range ph.Steps {
-		results[i] = StepResult{Ref: s.Ref, Status: StepNotAttempted}
-		if s.Action == Submit {
-			submit = append(submit, i)
-			continue
-		}
-		if res, ok := cp.decided(s); ok {
-			results[i] = res
-		} else {
-			// The roll table gives no Attach and no Verify step.
-			results[i].Status = StepFailed
-			results[i].Failure = r.stepFailure(cp, results[i], apidoc.ReasonUnknown, "a roll cannot "+string(s.Action)+" "+stepName(s.Ref))
-		}
-		report(i)
-	}
+	submit := r.decidedRows(cp, ph, results, report)
 	if len(submit) == 0 || r.outOfTime(cp) {
 		return results
 	}
@@ -116,6 +98,33 @@ func (r *runner) runBatch(cp *ClusterPlan, ph Phase) []StepResult {
 		r.verifyRoll(waitCtx, cp, ph, started, results, unfollowed, verifyAccess{base: base, kube: kube, noKube: noKube, wait: wait})
 	}
 	return results
+}
+
+// decidedRows starts the rows of a batch: one NotAttempted row for each
+// step, in results. It returns the indexes of the Submit steps, in plan
+// order.
+//
+// The plan decided the steps that send nothing: Blocked, Busy, and
+// Skipped. Their rows are what was decided, and they are reported
+// whatever happens to the submits, also when the run has no time left
+// to start one.
+func (r *runner) decidedRows(cp *ClusterPlan, ph Phase, results []StepResult, report func(i int)) (submit []int) {
+	for i, s := range ph.Steps {
+		results[i] = StepResult{Ref: s.Ref, Status: StepNotAttempted}
+		if s.Action == Submit {
+			submit = append(submit, i)
+			continue
+		}
+		if res, ok := cp.decided(s); ok {
+			results[i] = res
+		} else {
+			// The roll table gives no Attach and no Verify step.
+			results[i].Status = StepFailed
+			results[i].Failure = r.stepFailure(cp, results[i], apidoc.ReasonUnknown, "a roll cannot "+string(s.Action)+" "+stepName(s.Ref))
+		}
+		report(i)
+	}
+	return submit
 }
 
 // startRoll sends the roll of one step of a batch: submitRoll for a roll
@@ -206,10 +215,7 @@ func (r *runner) sendRoll(cp *ClusterPlan, res StepResult, s Step, version strin
 
 // orUnknown returns s, or "unknown" for an empty value.
 func orUnknown(s string) string {
-	if s == "" {
-		return "unknown"
-	}
-	return s
+	return cmp.Or(s, "unknown")
 }
 
 // waitTogether waits for every accepted update of a batch on one ticker,

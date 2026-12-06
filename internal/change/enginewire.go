@@ -86,7 +86,21 @@ func planUpgrade(ctx context.Context, d Deps, req UpgradeRequest, refresh *insig
 		return nil, err
 	}
 	plan.Clusters[0].gateEngine(ctx, d, ClusterUpgrade, req.Policy)
-	return plan, planEnded(ctx, nil)
+	return plan, gateEnded(ctx, &plan.Clusters[0])
+}
+
+// gateEnded returns the error of a plan whose context ended while
+// gateEngine ran. A time limit that ran out in the reads of the health
+// gate is no error: the plan was finished, the gate holds each read that
+// did not end as Unreadable, and the run blocks and exits 4, as the plan
+// of a roll does. An interrupt is an error, and so is a limit that ran
+// out before the gate ran: the busy rule then read with a context that
+// had ended, and what it says cannot be trusted.
+func gateEnded(ctx context.Context, cp *ClusterPlan) error {
+	if ctx.Err() != nil && timedOut(ctx) && len(cp.Checks) > 0 {
+		return nil
+	}
+	return planEnded(ctx, nil)
 }
 
 // planEnded returns the error of a plan whose context ended while the
@@ -295,7 +309,7 @@ func planRollback(ctx context.Context, d Deps, req RollbackRequest) (*Plan, erro
 		cp.Notices = append(cp.Notices, fmt.Sprintf("the control-plane rollback is sent with a rollback timeout of %d minutes", rollbackMinutes(req)))
 	}
 	cp.gateEngine(ctx, d, ClusterRollback, req.Policy)
-	return p, planEnded(ctx, nil)
+	return p, gateEnded(ctx, cp)
 }
 
 // rollbackInputs returns the reads of rollbackPlan and of

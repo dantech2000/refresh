@@ -212,11 +212,7 @@ func (cp *ClusterPlan) scaleStep(phase PhaseRef, req ScaleRequest) (Step, error)
 	// blocks the plan for the list that was not read.
 	listed := snap.Have.Nodegroups.Listed()
 	if i < 0 && listed {
-		names := make([]string, len(snap.Nodegroups))
-		for j, n := range snap.Nodegroups {
-			names[j] = n.Name
-		}
-		return Step{}, &NotFoundError{Target: cp.Target, Kind: StepNodegroup, Name: req.Nodegroup, Names: names}
+		return Step{}, &NotFoundError{Target: cp.Target, Kind: StepNodegroup, Name: req.Nodegroup, Names: nodegroupNames(snap)}
 	}
 	if i < 0 || snap.Nodegroups[i].State != fleet.Collected {
 		step.Action = Blocked

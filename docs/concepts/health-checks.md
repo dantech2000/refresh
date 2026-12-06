@@ -227,10 +227,15 @@ than it needs or needs zero healthy pods (`status.desiredHealthy` is 0).
 A pod that more than one PDB selects is also a blocker, because the eviction
 API refuses it.
 
-Without target nodegroups, the check reads no pods. Then a PDB that allows
-zero disruptions is a blocker only when its status counts at least one pod. A
-PDB in one of the other cases above is always a blocker, even when its status
-counts no pod.
+Without target nodegroups, the check looks at the pods on every node of the
+cluster. A PDB is then a blocker when the eviction API would refuse a pod
+that it covers on any node.
+
+If the pod list of a namespace fails and there are no target nodegroups, the
+check uses the status of each PDB in that namespace. A PDB that allows zero
+disruptions is then a blocker when its status counts at least one pod. A PDB
+in one of the other cases above is then always a blocker. The result names
+the namespace that the check could not read.
 
 | Case | Outcome |
 |---|---|

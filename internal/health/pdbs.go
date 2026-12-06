@@ -149,10 +149,13 @@ func (p pdb) refuses() bool {
 	return p.refusesAll() != refusesNone || p.allowed == 0
 }
 
-// atRisk is refuses without a pod read: a synced budget that allows no
-// disruption counts only while its status counts pods.
+// atRisk is refuses without a pod read, for a namespace whose pods could
+// not be listed: a synced budget that allows no disruption counts only
+// while its status counts pods. The disruption controller expects 0 pods
+// of a budget that it cannot compute, such as a percentage over pods that
+// no controller owns, and still counts the healthy ones.
 func (p pdb) atRisk() bool {
-	return p.refusesAll() != refusesNone || (p.allowed == 0 && p.expected > 0)
+	return p.refusesAll() != refusesNone || (p.allowed == 0 && (p.expected > 0 || p.healthy > 0))
 }
 
 // allowedNow is the number of pods the budget lets go: 0 when a rule of
@@ -273,19 +276,26 @@ func targetNodes(in *Input) (nodes map[string]bool, scoped bool, done *Result) {
 func targetsDesired(snap *fleet.Snapshot, targets []string) (int32, bool) {
 	var total int32
 	for _, name := range targets {
-		i := slices.IndexFunc(snap.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == name })
-		if i < 0 || snap.Nodegroups[i].State != fleet.Collected {
+		n, ok := collectedNodegroup(snap, name)
+		if !ok {
 			return 0, false
 		}
-		total += snap.Nodegroups[i].Desired
+		total += n.Desired
 	}
 	return total, true
 }
 
-// findDrainBlockers is the rule over the budgets. Scoped, it reads the
-// pods of each namespace that has a budget that refuses evictions, to see
-// whether the budget gates a pod on a target node; unscoped, an at-risk
-// budget counts without a pod read, as the old check counted it.
+// findDrainBlockers is the rule over the budgets. It reads the pods of
+// each namespace that has a budget that refuses evictions, to see whether
+// the budget gates a pod: on a target node when scoped, and on any node
+// when not. The counts of a budget do not say that: a budget with no room
+// can hold only pods that the eviction API lets go, and the disruption
+// controller expects 0 pods of a budget that it cannot compute while the
+// API refuses them (test/kwok has both).
+//
+// A pod list that fails must not hide a blocker of the whole cluster:
+// unscoped, a budget of a namespace that could not be read counts by its
+// status alone (see atRisk).
 //
 // With withMulti it also names the pods that more than one budget
 // selects, which needs the pods of each namespace with more than one
@@ -302,7 +312,7 @@ func findDrainBlockers(in *Input, budgets []pdb, targets map[string]bool, scoped
 		reads    []func()
 	)
 	needsPods := func(ns string) bool {
-		return (scoped && slices.ContainsFunc(byNamespace[ns], pdb.refuses)) || (withMulti && len(byNamespace[ns]) > 1)
+		return slices.ContainsFunc(byNamespace[ns], pdb.refuses) || (withMulti && len(byNamespace[ns]) > 1)
 	}
 	namespaces := slices.Sorted(maps.Keys(byNamespace))
 	// The pods of every namespace that needs them, in one round trip.
@@ -325,12 +335,12 @@ func findDrainBlockers(in *Input, budgets []pdb, targets map[string]bool, scoped
 		}
 		for _, p := range list {
 			switch {
-			case !scoped:
-				if p.atRisk() {
+			case !p.refuses():
+			case pods == nil:
+				if !scoped && p.atRisk() {
 					blockers = append(blockers, p.blocker())
 				}
-			case !p.refuses():
-			case pods != nil && slices.ContainsFunc(pods.Items, func(pod corev1.Pod) bool { return targets[pod.Spec.NodeName] && p.gates(&pod) }):
+			case slices.ContainsFunc(pods.Items, func(pod corev1.Pod) bool { return (!scoped || targets[pod.Spec.NodeName]) && p.gates(&pod) }):
 				blockers = append(blockers, p.blocker())
 			}
 		}
@@ -368,33 +378,15 @@ func multiPDBPods(list []pdb, pods []corev1.Pod, targets map[string]bool, scoped
 // drainBlockersResult words the outcome of the drain-blocker check. A
 // blocker whose refused is refusesNone allows 0 disruptions.
 func drainBlockersResult(blockers, multi []finding, unread []string, failures []apidoc.Failure, scoped bool) Result {
-	r := Result{Failures: failures, Findings: findingNames(slices.Concat(blockers, multi))}
-	for _, b := range slices.Concat(blockers, multi) {
+	all := slices.Concat(blockers, multi)
+	r := Result{Failures: failures, Findings: findingNames(all)}
+	for _, b := range all {
 		r.Details = append(r.Details, "drain blocker: "+b.text)
 	}
 	switch {
-	case len(blockers)+len(multi) > 0:
-		var parts []string
-		var zero []string
-		byName := slices.SortedFunc(slices.Values(blockers), func(a, b finding) int { return strings.Compare(a.name, b.name) })
-		for _, b := range byName {
-			if b.refused != refusesNone {
-				parts = append(parts, "PDB "+b.name+" refuses evictions ("+b.refused.String()+")")
-			} else {
-				zero = append(zero, b.name)
-			}
-		}
-		switch {
-		case len(zero) == 1:
-			parts = slices.Insert(parts, 0, "PDB "+zero[0]+" allows 0 disruptions")
-		case len(zero) > 1:
-			parts = slices.Insert(parts, 0, "PDBs "+strings.Join(zero, ", ")+" allow 0 disruptions")
-		}
-		if len(multi) > 0 {
-			parts = append(parts, plural(len(multi), "pod")+" covered by more than one PDB")
-		}
+	case len(all) > 0:
 		r.Outcome = Fail
-		r.Message = strings.Join(parts, " and ")
+		r.Message = strings.Join(drainBlockerParts(blockers, multi), " and ")
 		if scoped {
 			r.Message += " on the target nodegroups; the roll would stall on eviction"
 		} else {
@@ -410,6 +402,34 @@ func drainBlockersResult(blockers, multi []finding, unread []string, failures []
 		r.Message += "; not read: " + strings.Join(unread, ", ")
 	}
 	return r
+}
+
+// drainBlockerParts returns the parts of the message of a drain that is
+// blocked: the budgets that allow 0 disruptions in one part, then each
+// budget that refuses evictions, by name, then the count of the pods that
+// more than one budget selects.
+func drainBlockerParts(blockers, multi []finding) []string {
+	var refusing, zero []string
+	byName := slices.SortedFunc(slices.Values(blockers), func(a, b finding) int { return strings.Compare(a.name, b.name) })
+	for _, b := range byName {
+		if b.refused != refusesNone {
+			refusing = append(refusing, "PDB "+b.name+" refuses evictions ("+b.refused.String()+")")
+		} else {
+			zero = append(zero, b.name)
+		}
+	}
+	var parts []string
+	switch {
+	case len(zero) == 1:
+		parts = append(parts, "PDB "+zero[0]+" allows 0 disruptions")
+	case len(zero) > 1:
+		parts = append(parts, "PDBs "+strings.Join(zero, ", ")+" allow 0 disruptions")
+	}
+	parts = append(parts, refusing...)
+	if len(multi) > 0 {
+		parts = append(parts, plural(len(multi), "pod")+" covered by more than one PDB")
+	}
+	return parts
 }
 
 // ScaleDownBlockers is the drain-blocker check for a scale-down of
@@ -463,21 +483,11 @@ func runScaleDown(in *Input, nodegroup string, remove int32) Result {
 			f := kubeFailure(cluster, "listing pods in "+p.namespace, err)
 			return Result{Outcome: Unreadable, Message: "could not list the pods of " + p.namespace + ": " + f.Error, Failures: []apidoc.Failure{f}}
 		}
-		perNode := map[string]int32{}
-		for i := range pods.Items {
-			pod := &pods.Items[i]
-			if nodes[pod.Spec.NodeName] && p.gates(pod) {
-				perNode[pod.Spec.NodeName]++
-			}
-		}
+		perNode := p.gatedPerNode(pods.Items, nodes)
 		if loss := worstCaseLoss(perNode, int(remove)); loss > p.allowedNow() {
 			r.Findings = append(r.Findings, p.id())
-			counts := fmt.Sprintf("%d/%d pods healthy, %d allowed", p.healthy, p.expected, p.allowedNow())
-			if why := p.refusalText(); why != "" {
-				counts = why
-			}
 			r.Details = append(r.Details, fmt.Sprintf("drain blocker: %s (%s; covered pods run on %d of the nodes, so removing %d can take down %d)",
-				p.id(), counts, len(perNode), remove, loss))
+				p.id(), p.scaleDownCounts(), len(perNode), remove, loss))
 		}
 	}
 	if len(r.Findings) == 0 {
@@ -491,6 +501,28 @@ func runScaleDown(in *Input, nodegroup string, remove int32) Result {
 	}
 	r.Message = fmt.Sprintf("removing %s from %s could evict more pods than %s", plural(int(remove), "node"), nodegroup, budgetsWord)
 	return r
+}
+
+// gatedPerNode counts the pods that the budget gates on each of nodes. A
+// node with no such pod has no entry.
+func (p pdb) gatedPerNode(pods []corev1.Pod, nodes map[string]bool) map[string]int32 {
+	perNode := map[string]int32{}
+	for i := range pods {
+		pod := &pods[i]
+		if nodes[pod.Spec.NodeName] && p.gates(pod) {
+			perNode[pod.Spec.NodeName]++
+		}
+	}
+	return perNode
+}
+
+// scaleDownCounts returns the counts of the budget for the detail line of
+// a scale-down, or the rule of refusesAll with its numbers when one holds.
+func (p pdb) scaleDownCounts() string {
+	if why := p.refusalText(); why != "" {
+		return why
+	}
+	return fmt.Sprintf("%d/%d pods healthy, %d allowed", p.healthy, p.expected, p.allowedNow())
 }
 
 // listBudgets returns the PodDisruptionBudgets of the cluster, or the
@@ -566,10 +598,7 @@ func runPDBCoverage(_ context.Context, in *Input) Result {
 	case len(uncovered) == 0:
 		return Result{Outcome: Pass, Message: fmt.Sprintf("every deployment has a PodDisruptionBudget (%d)", total)}
 	}
-	shown := uncovered
-	if len(shown) > 5 {
-		shown = shown[:5]
-	}
+	shown := uncovered[:min(len(uncovered), 5)]
 	return Result{
 		Outcome: Warn, Findings: uncovered,
 		Message: fmt.Sprintf("%d of %s without a PodDisruptionBudget: %s", len(uncovered), plural(total, "deployment"), strings.Join(shown, ", ")),

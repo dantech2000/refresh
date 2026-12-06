@@ -70,23 +70,9 @@ func (r *runner) runScaleStep(cp *ClusterPlan, s Step) StepResult {
 	if err := waitUpdate(ctx, poll, resource, id, opts); err != nil {
 		return r.waitFailed(ctx, cp, res, err)
 	}
-	// After Successful the nodegroup has nearly always settled, so it is
-	// read at once, as waitSettled reads it, and polled only while it is
-	// still changing. A read that fails is left to the polls.
-	check := scaleSettled(s.Ref.Name, id, req)
-	settled, err := describe(ctx, poll.Clients, resource)
-	done := false
-	if err == nil {
-		done, err = check(settled)
-		opts.progress(UpdateProgress{Resource: resource, Status: settled.Status, Final: done || err != nil})
-		if err != nil {
-			return r.waitFailed(ctx, cp, res, err)
-		}
-	}
-	if !done {
-		if settled, err = waitSettled(ctx, poll, resource, check, opts); err != nil {
-			return r.waitFailed(ctx, cp, res, err)
-		}
+	settled, err := settleNow(ctx, poll, resource, scaleSettled(s.Ref.Name, id, req), opts)
+	if err != nil {
+		return r.waitFailed(ctx, cp, res, err)
 	}
 	res.Status, res.FinishedAt = StepSucceeded, r.d.now()
 	if req.Desired != nil && settled.Sizes.Desired != *req.Desired {
@@ -94,6 +80,24 @@ func (r *runner) runScaleStep(cp *ClusterPlan, s Step) StepResult {
 		r.notice(res.Note)
 	}
 	return res
+}
+
+// settleNow waits for the resource of an update that EKS reported
+// Successful until done reports true, and returns the state that done
+// accepted.
+//
+// After Successful the nodegroup has nearly always settled, so it is
+// read at once, as waitSettled reads it, and polled only while it is
+// still changing. A read that fails is left to the polls.
+func settleNow(ctx context.Context, poll awsx.PollClients, r Resource, done func(settledResource) (bool, error), o waitOptions) (settledResource, error) {
+	if state, err := describe(ctx, poll.Clients, r); err == nil {
+		ok, err := done(state)
+		o.progress(UpdateProgress{Resource: r, Status: state.Status, Final: ok || err != nil})
+		if ok || err != nil {
+			return state, err
+		}
+	}
+	return waitSettled(ctx, poll, r, done, o)
 }
 
 // submitScale sends UpdateNodegroupConfig with a scaling config of the
@@ -110,10 +114,7 @@ func submitScale(ctx context.Context, c *awsx.Clients, r Resource, req ScaleRequ
 	if err != nil {
 		return "", err
 	}
-	if out.Update == nil {
-		return "", nil
-	}
-	return aws.ToString(out.Update.Id), nil
+	return updateIDOf(out.Update), nil
 }
 
 // scaleSettled is the done function of the wait after a scale update

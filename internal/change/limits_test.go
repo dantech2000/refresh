@@ -105,3 +105,19 @@ func TestTimedOut_CallerDeadline(t *testing.T) {
 		t.Error("a context past its deadline is not timed out")
 	}
 }
+
+// A budget that ran out is a deadline: a read that its context ended is
+// classified as a timeout, and not as an interrupt.
+func TestBudgetCauses_AreDeadlines(t *testing.T) {
+	for _, cause := range []error{ErrReadTimeout, ErrWaitTimeout} {
+		if !errors.Is(cause, context.DeadlineExceeded) {
+			t.Errorf("%q is not a deadline", cause)
+		}
+		if errors.Is(cause, context.Canceled) {
+			t.Errorf("%q is an interrupt", cause)
+		}
+	}
+	if errors.Is(ErrReadTimeout, ErrWaitTimeout) {
+		t.Error("the read limit and the wait limit are the same cause")
+	}
+}

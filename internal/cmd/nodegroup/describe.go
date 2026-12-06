@@ -182,43 +182,69 @@ func describeView(doc apidoc.NodegroupDescription) view.Description {
 		{Name: "modified", Value: view.Time(n.ModifiedAt)},
 	}})
 
-	ami := view.Section{Title: "AMI", Fields: []view.Field{
+	d.Sections = append(d.Sections,
+		amiSection(n),
+		scalingSection(n.Scaling),
+		issuesSection(n.HealthIssues),
+		instancesSection(n.Instances),
+		workloadsSection(n.Workloads),
+	)
+	return d
+}
+
+// amiSection returns the AMI section: the AMI type and release, and the
+// AMI that the nodes run next to the latest one, or unknown when the AMIs
+// were not read.
+func amiSection(n apidoc.Nodegroup) view.Section {
+	s := view.Section{Title: "AMI", Fields: []view.Field{
 		{Name: "type", Value: n.AMIType},
 		{Name: "release", Value: n.ReleaseVersion},
 	}}
-	if n.AMI != nil {
-		ami.Fields = append(ami.Fields,
-			view.Field{Name: "status", Value: string(n.AMI.Status), Status: amiStatus(n)},
-			view.Field{Name: "current", Value: n.AMI.Current},
-			view.Field{Name: "latest", Value: n.AMI.Latest},
-		)
-	} else {
-		ami.Fields = append(ami.Fields, view.Field{Name: "status", Value: view.UnknownCell, Status: view.Unknown})
+	if n.AMI == nil {
+		s.Fields = append(s.Fields, view.Field{Name: "status", Value: view.UnknownCell, Status: view.Unknown})
+		return s
 	}
-	d.Sections = append(d.Sections, ami)
+	s.Fields = append(s.Fields,
+		view.Field{Name: "status", Value: string(n.AMI.Status), Status: amiStatus(n)},
+		view.Field{Name: "current", Value: n.AMI.Current},
+		view.Field{Name: "latest", Value: n.AMI.Latest},
+	)
+	return s
+}
 
-	if s := n.Scaling; s != nil {
-		d.Sections = append(d.Sections, view.Section{Title: "SCALING", Fields: []view.Field{
-			{Name: "desired", Value: strconv.Itoa(int(s.Desired))},
-			{Name: "min", Value: strconv.Itoa(int(s.Min))},
-			{Name: "max", Value: strconv.Itoa(int(s.Max))},
-		}})
-	} else {
+// scalingSection returns the SCALING section: the three sizes.
+func scalingSection(scaling *apidoc.Scaling) view.Section {
+	if scaling == nil {
 		// EKS did not return the sizes: unknown, not 0.
-		d.Sections = append(d.Sections, view.Section{Title: "SCALING", Fields: []view.Field{
+		return view.Section{Title: "SCALING", Fields: []view.Field{
 			{Name: "desired", Value: view.UnknownCell, Status: view.Unknown},
 			{Name: "min", Value: view.UnknownCell, Status: view.Unknown},
 			{Name: "max", Value: view.UnknownCell, Status: view.Unknown},
-		}})
+		}}
 	}
+	return view.Section{Title: "SCALING", Fields: []view.Field{
+		{Name: "desired", Value: strconv.Itoa(int(scaling.Desired))},
+		{Name: "min", Value: strconv.Itoa(int(scaling.Min))},
+		{Name: "max", Value: strconv.Itoa(int(scaling.Max))},
+	}}
+}
 
-	issues := view.Section{Title: "ISSUES"}
-	for _, issue := range n.HealthIssues {
-		issues.Items = append(issues.Items, view.Item{Name: issue.Code, Fields: []view.Field{{Name: "message", Value: issue.Message}}})
+// issuesSection returns the ISSUES section: one item for each issue that
+// EKS reports for the nodegroup.
+func issuesSection(issues []apidoc.Issue) view.Section {
+	s := view.Section{Title: "ISSUES"}
+	for _, issue := range issues {
+		s.Items = append(s.Items, view.Item{Name: issue.Code, Fields: []view.Field{{Name: "message", Value: issue.Message}}})
 	}
-	instances := view.Section{Title: "INSTANCES"}
-	for _, inst := range n.Instances {
-		instances.Items = append(instances.Items, view.Item{Name: inst.ID, Fields: []view.Field{
+	return s
+}
+
+// instancesSection returns the INSTANCES section: one item for each EC2
+// instance.
+func instancesSection(instances []apidoc.Instance) view.Section {
+	s := view.Section{Title: "INSTANCES"}
+	for _, inst := range instances {
+		s.Items = append(s.Items, view.Item{Name: inst.ID, Fields: []view.Field{
 			{Name: "state", Value: inst.State, Status: view.StatusOf(inst.State)},
 			{Name: "type", Value: inst.Type},
 			{Name: "lifecycle", Value: inst.Lifecycle},
@@ -227,13 +253,18 @@ func describeView(doc apidoc.NodegroupDescription) view.Description {
 			{Name: "launched", Value: view.Time(inst.LaunchTime)},
 		}})
 	}
-	workloads := view.Section{Title: "WORKLOADS"}
-	if w := n.Workloads; w != nil {
-		workloads.Fields = []view.Field{
+	return s
+}
+
+// workloadsSection returns the WORKLOADS section: the pod counts, or
+// nothing when the workloads were not read.
+func workloadsSection(w *apidoc.Workloads) view.Section {
+	s := view.Section{Title: "WORKLOADS"}
+	if w != nil {
+		s.Fields = []view.Field{
 			{Name: "pods", Value: strconv.Itoa(w.Pods)},
 			{Name: "system pods", Value: strconv.Itoa(w.SystemPods)},
 		}
 	}
-	d.Sections = append(d.Sections, issues, instances, workloads)
-	return d
+	return s
 }

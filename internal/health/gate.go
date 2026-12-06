@@ -61,8 +61,8 @@ type Verdict struct {
 	Accepted []Reason
 	Forced   []Reason
 	Skipped  bool
-	// Failures are the reads that the checks could not make. A run that
-	// goes on keeps them and exits 4 at its end.
+	// Failures are the reads that the checks could not make, each once.
+	// A run that goes on keeps them and exits 4 at its end.
 	Failures []apidoc.Failure
 }
 
@@ -91,7 +91,7 @@ func Gate(results []Result, p Policy) Verdict {
 	var all []ranked
 	worst := rankPass
 	for _, r := range results {
-		v.Failures = append(v.Failures, r.Failures...)
+		v.Failures = appendNew(v.Failures, r.Failures)
 		forced := p.Force && r.Forceable && (r.Outcome == Fail && r.Blocking || r.Outcome == Unreadable && r.FailClosed)
 		rank := rankOf(r, forced)
 		if rank == rankPass {

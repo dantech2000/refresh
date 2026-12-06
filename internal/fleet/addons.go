@@ -57,11 +57,10 @@ func (f *Fetcher) fetchAddons(ctx context.Context, c *awsx.Clients, cluster stri
 		newest bool // the lookup of the newest version, not the describe
 	}
 	type result struct {
-		addon   Addon           // of a describe
-		failure *apidoc.Failure // of a describe
-		version string          // of a lookup
-		err     error           // of a lookup
-		skipped bool            // of a lookup: the cluster has no version
+		addon   Addon  // of a describe
+		version string // of a lookup
+		err     error
+		skipped bool // of a lookup: the cluster has no version
 	}
 	tasks := make([]task, 0, 2*len(names))
 	for i := range names {
@@ -74,79 +73,90 @@ func (f *Fetcher) fetchAddons(ctx context.Context, c *awsx.Clients, cluster stri
 	}
 	results, started := fanout.ForEachIn(ctx, f.tickets(c), tasks, func(ctx context.Context, t task) result {
 		name := names[t.index]
-		if t.newest {
-			// The cluster is described in the first wave, so this wait is
-			// over when the task starts, or soon after.
-			version := clusterVersion()
-			if version.IsZero() {
-				return result{skipped: true}
-			}
-			latest, err := f.latestAddon(ctx, c, name, version)
-			return result{version: latest, err: err}
+		if !t.newest {
+			addon, err := describeAddon(ctx, c, cluster, name)
+			return result{addon: addon, err: err}
 		}
-		out, err := c.EKS.DescribeAddon(ctx, &eks.DescribeAddonInput{ClusterName: aws.String(cluster), AddonName: aws.String(name)})
-		if err == nil && out.Addon == nil {
-			err = fmt.Errorf("describing add-on %s: %w", name, errEmptyAnswer)
+		// The cluster is described in the first wave, so this wait is
+		// over when the task starts, or soon after.
+		version := clusterVersion()
+		if version.IsZero() {
+			return result{skipped: true}
 		}
-		if err != nil {
-			failure := inRegion(c, FailureFromError(apidoc.FailureAddon, name, err))
-			failure.Cluster = cluster
-			return result{addon: Addon{Name: name, State: stateOf(err)}, failure: &failure}
-		}
-		in := out.Addon
-		addon := Addon{
-			Name:                  name,
-			State:                 Collected,
-			Version:               aws.ToString(in.AddonVersion),
-			Status:                string(in.Status),
-			ARN:                   aws.ToString(in.AddonArn),
-			ServiceAccountRoleARN: aws.ToString(in.ServiceAccountRoleArn),
-			Configuration:         aws.ToString(in.ConfigurationValues),
-			CreatedAt:             aws.ToTime(in.CreatedAt),
-			ModifiedAt:            aws.ToTime(in.ModifiedAt),
-		}
-		if in.Health != nil {
-			for _, issue := range in.Health.Issues {
-				addon.Issues = append(addon.Issues, Issue{Code: string(issue.Code), Message: aws.ToString(issue.Message), ResourceIDs: issue.ResourceIds})
-			}
-		}
-		return result{addon: addon}
+		latest, err := f.latestAddon(ctx, c, name, version)
+		return result{version: latest, err: err}
 	})
 
 	res := addonsResult{addons: make([]Addon, len(names)), state: Collected}
-	for i, r := range results[:len(names)] {
-		if i >= started {
+	fail := func(failure apidoc.Failure) {
+		failure.Cluster = cluster
+		res.failures = append(res.failures, inRegion(c, failure))
+		res.state = Partial
+	}
+	describes, lookups := results[:len(names)], results[len(names):]
+	for i, r := range describes {
+		switch {
+		case i >= started:
 			// The context ended before this add-on started.
-			failure := inRegion(c, notAttempted(ctx, apidoc.FailureAddon, names[i]))
-			failure.Cluster = cluster
-			r.addon, r.failure = Addon{Name: names[i], State: NotAttempted}, &failure
+			r.addon = Addon{Name: names[i], State: NotAttempted}
+			fail(notAttempted(ctx, apidoc.FailureAddon, names[i]))
+		case r.err != nil:
+			fail(FailureFromError(apidoc.FailureAddon, names[i], r.err))
 		}
 		res.addons[i] = r.addon
-		if r.failure != nil {
-			res.failures = append(res.failures, *r.failure)
-			res.state = Partial
-		}
 	}
-	for i, l := range results[len(names):] {
-		a := &res.addons[tasks[len(names)+i].index]
+	for i, l := range lookups {
+		at := len(names) + i // the place of the lookup in tasks
+		a := &res.addons[tasks[at].index]
 		if a.State != Collected || l.skipped {
 			continue
 		}
 		err := l.err
-		if len(names)+i >= started {
+		if at >= started {
 			err = notSent(ctx)
 		}
 		if err != nil {
 			a.LatestState = stateOf(err)
-			failure := inRegion(c, FailureFromError(apidoc.FailureAddon, a.Name, err))
-			failure.Cluster = cluster
-			res.failures = append(res.failures, failure)
-			res.state = Partial
+			fail(FailureFromError(apidoc.FailureAddon, a.Name, err))
 			continue
 		}
 		a.Latest, a.LatestState = l.version, Collected
 	}
 	return res
+}
+
+// describeAddon reads one add-on of a cluster. With an error, the add-on
+// has its name and the state of the error.
+func describeAddon(ctx context.Context, c *awsx.Clients, cluster, name string) (Addon, error) {
+	out, err := c.EKS.DescribeAddon(ctx, &eks.DescribeAddonInput{ClusterName: aws.String(cluster), AddonName: aws.String(name)})
+	if err == nil && out.Addon == nil {
+		err = fmt.Errorf("describing add-on %s: %w", name, errEmptyAnswer)
+	}
+	if err != nil {
+		return Addon{Name: name, State: stateOf(err)}, err
+	}
+	return newAddon(name, out.Addon), nil
+}
+
+// newAddon copies what DescribeAddon returned.
+func newAddon(name string, in *ekstypes.Addon) Addon {
+	addon := Addon{
+		Name:                  name,
+		State:                 Collected,
+		Version:               aws.ToString(in.AddonVersion),
+		Status:                string(in.Status),
+		ARN:                   aws.ToString(in.AddonArn),
+		ServiceAccountRoleARN: aws.ToString(in.ServiceAccountRoleArn),
+		Configuration:         aws.ToString(in.ConfigurationValues),
+		CreatedAt:             aws.ToTime(in.CreatedAt),
+		ModifiedAt:            aws.ToTime(in.ModifiedAt),
+	}
+	if in.Health != nil {
+		for _, issue := range in.Health.Issues {
+			addon.Issues = append(addon.Issues, Issue{Code: string(issue.Code), Message: aws.ToString(issue.Message), ResourceIDs: issue.ResourceIds})
+		}
+	}
+	return addon
 }
 
 // AddonNames returns the names of the add-ons of a cluster, in the order

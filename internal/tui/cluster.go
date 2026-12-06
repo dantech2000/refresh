@@ -30,7 +30,16 @@ func (m Model) clusterScreen(w, h int) Block {
 
 // resources lists the nodegroups and the add-ons of the snapshot.
 func (m Model) resources(snap *fleet.Snapshot, w, h int) Block {
-	out := Block{{}, {sp(1), m.heading("Nodegroups"), sp(2), dim(plural(len(snap.Nodegroups), "nodegroup"))}}
+	out := append(Block{{}}, m.nodegroupRows(snap, w)...)
+	out = append(out, Line{})
+	out = append(out, m.addonRows(snap.Addons, w)...)
+	return out.fit(w, h)
+}
+
+// nodegroupRows is the nodegroup table of the cluster screen, with its
+// heading.
+func (m Model) nodegroupRows(snap *fleet.Snapshot, w int) Block {
+	out := Block{{sp(1), m.heading("Nodegroups"), sp(2), dim(plural(len(snap.Nodegroups), "nodegroup"))}}
 	if len(snap.Nodegroups) == 0 {
 		out = append(out, Line{sp(1), dim("none")})
 	}
@@ -41,14 +50,11 @@ func (m Model) resources(snap *fleet.Snapshot, w, h int) Block {
 	nameW = min(nameW, 28) + 2
 	out = append(out, Line{sp(1), bold(view.RoleDim, padRight("NAME", nameW)+padRight("VERSION", 9)+padRight("STATUS", 10)+padRight("AMI", 10)+"SIZE")})
 	for _, n := range snap.Nodegroups {
-		l := Line{sp(1)}
+		l := append(Line{sp(1)}, Line{tx(n.Name)}.Fit(nameW)...)
 		if n.State != fleet.Collected {
-			l = append(l, Line{tx(n.Name)}.Fit(nameW)...)
-			l = append(l, m.tok(view.Unknown, "could not be read"))
-			out = append(out, l.Fit(w))
+			out = append(out, append(l, m.tok(view.Unknown, "could not be read")).Fit(w))
 			continue
 		}
-		l = append(l, Line{tx(n.Name)}.Fit(nameW)...)
 		version := Line{tx(n.Version.String())}
 		if behindCP(snap, n) {
 			version = Line{statusSeg(view.Warn, n.Version.String())}
@@ -60,25 +66,27 @@ func (m Model) resources(snap *fleet.Snapshot, w, h int) Block {
 		if n.SizesKnown {
 			sizes = fmt.Sprintf("%d (%d-%d)", n.Desired, n.Min, n.Max)
 		}
-		l = append(l, sub(sizes))
-		out = append(out, l.Fit(w))
+		out = append(out, append(l, sub(sizes)).Fit(w))
 	}
-	out = append(out, Line{}, Line{sp(1), m.heading("Add-ons"), sp(2), dim(plural(len(snap.Addons), "add-on"))})
-	if len(snap.Addons) == 0 {
+	return out
+}
+
+// addonRows is the add-on table of the cluster screen, with its heading.
+func (m Model) addonRows(addons []fleet.Addon, w int) Block {
+	out := Block{{sp(1), m.heading("Add-ons"), sp(2), dim(plural(len(addons), "add-on"))}}
+	if len(addons) == 0 {
 		out = append(out, Line{sp(1), dim("none")})
 	}
-	nameW = len("NAME")
-	for _, a := range snap.Addons {
+	nameW := len("NAME")
+	for _, a := range addons {
 		nameW = max(nameW, width(a.Name))
 	}
 	nameW = min(nameW, 28) + 2
 	out = append(out, Line{sp(1), bold(view.RoleDim, padRight("NAME", nameW)+padRight("VERSION", 24)+padRight("STATUS", 10)+"LATEST")})
-	for _, a := range snap.Addons {
-		l := Line{sp(1)}
-		l = append(l, Line{tx(a.Name)}.Fit(nameW)...)
+	for _, a := range addons {
+		l := append(Line{sp(1)}, Line{tx(a.Name)}.Fit(nameW)...)
 		if a.State != fleet.Collected {
-			l = append(l, m.tok(view.Unknown, "could not be read"))
-			out = append(out, l.Fit(w))
+			out = append(out, append(l, m.tok(view.Unknown, "could not be read")).Fit(w))
 			continue
 		}
 		l = append(l, Line{sub(a.Version)}.Fit(24)...)
@@ -93,7 +101,7 @@ func (m Model) resources(snap *fleet.Snapshot, w, h int) Block {
 		}
 		out = append(out, l.Fit(w))
 	}
-	return out.fit(w, h)
+	return out
 }
 
 // amiSeg is the AMI cell of a nodegroup.
@@ -160,63 +168,82 @@ func (m Model) readinessPane(w, h int) Block {
 		}
 	}
 	out = append(out, Line{})
+	out = append(out, m.checkRows(rep.Checks, w)...)
+	if m.checkSel < len(rep.Checks) {
+		out = append(out, checkDetail(rep.Checks[m.checkSel], w)...)
+	}
+	// The insights that are not passing fill the rest.
+	if room := h - len(out); room > 2 {
+		out = append(out, m.insightRows(rep, w, room)...)
+	}
+	return out.fit(w, h)
+}
+
+// checkRows is one row for each check of a readiness run, with the marker
+// on the selected one.
+func (m Model) checkRows(checks []health.Result, w int) Block {
 	nameW := len("CHECK")
-	for _, ch := range rep.Checks {
+	for _, ch := range checks {
 		nameW = max(nameW, width(ch.Name))
 	}
 	nameW += 2
-	for i, ch := range rep.Checks {
+	out := make(Block, 0, len(checks))
+	for i, ch := range checks {
 		marker := sp(2)
 		if i == m.checkSel {
 			marker = role(view.RoleAccent, m.bd.Marker+" ")
 		}
 		l := Line{sp(1), marker, m.mark(outcomeStatus(ch.Outcome)), sp(1)}
 		l = append(l, Line{tx(ch.Name)}.Fit(nameW)...)
-		l = append(l, sub(ch.Message))
-		l = l.Fit(w)
+		l = append(l, sub(ch.Message)).Fit(w)
 		if i == m.checkSel {
 			l = l.WithBG(view.RoleSurface)
 		}
 		out = append(out, l)
 	}
-	if m.checkSel < len(rep.Checks) {
-		ch := rep.Checks[m.checkSel]
-		out = append(out, Line{})
-		for _, l := range wrap(ch.Message, w-4) {
-			out = append(out, Line{sp(3), tx(l)})
-		}
-		for _, d := range ch.Details {
-			for _, l := range wrap(d, w-4) {
-				out = append(out, Line{sp(3), sub(l)})
-			}
-		}
-		if n := len(ch.Findings); n > 0 {
-			out = append(out, Line{sp(3), dim(plural(n, "finding") + ": " + strings.Join(ch.Findings, ", "))}.Fit(w))
+	return out
+}
+
+// checkDetail is a check in full, after a blank line: its message, its
+// details, and its findings.
+func checkDetail(ch health.Result, w int) Block {
+	out := Block{{}}
+	for _, l := range wrap(ch.Message, w-4) {
+		out = append(out, Line{sp(3), tx(l)})
+	}
+	for _, d := range ch.Details {
+		for _, l := range wrap(d, w-4) {
+			out = append(out, Line{sp(3), sub(l)})
 		}
 	}
-	// The insights that are not passing fill the rest.
-	var insights []apidoc.Insight
+	if n := len(ch.Findings); n > 0 {
+		out = append(out, Line{sp(3), dim(plural(n, "finding") + ": " + strings.Join(ch.Findings, ", "))}.Fit(w))
+	}
+	return out
+}
+
+// insightRows is the insights section of a readiness run, after a blank
+// line: the heading with the counts, and the insights that are not
+// passing, as many as fit in room lines.
+func (m Model) insightRows(rep *health.ReadinessReport, w, room int) Block {
+	out := Block{{}, {sp(1), m.heading("Insights"), sp(2), dim(insightCounts(rep))}}
+	notPassing := 0
 	for _, in := range rep.Insights {
-		if in.Status != "PASSING" {
-			insights = append(insights, in)
+		if in.Status == "PASSING" {
+			continue
 		}
+		notPassing++
+		if len(out) >= room {
+			continue
+		}
+		l := Line{sp(1), m.mark(view.InsightStatus(in.Status)), sp(1)}
+		l = append(l, Line{tx(in.Name)}.Fit(min(40, w/2))...)
+		out = append(out, append(l, sp(1), sub(in.StatusReason)).Fit(w))
 	}
-	if len(out) < h-2 {
-		out = append(out, Line{}, Line{sp(1), m.heading("Insights"), sp(2), dim(insightCounts(rep))})
-		for _, in := range insights {
-			if len(out) >= h {
-				break
-			}
-			l := Line{sp(1), m.mark(view.InsightStatus(in.Status)), sp(1)}
-			l = append(l, Line{tx(in.Name)}.Fit(min(40, w/2))...)
-			l = append(l, sp(1), sub(in.StatusReason))
-			out = append(out, l.Fit(w))
-		}
-		if len(insights) == 0 && rep.InsightsEvaluated {
-			out = append(out, Line{sp(1), m.tok(view.Healthy, "every insight is passing")})
-		}
+	if notPassing == 0 && rep.InsightsEvaluated {
+		out = append(out, Line{sp(1), m.tok(view.Healthy, "every insight is passing")})
 	}
-	return out.fit(w, h)
+	return out
 }
 
 // insightCounts is the summary of the insights of a report.

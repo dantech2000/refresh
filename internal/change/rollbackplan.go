@@ -87,11 +87,7 @@ func rollbackPlan(snap *fleet.Snapshot, req RollbackRequest, in rollbackReads) (
 		planWriter: planWriter{cp: &ClusterPlan{Target: target, From: live, Failures: slices.Clone(snap.Failures), snapshot: snap}},
 	}
 	if snap.Have.Nodegroups.Listed() {
-		have := make([]string, len(snap.Nodegroups))
-		for i, n := range snap.Nodegroups {
-			have[i] = n.Name
-		}
-		if err := checkExists(target, StepNodegroup, req.SkipNodegroups, have); err != nil {
+		if err := checkExists(target, StepNodegroup, req.SkipNodegroups, nodegroupNames(snap)); err != nil {
 			return nil, err
 		}
 	}

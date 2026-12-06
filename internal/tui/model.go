@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -342,12 +343,7 @@ func (m Model) applyState(msg stateMsg) (tea.Model, tea.Cmd) {
 
 // changeIndex is the index of a change in the state, or -1.
 func (m Model) changeIndex(id state.ChangeID) int {
-	for i, c := range m.st.Changes {
-		if c.ID == id {
-			return i
-		}
-	}
-	return -1
+	return slices.IndexFunc(m.st.Changes, func(c state.Change) bool { return c.ID == id })
 }
 
 // applyProposal takes the reply of a dry run. An older dry run, or one

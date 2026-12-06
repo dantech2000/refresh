@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -218,15 +219,7 @@ func compareSemver(current, latest string) (int, bool) {
 	if !ok1 || !ok2 {
 		return 0, false
 	}
-	for i := range 3 {
-		switch {
-		case cur[i] < lat[i]:
-			return -1, true
-		case cur[i] > lat[i]:
-			return 1, true
-		}
-	}
-	return 0, true
+	return slices.Compare(cur[:], lat[:]), true
 }
 
 // parseSemver parses "vX.Y.Z" (or "X.Y.Z") into [3]int. Pre-release/build

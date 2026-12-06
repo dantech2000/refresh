@@ -69,10 +69,13 @@ func (b *Live) sorted() []state.Cluster {
 	for _, rows := range b.rowsByRegion {
 		out = append(out, rows...)
 	}
-	slices.SortFunc(out, func(a, c state.Cluster) int {
-		return cmp.Or(cmp.Compare(a.Region, c.Region), cmp.Compare(a.Name, c.Name))
-	})
+	slices.SortFunc(out, func(a, c state.Cluster) int { return compareKeys(a.Key, c.Key) })
 	return out
+}
+
+// compareKeys orders two clusters by region, then by name.
+func compareKeys(a, c state.Key) int {
+	return cmp.Or(cmp.Compare(a.Region, c.Region), cmp.Compare(a.Name, c.Name))
 }
 
 // explain returns why no region answered.
@@ -232,9 +235,7 @@ func (b *Live) sayChanges() {
 			}
 		}
 	}
-	for _, key := range slices.SortedFunc(maps.Keys(b.previous), func(a, c state.Key) int {
-		return cmp.Or(cmp.Compare(a.Region, c.Region), cmp.Compare(a.Name, c.Name))
-	}) {
+	for _, key := range slices.SortedFunc(maps.Keys(b.previous), compareKeys) {
 		if !seen[key] {
 			b.say(key, view.Unknown, "no longer listed")
 		}

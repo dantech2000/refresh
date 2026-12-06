@@ -675,9 +675,7 @@ func TestRollbackControlPlaneBlockers(t *testing.T) {
 // that Diff reports between the confirmed plan and the second one.
 //
 // The old run refused both. The run now asks about them, and --yes
-// accepts: docs/design/phase-4-changes.md, section 6, "cluster rollback
-// refused any changed step: it asks, by the table of section 1; a changed
-// target still refuses".
+// accepts. A changed target still refuses.
 func TestRollbackPlan_SecondPlanShowsWhatChanged(t *testing.T) {
 	plans := func(edit func(w *planWorld)) (reviewed, fresh *Plan) {
 		w := newRollbackWorld()

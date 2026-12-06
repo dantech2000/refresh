@@ -85,7 +85,7 @@ func (r *runner) runEngineNodegroup(cp *ClusterPlan, ph Phase, s Step) (res Step
 			r.newRead(r.common.Limits.Read)
 			if !versionDone(kind, settled.Version, s.To) {
 				// The roll that follows reads the cluster again: guardSubmit.
-				r.notice(fmt.Sprintf("the update of nodegroup %s that was already running did not reach %s (it is %s at %s)", name, s.To, settled.Status, orUnknown(settled.Version)))
+				r.notice(rollNotReached(name, s.To, settled))
 			}
 			continue
 		}
@@ -144,7 +144,7 @@ func (r *runner) settleAtGoal(cp *ClusterPlan, ph Phase, s Step, res StepResult,
 		// Never done away from the goal: the step plans again from the
 		// version that it settled at.
 		r.newRead(r.common.Limits.Read)
-		r.notice(fmt.Sprintf("the update of nodegroup %s that was already running did not reach %s (it is %s at %s)", name, s.To, settled.Status, orUnknown(settled.Version)))
+		r.notice(rollNotReached(name, s.To, settled))
 		return res, false
 	}
 	return r.verifySettled(ctx, cp, ph, s, res, wait), true
@@ -165,6 +165,12 @@ func (r *runner) verifySettled(ctx context.Context, cp *ClusterPlan, ph Phase, s
 	one := Phase{Ref: ph.Ref, Steps: []Step{s}}
 	r.verifyRoll(ctx, cp, one, []int{0}, results, false, verifyAccess{kube: kube, noKube: noKube, wait: wait})
 	return results[0]
+}
+
+// rollNotReached is the notice of an update of a nodegroup that someone
+// else started, and that settled away from the goal of the step.
+func rollNotReached(name, goal string, settled settledResource) string {
+	return fmt.Sprintf("the update of nodegroup %s that was already running did not reach %s (it is %s at %s)", name, goal, settled.Status, orUnknown(settled.Version))
 }
 
 // submitEngineRoll starts the roll of one nodegroup to the version of an

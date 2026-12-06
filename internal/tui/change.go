@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -97,22 +98,31 @@ func (m Model) changeHeader(c state.Change, w int) Block {
 	}
 	right = append(right, sp(1))
 	out := Block{{}, joinRight(title, right, w)}
-	if q := c.Question; q != nil {
-		line := Line{sp(1), m.mark(view.Warn), sp(1), bold(view.RoleWarn, q.Text), sp(2)}
-		switch {
-		case m.answerable(c):
-			line = append(line, chip("y"), sp(1), sub("go on"), sp(2), chip("n"), sp(1), sub("stop"))
-		case c.Controls.Answer:
-			line = append(line, dim("read it; y and n answer in a moment"))
-		default:
-			line = append(line, dim("answered elsewhere"))
-		}
-		out = append(out, line.Fit(w))
-		for _, r := range q.Reasons {
-			out = append(out, Line{sp(3), sub(r)}.Fit(w))
-		}
-	}
+	out = append(out, m.questionRows(c, w)...)
 	return append(out, append(Line{sp(1)}, hrule(w-2, m.bd)...))
+}
+
+// questionRows is the open question of a change, or nothing with none:
+// its text with what answers it, then one row for each reason.
+func (m Model) questionRows(c state.Change, w int) Block {
+	q := c.Question
+	if q == nil {
+		return nil
+	}
+	line := Line{sp(1), m.mark(view.Warn), sp(1), bold(view.RoleWarn, q.Text), sp(2)}
+	switch {
+	case m.answerable(c):
+		line = append(line, chip("y"), sp(1), sub("go on"), sp(2), chip("n"), sp(1), sub("stop"))
+	case c.Controls.Answer:
+		line = append(line, dim("read it; y and n answer in a moment"))
+	default:
+		line = append(line, dim("answered elsewhere"))
+	}
+	out := Block{line.Fit(w)}
+	for _, r := range q.Reasons {
+		out = append(out, Line{sp(3), sub(r)}.Fit(w))
+	}
+	return out
 }
 
 // changeSteps lists the phases with their steps, and the nodes under the
@@ -154,10 +164,7 @@ func (m Model) changeSteps(c state.Change, w, h int) Block {
 // stepLine is one step: its mark, its name, what it moves from and to,
 // and what became of it.
 func (m Model) stepLine(c state.Change, s change.StepResult, w int) Line {
-	name := s.Ref.Name
-	if name == "" {
-		name = "control plane"
-	}
+	name := cmp.Or(s.Ref.Name, "control plane")
 	l := Line{sp(3), m.mark(view.StepStatus(s.Status)), sp(1), tx(name), sp(1), dim(strings.ToLower(string(s.Status)))}
 	if step := planStep(c.Plan, s.Ref); step != nil && step.From != "" && step.To != "" && step.From != step.To {
 		l = append(l, sp(1), sub(step.From+" → "+step.To))
@@ -256,53 +263,66 @@ func (m Model) nodeTable(c state.Change, ref change.StepRef, w int) Block {
 	snap := p.Snapshot
 	nodes := slices.Clone(snap.Nodes)
 	slices.SortStableFunc(nodes, func(a, b noderoll.NodeView) int { return phaseOrder(a) - phaseOrder(b) })
-	old := 0
+	old, nameW := 0, len("NODE")
 	for _, n := range nodes {
 		if !n.OnTarget {
 			old++
 		}
+		nameW = max(nameW, width(n.Name))
 	}
-	planned := max(snap.Total, old+snap.ReadyTarget+snap.Joining)
+	nameW = min(nameW, 30)
+	// At least one, so that a roll with no node yet divides by no zero.
+	planned := max(1, snap.Total, old+snap.ReadyTarget+snap.Joining)
 	source := "watched"
 	if !p.Watching {
 		source = "polled"
 	}
-	head := Line{sp(1), m.heading("Nodes of " + ref.Name), sp(2), sub(fmt.Sprintf("%d/%d replaced", snap.ReadyTarget, max(1, planned))), sp(2), dim(source)}
-	out := Block{head.Fit(w), append(Line{sp(1)}, bar(min(40, w-4), float64(snap.ReadyTarget)/float64(max(1, planned)), m.bd)...)}
-	nameW := len("NODE")
-	for _, n := range nodes {
-		nameW = max(nameW, width(n.Name))
+	head := Line{sp(1), m.heading("Nodes of " + ref.Name), sp(2), sub(fmt.Sprintf("%d/%d replaced", snap.ReadyTarget, planned)), sp(2), dim(source)}
+	out := Block{
+		head.Fit(w),
+		append(Line{sp(1)}, bar(min(40, w-4), float64(snap.ReadyTarget)/float64(planned), m.bd)...),
+		{sp(1), bold(view.RoleDim, padRight("NODE", nameW+2)+padRight("OLD/NEW", 9)+"STATE")},
 	}
-	nameW = min(nameW, 30)
-	out = append(out, Line{sp(1), bold(view.RoleDim, padRight("NODE", nameW+2)+padRight("OLD/NEW", 9)+"STATE")})
 	for _, n := range nodes {
-		// The name column keeps its two-cell gap however long the name.
-		l := Line{sp(1)}
-		l = append(l, Line{tx(n.Name)}.Fit(nameW)...)
-		l = append(l, sp(2))
-		age := "old"
-		if n.OnTarget {
-			age = "new"
-		}
-		l = append(l, Line{sub(age)}.Fit(9)...)
-		l = append(l, m.nodeState(n)...)
-		out = append(out, l.Fit(w))
-		// The pods left on a draining node get rows of their own, so a
-		// long node name or a long list hides no name.
-		if n.Phase == noderoll.PhaseDraining && len(n.PodList) > 0 {
-			names := make([]string, 0, len(n.PodList))
-			for _, pod := range n.PodList {
-				names = append(names, pod.Name)
-			}
-			for _, line := range wrap("left: "+strings.Join(names, ", "), w-6) {
-				out = append(out, Line{sp(5), dim(line)})
-			}
-		}
+		out = append(out, m.nodeRows(n, nameW, w)...)
 	}
 	for _, warn := range snap.Warnings {
 		out = append(out, Line{sp(1), m.mark(view.Warn), sp(1), sub(warn.Node + ": " + warn.Message)}.Fit(w))
 	}
 	return out
+}
+
+// nodeRows is the row of one node in the node table, with the name in
+// nameW cells, and under a draining node the pods it still has.
+func (m Model) nodeRows(n noderoll.NodeView, nameW, w int) Block {
+	// The name column keeps its two-cell gap however long the name.
+	l := Line{sp(1)}
+	l = append(l, Line{tx(n.Name)}.Fit(nameW)...)
+	l = append(l, sp(2))
+	age := "old"
+	if n.OnTarget {
+		age = "new"
+	}
+	l = append(l, Line{sub(age)}.Fit(9)...)
+	l = append(l, m.nodeState(n)...)
+	out := Block{l.Fit(w)}
+	// The pods left on a draining node get rows of their own, so a
+	// long node name or a long list hides no name.
+	if n.Phase == noderoll.PhaseDraining && len(n.PodList) > 0 {
+		for _, line := range wrap("left: "+podNames(n.PodList), w-6) {
+			out = append(out, Line{sp(5), dim(line)})
+		}
+	}
+	return out
+}
+
+// podNames lists the names of the pods, with a comma between them.
+func podNames(pods []noderoll.PodView) string {
+	names := make([]string, len(pods))
+	for i, pod := range pods {
+		names[i] = pod.Name
+	}
+	return strings.Join(names, ", ")
 }
 
 // nodeState is the state cell of a node.
@@ -319,11 +339,7 @@ func (m Model) nodeState(n noderoll.NodeView) Line {
 			evicted := max(n.PodsTotal-n.Pods, 0)
 			l = append(l, sp(1), dim(fmt.Sprintf("%d/%d pods evicted", evicted, n.PodsTotal)))
 			if len(n.PodList) > 0 {
-				names := make([]string, 0, len(n.PodList))
-				for _, pod := range n.PodList {
-					names = append(names, pod.Name)
-				}
-				l = append(l, sp(1), dim("left: "+strings.Join(names, ", ")))
+				l = append(l, sp(1), dim("left: "+podNames(n.PodList)))
 			}
 		}
 	default:
@@ -443,11 +459,7 @@ func eventText(e change.Event) (view.Status, string) {
 		if e.Result == nil {
 			return view.Neutral, ""
 		}
-		name := e.Step.Name
-		if name == "" {
-			name = "control plane"
-		}
-		text := name + " " + strings.ToLower(string(e.Result.Status))
+		text := cmp.Or(e.Step.Name, "control plane") + " " + strings.ToLower(string(e.Result.Status))
 		if e.Result.UpdateID != "" && e.Result.Status == change.StepStarted {
 			text += " (update " + e.Result.UpdateID + ")"
 		}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -284,9 +285,7 @@ func (m Model) confirmParts(w int) dialogParts {
 		body = append(body, m.planGate(cp, inner)...)
 	}
 	for _, f := range p.Doc.Failures {
-		for _, line := range wrap(string(f.Kind)+" "+f.Name+": "+f.Error, inner-4) {
-			body = append(body, Line{sp(2), m.mark(view.Unknown), sp(1), sub(line)})
-		}
+		body = append(body, m.markedRows(view.Unknown, string(f.Kind)+" "+f.Name+": "+f.Error, inner-4)...)
 	}
 	body = append(body, Line{})
 	const cmdKey = "CLI equivalent  "
@@ -331,9 +330,7 @@ func (m Model) planGate(cp apidoc.ClusterPlan, inner int) Block {
 		gate := gateDocStatus(cp.Gate.Decision)
 		out = append(out, Line{}, Line{bold(view.RoleDim, "HEALTH GATE"), sp(2), m.tok(gate, strings.ToLower(string(cp.Gate.Decision)))})
 		for _, r := range cp.Gate.Reasons {
-			for _, line := range wrap(r, inner-4) {
-				out = append(out, Line{sp(2), m.mark(gate), sp(1), sub(line)})
-			}
+			out = append(out, m.markedRows(gate, r, inner-4)...)
 		}
 	}
 	if len(cp.Blockers) > 0 {
@@ -345,9 +342,17 @@ func (m Model) planGate(cp apidoc.ClusterPlan, inner int) Block {
 		}
 	}
 	for _, n := range cp.Notices {
-		for _, line := range wrap(n, inner-4) {
-			out = append(out, Line{sp(2), m.mark(view.Warn), sp(1), sub(line)})
-		}
+		out = append(out, m.markedRows(view.Warn, n, inner-4)...)
+	}
+	return out
+}
+
+// markedRows is a text of the dry run, wrapped to w cells: each row is
+// indented and starts with the mark of the status.
+func (m Model) markedRows(s view.Status, text string, w int) Block {
+	var out Block
+	for _, line := range wrap(text, w) {
+		out = append(out, Line{sp(2), m.mark(s), sp(1), sub(line)})
 	}
 	return out
 }
@@ -379,10 +384,7 @@ func (m Model) confirmFoot(inner int) Block {
 }
 
 func stepDocName(s apidoc.PlanStep) string {
-	if s.Name == "" {
-		return "control plane"
-	}
-	return s.Name
+	return cmp.Or(s.Name, "control plane")
 }
 
 func actionStatus(a apidoc.StepAction) view.Status {

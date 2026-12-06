@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"hash/fnv"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -348,12 +349,7 @@ func eksDescribeNodegroup(c *call) (any, error) {
 // onlyFields returns an error if in has a key that is not in modeled.
 // where names the object for the message: an operation, or a nested member.
 func onlyFields(in input, where string, modeled ...string) error {
-	keys := make([]string, 0, len(in))
-	for key := range in {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	for _, key := range keys {
+	for _, key := range slices.Sorted(maps.Keys(in)) {
 		if !slices.Contains(modeled, key) {
 			return newError("InvalidParameterException", "awsxtest does not model field "+key+" of "+where)
 		}

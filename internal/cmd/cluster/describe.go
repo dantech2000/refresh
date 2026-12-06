@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -178,59 +179,96 @@ func describeView(doc apidoc.ClusterDescription) view.Description {
 		{Name: "arn", Value: c.ARN},
 		{Name: "created", Value: view.Time(c.CreatedAt)},
 	}})
-	if n := c.Network; n != nil {
-		vpc := n.VPCID
-		if n.VPCCIDR != "" {
-			vpc += " (" + n.VPCCIDR + ")"
-		}
-		d.Sections = append(d.Sections, view.Section{Title: "NETWORK", Fields: []view.Field{
-			{Name: "vpc", Value: vpc},
-			{Name: "subnets", Value: strings.Join(n.SubnetIDs, ", ")},
-			{Name: "security groups", Value: strings.Join(n.SecurityGroupIDs, ", ")},
-			{Name: "endpoint access", Value: endpointAccess(n)},
-			{Name: "public cidrs", Value: strings.Join(n.PublicAccessCIDRs, ", ")},
-		}})
+	if c.Network != nil {
+		d.Sections = append(d.Sections, networkSection(c.Network))
 	}
-	if s := c.Security; s != nil {
-		d.Sections = append(d.Sections, view.Section{Title: "SECURITY", Fields: []view.Field{
-			{Name: "role", Value: s.RoleARN},
-			{Name: "secrets encryption", Value: orText(s.KMSKeyARN, "no KMS key")},
-			{Name: "logging", Value: orText(strings.Join(s.LogTypes, ", "), "disabled")},
-			{Name: "deletion protection", Value: enabled(s.DeletionProtection)},
-		}})
+	if c.Security != nil {
+		d.Sections = append(d.Sections, securitySection(c.Security))
 	}
+	d.Sections = append(d.Sections,
+		issuesSection(c.HealthIssues),
+		nodegroupsSection(c.Nodegroups),
+		addonsSection(c.Addons),
+		healthSection(c.Health),
+		tagsSection(c.Tags),
+	)
+	return d
+}
 
-	issues := view.Section{Title: "ISSUES"}
-	for _, issue := range c.HealthIssues {
-		issues.Items = append(issues.Items, view.Item{Name: issue.Code, Fields: []view.Field{
+// networkSection returns the NETWORK section.
+func networkSection(n *apidoc.Network) view.Section {
+	vpc := n.VPCID
+	if n.VPCCIDR != "" {
+		vpc += " (" + n.VPCCIDR + ")"
+	}
+	return view.Section{Title: "NETWORK", Fields: []view.Field{
+		{Name: "vpc", Value: vpc},
+		{Name: "subnets", Value: strings.Join(n.SubnetIDs, ", ")},
+		{Name: "security groups", Value: strings.Join(n.SecurityGroupIDs, ", ")},
+		{Name: "endpoint access", Value: endpointAccess(n)},
+		{Name: "public cidrs", Value: strings.Join(n.PublicAccessCIDRs, ", ")},
+	}}
+}
+
+// securitySection returns the SECURITY section.
+func securitySection(s *apidoc.Security) view.Section {
+	return view.Section{Title: "SECURITY", Fields: []view.Field{
+		{Name: "role", Value: s.RoleARN},
+		{Name: "secrets encryption", Value: orText(s.KMSKeyARN, "no KMS key")},
+		{Name: "logging", Value: orText(strings.Join(s.LogTypes, ", "), "disabled")},
+		{Name: "deletion protection", Value: enabled(s.DeletionProtection)},
+	}}
+}
+
+// issuesSection returns the ISSUES section: one item for each issue that
+// EKS reports for the control plane.
+func issuesSection(issues []apidoc.Issue) view.Section {
+	s := view.Section{Title: "ISSUES"}
+	for _, issue := range issues {
+		s.Items = append(s.Items, view.Item{Name: issue.Code, Fields: []view.Field{
 			{Name: "message", Value: issue.Message},
 			{Name: "resources", Value: strings.Join(issue.ResourceIDs, ", ")},
 		}})
 	}
-	nodegroups := view.Section{Title: "NODEGROUPS"}
-	for _, n := range c.Nodegroups {
-		item := view.Item{Name: n.Name, Fields: []view.Field{
+	return s
+}
+
+// nodegroupsSection returns the NODEGROUPS section: one item for each
+// nodegroup.
+func nodegroupsSection(nodegroups []apidoc.Nodegroup) view.Section {
+	s := view.Section{Title: "NODEGROUPS"}
+	for _, n := range nodegroups {
+		s.Items = append(s.Items, view.Item{Name: n.Name, Fields: []view.Field{
 			{Name: "status", Value: view.OrUnknown(n.Incomplete, n.Status), Status: view.StatusOf(n.Status)},
 			{Name: "version", Value: view.OrUnknown(n.Incomplete, n.Version), Status: view.BehindStatus(n)},
 			{Name: "instance", Value: view.OrUnknown(n.Incomplete, strings.Join(n.InstanceTypes, ","))},
 			{Name: "nodes", Value: view.NodesCell(n)},
-		}}
-		nodegroups.Items = append(nodegroups.Items, item)
+		}})
 	}
-	addons := view.Section{Title: "ADD-ONS"}
-	for _, a := range c.Addons {
-		addons.Items = append(addons.Items, view.Item{Name: a.Name, Fields: []view.Field{
+	return s
+}
+
+// addonsSection returns the ADD-ONS section: one item for each add-on.
+func addonsSection(addons []apidoc.Addon) view.Section {
+	s := view.Section{Title: "ADD-ONS"}
+	for _, a := range addons {
+		s.Items = append(s.Items, view.Item{Name: a.Name, Fields: []view.Field{
 			{Name: "version", Value: view.OrUnknown(a.Incomplete, a.Version)},
 			{Name: "status", Value: view.OrUnknown(a.Incomplete, a.Status), Status: view.StatusOf(a.Status)},
 			{Name: "health", Value: view.OrUnknown(a.Incomplete, string(a.Health))},
 		}})
 	}
-	tags := view.Section{Title: "TAGS"}
-	for _, key := range slices.Sorted(maps.Keys(c.Tags)) {
-		tags.Fields = append(tags.Fields, view.Field{Name: key, Value: c.Tags[key]})
+	return s
+}
+
+// tagsSection returns the TAGS section: one field for each tag, in key
+// order.
+func tagsSection(tags map[string]string) view.Section {
+	s := view.Section{Title: "TAGS"}
+	for _, key := range slices.Sorted(maps.Keys(tags)) {
+		s.Fields = append(s.Fields, view.Field{Name: key, Value: tags[key]})
 	}
-	d.Sections = append(d.Sections, issues, nodegroups, addons, healthSection(c.Health), tags)
-	return d
+	return s
 }
 
 // healthSection returns the HEALTH section: the summary, then one item per
@@ -305,8 +343,5 @@ func enabled(on bool) string {
 
 // orText returns value, or other when value is empty.
 func orText(value, other string) string {
-	if value == "" {
-		return other
-	}
-	return value
+	return cmp.Or(value, other)
 }

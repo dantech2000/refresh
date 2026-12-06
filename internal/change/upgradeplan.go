@@ -207,22 +207,14 @@ func appendFailure(list []apidoc.Failure, f apidoc.Failure) []apidoc.Failure {
 // that the cluster does not have. A list that was not read cannot show
 // which names exist; the busy rule blocks the plan for it.
 func (p *upgradePlanner) checkTargets() error {
-	listed := func(s fleet.State) bool { return s == fleet.Collected || s == fleet.Partial }
-	if listed(p.snap.Have.Nodegroups) {
-		have := make([]string, len(p.snap.Nodegroups))
-		for i, n := range p.snap.Nodegroups {
-			have[i] = n.Name
-		}
-		if err := checkExists(p.cp.Target, StepNodegroup, slices.Concat(p.req.Nodegroups, p.req.SkipNodegroups), have); err != nil {
+	if p.snap.Have.Nodegroups.Listed() {
+		names := slices.Concat(p.req.Nodegroups, p.req.SkipNodegroups)
+		if err := checkExists(p.cp.Target, StepNodegroup, names, nodegroupNames(p.snap)); err != nil {
 			return err
 		}
 	}
-	if listed(p.snap.Have.Addons) {
-		have := make([]string, len(p.snap.Addons))
-		for i, a := range p.snap.Addons {
-			have[i] = a.Name
-		}
-		return checkExists(p.cp.Target, StepAddon, p.req.SkipAddons, have)
+	if p.snap.Have.Addons.Listed() {
+		return checkExists(p.cp.Target, StepAddon, p.req.SkipAddons, installedAddons(p.snap))
 	}
 	return nil
 }

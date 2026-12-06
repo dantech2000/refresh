@@ -293,11 +293,23 @@ func severity(o Outcome) int {
 	return 0
 }
 
-// Failures returns the failures of every result, in order.
+// Failures returns the failures of every result, in order, each once.
+// The checks share their reads, so a read that failed is a failure of
+// every check that needed it: one read, one failure.
 func Failures(results []Result) []apidoc.Failure {
 	var out []apidoc.Failure
 	for _, r := range results {
-		out = append(out, r.Failures...)
+		out = appendNew(out, r.Failures)
+	}
+	return out
+}
+
+// appendNew appends the failures that out does not hold yet.
+func appendNew(out, failures []apidoc.Failure) []apidoc.Failure {
+	for _, f := range failures {
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
 	}
 	return out
 }

@@ -17,8 +17,7 @@ the old traces were exactly the 67 that the owner had approved. The old traces
 and their allowlist are in the history of the repository, and `CONTRACT.md`
 records what changed from the old CLI.
 
-`REWRITE.md` ("Parity suite") says why the suite exists. This page says what
-it compares and how.
+This page says what the suite compares and how.
 
 ## What a trace is
 

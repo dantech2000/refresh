@@ -5,6 +5,7 @@
 package contextcmd
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 
@@ -90,8 +91,14 @@ func describe(c contexts.Context) string {
 }
 
 func orDash(s string) string {
-	if s == "" {
-		return "-"
+	return cmp.Or(s, "-")
+}
+
+// marker returns the mark of a context in a list: "*" for the active
+// one, and a space for any other.
+func marker(name, active string) string {
+	if name == active {
+		return "*"
 	}
-	return s
+	return " "
 }

@@ -121,6 +121,54 @@ func TestRollMovesNodesAndPods(t *testing.T) {
 	}
 }
 
+// A budget selects by its set-based requirements too. A roll of ng-a with
+// a budget that allows no disruption fails exactly when the requirement
+// selects the web pods, which have the label app=web and no label tier.
+func TestRollDrainHonoursSetBasedSelectors(t *testing.T) {
+	tests := []struct {
+		name        string
+		requirement fleettest.SelectorRequirement
+		selects     bool
+	}{
+		{name: "In with the value", requirement: fleettest.SelectorRequirement{Key: "app", Operator: fleettest.SelectorIn, Values: []string{"web", "shop"}}, selects: true},
+		{name: "In without the value", requirement: fleettest.SelectorRequirement{Key: "app", Operator: fleettest.SelectorIn, Values: []string{"shop"}}},
+		{name: "In on a label that is not set", requirement: fleettest.SelectorRequirement{Key: "tier", Operator: fleettest.SelectorIn, Values: []string{"front"}}},
+		{name: "NotIn with the value", requirement: fleettest.SelectorRequirement{Key: "app", Operator: fleettest.SelectorNotIn, Values: []string{"web"}}},
+		{name: "NotIn without the value", requirement: fleettest.SelectorRequirement{Key: "app", Operator: fleettest.SelectorNotIn, Values: []string{"shop"}}, selects: true},
+		{name: "NotIn on a label that is not set", requirement: fleettest.SelectorRequirement{Key: "tier", Operator: fleettest.SelectorNotIn, Values: []string{"front"}}, selects: true},
+		{name: "Exists", requirement: fleettest.SelectorRequirement{Key: "app", Operator: fleettest.SelectorExists}, selects: true},
+		{name: "Exists on a label that is not set", requirement: fleettest.SelectorRequirement{Key: "tier", Operator: fleettest.SelectorExists}},
+		{name: "DoesNotExist", requirement: fleettest.SelectorRequirement{Key: "app", Operator: fleettest.SelectorDoesNotExist}},
+		{name: "DoesNotExist on a label that is not set", requirement: fleettest.SelectorRequirement{Key: "tier", Operator: fleettest.SelectorDoesNotExist}, selects: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := kubeWorld(fleettest.UpdateScript{After: 4 * time.Minute})
+			w.Edit(func(s *fleettest.State) {
+				c := s.Cluster(region, "prod")
+				for _, p := range c.Pods {
+					p.Labels = map[string]string{"app": strings.TrimSuffix(strings.TrimSuffix(p.Name, "-1"), "-2")}
+				}
+				c.PDBs = []fleettest.PDB{{Namespace: "default", Name: "web", Expressions: []fleettest.SelectorRequirement{tt.requirement}, MinAvailable: 2, CurrentHealthy: 2, DesiredHealthy: 2, ExpectedPods: 2}}
+			})
+			u, err := w.UpdateNodegroupVersion(region, "prod", "ng-a", fleettest.NodegroupVersionRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.Advance(4 * time.Minute)
+			want := fleettest.UpdateSuccessful
+			if tt.selects {
+				want = fleettest.UpdateFailed
+			}
+			w.View(func(s *fleettest.State) {
+				if got := s.Cluster(region, "prod").Update(u.ID).Status; got != want {
+					t.Errorf("update = %s, want %s", got, want)
+				}
+			})
+		})
+	}
+}
+
 // TestRollDrainHonoursBudgets checks the drain of a roll against a budget
 // that allows no disruption of web: EKS cannot evict, and fails the update
 // with PodEvictionFailure, unless the request has force or the budget

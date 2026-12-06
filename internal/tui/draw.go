@@ -319,9 +319,9 @@ func wrap(text string, w int) []string {
 		return nil
 	}
 	var out []string
-	for _, para := range strings.Split(text, "\n") {
+	for para := range strings.SplitSeq(text, "\n") {
 		var words []string
-		for _, word := range strings.Fields(para) {
+		for word := range strings.FieldsSeq(para) {
 			for width(word) > w {
 				head, rest := splitCells(word, w)
 				words = append(words, head)

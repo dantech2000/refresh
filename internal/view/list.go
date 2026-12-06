@@ -101,41 +101,8 @@ func (l List[T]) table(th Theme, width int) []string {
 	if len(l.Columns) == 0 {
 		return nil
 	}
-	// The text of every cell, and the cells that a status glyph takes
-	// before it.
-	text := make([][]string, len(l.Rows))
-	glyph := make([][]string, len(l.Rows))
-	for i, row := range l.Rows {
-		text[i] = make([]string, len(l.Columns))
-		glyph[i] = make([]string, len(l.Columns))
-		for j, col := range l.Columns {
-			text[i][j] = plainCell(col.Value(row))
-			if col.Status != nil {
-				glyph[i][j] = th.Glyph(col.Status(row))
-			}
-		}
-	}
-
-	widths := make([]int, len(l.Columns))
-	floors := make([]int, len(l.Columns))
-	for j, col := range l.Columns {
-		prefix := 0
-		for i := range l.Rows {
-			prefix = max(prefix, glyphWidth(glyph[i][j]))
-			widths[j] = max(widths[j], glyphWidth(glyph[i][j])+Width(text[i][j]))
-		}
-		floors[j] = max(col.MinWidth, Width(col.Title), prefix+1)
-		widths[j] = max(widths[j], floors[j])
-		if width > 0 && col.MaxWidth > 0 {
-			widths[j] = max(min(widths[j], col.MaxWidth), floors[j])
-		}
-		if col.Truncate == TruncateNever {
-			floors[j] = widths[j]
-		}
-	}
-	if width > 0 {
-		shrink(widths, floors, width-len(columnGap)*(len(l.Columns)-1))
-	}
+	text, glyph := l.cells(th)
+	widths := l.columnWidths(text, glyph, width)
 
 	lines := make([]string, 0, len(l.Rows)+1)
 	header := make([]string, len(l.Columns))
@@ -159,6 +126,54 @@ func (l List[T]) table(th Theme, width int) []string {
 		lines = append(lines, trimLine(strings.Join(cells, columnGap)))
 	}
 	return lines
+}
+
+// cells returns the text of every cell, and the status glyph that stands
+// before it, or "" for none. Both are indexed by row, then by column.
+func (l List[T]) cells(th Theme) (text, glyph [][]string) {
+	text = make([][]string, len(l.Rows))
+	glyph = make([][]string, len(l.Rows))
+	for i, row := range l.Rows {
+		text[i] = make([]string, len(l.Columns))
+		glyph[i] = make([]string, len(l.Columns))
+		for j, col := range l.Columns {
+			text[i][j] = plainCell(col.Value(row))
+			if col.Status != nil {
+				glyph[i][j] = th.Glyph(col.Status(row))
+			}
+		}
+	}
+	return text, glyph
+}
+
+// columnWidths returns the width of every column: the widest cell with
+// its glyph, at least the floor of the column, which is its MinWidth, its
+// title, and the cells that a glyph takes. On a terminal, where width is
+// above 0, a column stops at its MaxWidth, and the columns shrink to fit
+// width; one with TruncateNever gives up nothing.
+func (l List[T]) columnWidths(text, glyph [][]string, width int) []int {
+	widths := make([]int, len(l.Columns))
+	floors := make([]int, len(l.Columns))
+	for j, col := range l.Columns {
+		prefix := 0
+		for i := range l.Rows {
+			gw := glyphWidth(glyph[i][j])
+			prefix = max(prefix, gw)
+			widths[j] = max(widths[j], gw+Width(text[i][j]))
+		}
+		floors[j] = max(col.MinWidth, Width(col.Title), prefix+1)
+		widths[j] = max(widths[j], floors[j])
+		if width > 0 && col.MaxWidth > 0 {
+			widths[j] = max(min(widths[j], col.MaxWidth), floors[j])
+		}
+		if col.Truncate == TruncateNever {
+			floors[j] = widths[j]
+		}
+	}
+	if width > 0 {
+		shrink(widths, floors, width-len(columnGap)*(len(l.Columns)-1))
+	}
+	return widths
 }
 
 // glyphWidth returns the cells that a painted glyph and the space after it

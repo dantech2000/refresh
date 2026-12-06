@@ -15,6 +15,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
 
+	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/health"
 )
@@ -66,6 +67,20 @@ func TestDrainBlockers_BudgetShapes(t *testing.T) {
 				c.PDBs = append(c.PDBs, fleettest.PDB{Namespace: "default", Name: "ghost", Selector: map[string]string{"app": "ghost"}, MinAvailable: 1})
 			}},
 			want: want{outcome: health.Pass},
+		},
+		{
+			// A percentage over pods that no controller owns: the
+			// disruption controller cannot compute it. It allows nothing,
+			// expects 0 pods, and still counts the healthy ones. The
+			// eviction API refuses them (test/kwok has the real status).
+			name: "a budget that expects no pod and counts healthy ones",
+			edits: []edit{func(_ *fleettest.State, c *fleettest.Cluster) {
+				c.Pods = append(c.Pods,
+					&fleettest.Pod{Namespace: "default", Name: "solo-1", Node: "a-1", Labels: map[string]string{"app": "solo"}},
+					&fleettest.Pod{Namespace: "default", Name: "solo-2", Node: "a-2", Labels: map[string]string{"app": "solo"}})
+				c.PDBs = append(c.PDBs, fleettest.PDB{Namespace: "default", Name: "solo", Selector: map[string]string{"app": "solo"}, CurrentHealthy: 2})
+			}},
+			want: want{outcome: health.Fail, findings: []string{"default/solo"}},
 		},
 		{
 			// A nodegroup at min = max = desired = 1, whose one pod a
@@ -415,5 +430,62 @@ func TestRun_UnreachableKeepsTheNodegroupRule(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// A run ends its context with a cause when a time limit runs out. A read
+// that this ended is a timeout. A read that an interrupt ended, which has
+// no cause of its own, stays an interrupt.
+func TestReads_ReasonOfAnEndedContext(t *testing.T) {
+	tests := []struct {
+		name  string
+		cause error
+		want  apidoc.Reason
+	}{
+		// The limits of a run are causes of this kind: see the budget of
+		// internal/change.
+		{name: "a time limit", cause: fmt.Errorf("the limit ran out: %w", context.DeadlineExceeded), want: apidoc.ReasonTimeout},
+		{name: "an interrupt", cause: nil, want: apidoc.ReasonInterrupted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			in := h.input(testContext(t))
+			ctx, cancel := context.WithCancelCause(testContext(t))
+			cancel(tt.cause)
+			got := health.Run(ctx, []health.Check{health.Nodes()}, in)[0]
+			if len(got.Failures) == 0 {
+				t.Fatalf("the result has no failure: %+v", got)
+			}
+			for _, f := range got.Failures {
+				if f.Reason != tt.want {
+					t.Errorf("reason = %s (%s), want %s", f.Reason, f.Error, tt.want)
+				}
+			}
+		})
+	}
+}
+
+// The checks share their reads. A node list that fails is a failure of
+// each check that needs it, and one failure of the run and of the gate.
+func TestFailures_OneForEachRead(t *testing.T) {
+	h := newHarness(t)
+	h.world.SetFault(fleettest.KubeListNodes, fleettest.Fault{Deny: true})
+	ctx := testContext(t)
+	results := health.Run(ctx, []health.Check{health.Nodes(), health.DrainBlockers(), health.Utilization()}, h.input(ctx, "ng-a"))
+	shared := 0
+	for _, r := range results {
+		if len(r.Failures) > 0 {
+			shared++
+		}
+	}
+	if shared < 2 {
+		t.Fatalf("%d checks have the failed node list, want 2 at least: %+v", shared, results)
+	}
+	if got := health.Failures(results); len(got) != 1 {
+		t.Errorf("the run has %d failures, want 1 for the one read: %+v", len(got), got)
+	}
+	if got := health.Gate(results, health.Policy{}).Failures; len(got) != 1 {
+		t.Errorf("the gate has %d failures, want 1 for the one read: %+v", len(got), got)
 	}
 }

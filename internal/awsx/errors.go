@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -108,18 +109,8 @@ func IsCredentialError(err error) bool {
 func isNoCredentials(err error) bool {
 	// An IMDS failure can sit inside another operation error (an
 	// AssumeRole profile whose credential_source is Ec2InstanceMetadata):
-	// look inside each operation error errors.As finds.
-	for e := err; e != nil; {
-		var op *smithy.OperationError
-		if !errors.As(e, &op) {
-			return false
-		}
-		if op.ServiceID == "ec2imds" {
-			return true
-		}
-		e = op.Err
-	}
-	return false
+	// findOperation looks inside each operation error errors.As finds.
+	return findOperation(err, func(op *smithy.OperationError) bool { return op.ServiceID == "ec2imds" }) != nil
 }
 
 // isPermissionError reports whether err is an IAM denial: a permission-class
@@ -179,12 +170,7 @@ var awsDNSSuffixes = []string{
 // partition.
 func isAWSHost(host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	for _, suffix := range awsDNSSuffixes {
-		if strings.HasSuffix(host, suffix) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(awsDNSSuffixes, func(suffix string) bool { return strings.HasSuffix(host, suffix) })
 }
 
 // isNetworkError reports whether err is a transport failure that never got an
@@ -245,12 +231,7 @@ func IsRegionInaccessible(err error) bool {
 // Patterns must be lower case.
 func containsAny(s string, patterns []string) bool {
 	s = strings.ToLower(s)
-	for _, p := range patterns {
-		if strings.Contains(s, p) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(patterns, func(p string) bool { return strings.Contains(s, p) })
 }
 
 // formattedError carries a user-facing message and still unwraps to the

@@ -1,0 +1,17 @@
+# The kwokctl configuration of `task test:kwok` (tools/kwok/run.sh).
+#
+# kwokctl starts KWOK with --manage-all-nodes=true: KWOK plays the kubelet
+# of every node. The patch adds the same flag again as false, and the last
+# one counts, so KWOK plays only the nodes with the annotation
+# kwok.x-k8s.io/node=fake. A test can then add a node that nothing reports
+# for: a node whose kubelet stopped.
+# https://kwok.sigs.k8s.io/docs/user/kwokctl-configuration/
+apiVersion: config.kwok.x-k8s.io/v1alpha1
+kind: KwokctlConfiguration
+componentsPatches:
+  - name: kwok-controller
+    extraArgs:
+      - key: manage-all-nodes
+        value: "false"
+      - key: manage-nodes-with-annotation-selector
+        value: kwok.x-k8s.io/node=fake

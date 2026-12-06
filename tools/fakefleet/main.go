@@ -190,14 +190,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	url := "http://" + listener.Addr().String()
-	// A closed region that the fleet does not use is still worth a sweep:
-	// named in REFRESH_EKS_REGIONS it fails the sweep (exit 4), and with
-	// the variable unset a default sweep skips it.
-	swept := regions
-	if o.closedRegion != "" && !slices.Contains(regions, o.closedRegion) {
-		swept = append(slices.Clone(regions), o.closedRegion)
-	}
-	for _, kv := range environment(url, dir, empty, kubeconfig, swept) {
+	for _, kv := range environment(url, dir, empty, kubeconfig, sweptRegions(regions, o.closedRegion)) {
 		if _, err := fmt.Fprintf(stdout, "export %s=%q\n", kv[0], kv[1]); err != nil {
 			_ = listener.Close()
 			return err
@@ -207,22 +200,48 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		url, len(regions), orNone(o.slowRegion), orNone(o.closedRegion), o.throttle*100, o.speed, o.d.roll, o.d.addon, o.d.upgrade)
 	describe(stderr, placements, o)
 
-	// The clock stops before run returns: stopClock ends the goroutine and
-	// waits for it.
-	clockCtx, cancelClock := context.WithCancel(ctx)
-	clockDone := make(chan struct{})
-	go func() {
-		defer close(clockDone)
-		ticker := time.NewTicker(tick)
-		defer ticker.Stop()
-		followClock(clockCtx, world, o.speed, time.Now(), ticker.C)
-	}()
-	stopClock := func() {
-		cancelClock()
-		<-clockDone
-	}
+	// The clock stops before run returns.
+	stopClock := startClock(ctx, world, o.speed)
 	defer stopClock()
 
+	return serve(ctx, listener, handler)
+}
+
+// sweptRegions returns the regions a sweep reads: the regions of the fleet,
+// and the closed region.
+//
+// A closed region that the fleet does not use is still worth a sweep:
+// named in REFRESH_EKS_REGIONS it fails the sweep (exit 4), and with
+// the variable unset a default sweep skips it.
+func sweptRegions(regions []string, closed string) []string {
+	if closed == "" || slices.Contains(regions, closed) {
+		return regions
+	}
+	return append(slices.Clone(regions), closed)
+}
+
+// startClock makes the world's clock follow the wall clock, speed times as
+// fast, until ctx ends. The function it returns ends the goroutine and
+// waits for it.
+func startClock(ctx context.Context, w *fleettest.World, speed float64) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(tick)
+		defer ticker.Stop()
+		followClock(ctx, w, speed, time.Now(), ticker.C)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+// serve answers requests on the listener until ctx ends, and then shuts
+// the server down. It returns early with the error of a server that stops
+// on its own.
+func serve(ctx context.Context, listener net.Listener, handler *awsxtest.Handler) error {
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
@@ -234,7 +253,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	handler.Close() // release held requests so Shutdown does not wait for them
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	err = server.Shutdown(shutdown)
+	err := server.Shutdown(shutdown)
 	if err != nil {
 		// Requests are still open after the grace period. Cut them off.
 		_ = server.Close()
@@ -311,12 +330,7 @@ func environment(url, dir, emptyFile, kubeconfig string, regions []string) [][2]
 	}
 }
 
-func orNone(s string) string {
-	if s == "" {
-		return "none"
-	}
-	return s
-}
+func orNone(s string) string { return cmp.Or(s, "none") }
 
 // newWorld returns the fleet to serve, the regions it uses, and where its
 // situations are: the fleet in the -world file, or a generated one. The
@@ -332,14 +346,9 @@ func newWorld(o options) (*fleettest.World, []string, []placement, error) {
 	}
 	regions := allRegions[:o.regions]
 	if o.worldFile != "" {
-		data, err := os.ReadFile(o.worldFile)
-		if err != nil {
+		var err error
+		if state, err = readState(o.worldFile); err != nil {
 			return nil, nil, nil, err
-		}
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&state); err != nil {
-			return nil, nil, nil, fmt.Errorf("reading %s: %w", o.worldFile, err)
 		}
 		if regions = clusterRegions(&state); len(regions) == 0 {
 			regions = allRegions[:1]
@@ -361,6 +370,22 @@ func newWorld(o options) (*fleettest.World, []string, []placement, error) {
 		}
 	}
 	return w, regions, placements, nil
+}
+
+// readState reads the fleet in a -world file. A key that fleettest.State
+// does not have is an error.
+func readState(file string) (fleettest.State, error) {
+	var state fleettest.State
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return state, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&state); err != nil {
+		return state, fmt.Errorf("reading %s: %w", file, err)
+	}
+	return state, nil
 }
 
 // clusterRegions returns the regions the clusters of s name, in order of

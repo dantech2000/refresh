@@ -5,6 +5,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
+
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/fleet"
@@ -61,6 +64,15 @@ func failureOf(t Target, res StepResult, reason apidoc.Reason, msg string) *apid
 	f := apidoc.NewFailure(kind, res.Ref.Name, reason, msg)
 	f.Cluster, f.Region, f.UpdateID = t.Cluster, t.Region, res.UpdateID
 	return &f
+}
+
+// updateIDOf returns the ID of the update in the answer to a request, or
+// "" when EKS accepted the request and returned no update.
+func updateIDOf(u *ekstypes.Update) string {
+	if u == nil {
+		return ""
+	}
+	return aws.ToString(u.Id)
 }
 
 // submitted returns the result of a step whose request was sent, and

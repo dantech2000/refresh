@@ -164,10 +164,7 @@ func submitAddon(ctx context.Context, c *awsx.Clients, r Resource, version strin
 	if err != nil {
 		return "", err
 	}
-	if out.Update == nil {
-		return "", nil
-	}
-	return aws.ToString(out.Update.Id), nil
+	return updateIDOf(out.Update), nil
 }
 
 // addonSettled is the done function of a wait for an add-on that is

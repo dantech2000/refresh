@@ -10,8 +10,7 @@
 // Scenario has a recorded trace in testdata/traces, and Compare holds a run
 // to it on those points. The first traces were those of the old CLI; the
 // suite was re-baselined on this binary's traces once the two agreed on
-// everything but what CONTRACT.md changes. See "Parity suite" in
-// REWRITE.md and test/parity/README.md.
+// everything but what CONTRACT.md changes. See test/parity/README.md.
 //
 // # Time
 //
@@ -152,30 +151,17 @@ func (r Runner) RunAfter(ctx context.Context, sc Scenario, preview, args []strin
 	}
 	kubeconfig := empty
 	if sc.Kube {
-		// The cluster's Kubernetes API. NewServer makes it the endpoint the
-		// fake EKS reports, and the kubeconfig names the same server: the
-		// binary uses a kubeconfig context only when the two match.
-		kube := kubetest.NewHandler(world, Region, cmp.Or(sc.Cluster, "prod"))
-		kube.OnRequest, kube.OnAnswer = rec.onKubeRequest, rec.onKubeAnswer
-		kubeServer := kubetest.Serve(kube)
-		defer kubeServer.Close()
 		kubeconfig = filepath.Join(dir, "kubeconfig")
-		if err := kubeServer.WriteKubeconfig(kubeconfig); err != nil {
+		kubeServer, err := serveKube(sc, world, rec, kubeconfig)
+		if err != nil {
 			return Trace{}, err
 		}
+		defer kubeServer.Close()
 	}
 	env := environment(server.URL, dir, empty, kubeconfig)
 	if preview != nil {
-		dry := exec.Command(r.Binary, preview...) //nolint:gosec,noctx // the binary under test
-		dry.Dir, dry.Env = dir, env
-		previewStarted := make(chan struct{})
-		if out, err := r.run(ctx, dry, Scenario{}, previewStarted, nil); err != nil {
-			return Trace{}, &RunError{Err: fmt.Errorf("preview %s %s: %w", r.Binary, strings.Join(preview, " "), err), Stdout: out.stdout, Stderr: out.stderr}
-		}
-		if sc.AfterPreview != nil {
-			if err := sc.AfterPreview(world); err != nil {
-				return Trace{}, fmt.Errorf("changing the world after the preview: %w", err)
-			}
+		if err := r.preview(ctx, sc, world, preview, dir, env); err != nil {
+			return Trace{}, err
 		}
 		rec.resume()
 	}
@@ -220,6 +206,40 @@ func (r Runner) RunAfter(ctx context.Context, sc Scenario, preview, args []strin
 	return trace, nil
 }
 
+// serveKube starts the Kubernetes API of the scenario's cluster and writes
+// a kubeconfig for it to the path. The caller closes the server.
+//
+// NewServer makes the server the endpoint the fake EKS reports, and the
+// kubeconfig names the same server: the binary uses a kubeconfig context
+// only when the two match.
+func serveKube(sc Scenario, world *fleettest.World, rec *recorder, kubeconfig string) (*kubetest.Server, error) {
+	kube := kubetest.NewHandler(world, Region, cmp.Or(sc.Cluster, "prod"))
+	kube.OnRequest, kube.OnAnswer = rec.onKubeRequest, rec.onKubeAnswer
+	server := kubetest.Serve(kube)
+	if err := server.WriteKubeconfig(kubeconfig); err != nil {
+		server.Close()
+		return nil, err
+	}
+	return server, nil
+}
+
+// preview runs the binary with the preview arguments of a scenario, and
+// then changes the world as the scenario's AfterPreview says.
+func (r Runner) preview(ctx context.Context, sc Scenario, world *fleettest.World, preview []string, dir string, env []string) error {
+	dry := exec.Command(r.Binary, preview...) //nolint:gosec,noctx // the binary under test
+	dry.Dir, dry.Env = dir, env
+	started := make(chan struct{})
+	if out, err := r.run(ctx, dry, Scenario{}, started, nil); err != nil {
+		return &RunError{Err: fmt.Errorf("preview %s %s: %w", r.Binary, strings.Join(preview, " "), err), Stdout: out.stdout, Stderr: out.stderr}
+	}
+	if sc.AfterPreview != nil {
+		if err := sc.AfterPreview(world); err != nil {
+			return fmt.Errorf("changing the world after the preview: %w", err)
+		}
+	}
+	return nil
+}
+
 // watchForStall ends the run when the world has waited for the binary for
 // longer than r.Stall. See Runner.Stall.
 func (r Runner) watchForStall(ctx context.Context, stop context.CancelCauseFunc, world *fleettest.World, rec *recorder) {
@@ -257,10 +277,7 @@ type output struct {
 // onReply, when set, is called before each reply to a prompt is typed, with
 // the number of the prompt from 1.
 func (r Runner) run(ctx context.Context, cmd *exec.Cmd, sc Scenario, started chan<- struct{}, onReply func(n int)) (output, error) {
-	grace := r.Grace
-	if grace == 0 {
-		grace = 5 * time.Second
-	}
+	grace := cmp.Or(r.Grace, 5*time.Second)
 	var stdout, stderr bytes.Buffer
 	var term *terminal
 	if sc.Terminal != nil {
@@ -290,25 +307,9 @@ func (r Runner) run(ctx context.Context, cmd *exec.Cmd, sc Scenario, started cha
 		term.start()
 	}
 
-	// stopper interrupts the binary when ctx ends, and kills its group if
-	// that does not end it.
 	exited := make(chan struct{})
 	var stopper sync.WaitGroup
-	stopper.Go(func() {
-		select {
-		case <-exited:
-			return
-		case <-ctx.Done():
-		}
-		_ = cmd.Process.Signal(os.Interrupt)
-		timer := time.NewTimer(grace)
-		defer timer.Stop()
-		select {
-		case <-exited:
-		case <-timer.C:
-			_ = syscall.Kill(-group, syscall.SIGKILL)
-		}
-	})
+	stopper.Go(func() { stopWhenDone(ctx, exited, cmd.Process, grace) })
 	waitErr := cmd.Wait()
 	close(exited)
 	stopper.Wait()
@@ -331,6 +332,25 @@ func (r Runner) run(ctx context.Context, cmd *exec.Cmd, sc Scenario, started cha
 		return out, term.err
 	}
 	return out, nil
+}
+
+// stopWhenDone interrupts the binary when ctx ends, and kills its process
+// group if that does not end it within grace. It returns at once when
+// exited is closed.
+func stopWhenDone(ctx context.Context, exited <-chan struct{}, process *os.Process, grace time.Duration) {
+	select {
+	case <-exited:
+		return
+	case <-ctx.Done():
+	}
+	_ = process.Signal(os.Interrupt)
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-exited:
+	case <-timer.C:
+		_ = syscall.Kill(-process.Pid, syscall.SIGKILL)
+	}
 }
 
 // environment is everything the binary sees: the fake endpoint, static
