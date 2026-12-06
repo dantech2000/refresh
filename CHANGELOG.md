@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.5](https://github.com/dantech2000/refresh/compare/v0.18.4...v0.18.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* bring the node view of a roll back after a network outage ([#698](https://github.com/dantech2000/refresh/issues/698)) ([bcd16d9](https://github.com/dantech2000/refresh/commit/bcd16d956715d6dee6fe39db7d537044ded3eb21))
+
 ## [0.18.4](https://github.com/dantech2000/refresh/compare/v0.18.3...v0.18.4) (2026-12-06)
 
 
