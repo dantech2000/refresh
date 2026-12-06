@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.4](https://github.com/dantech2000/refresh/compare/v0.18.3...v0.18.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* correct the drain gate and the roll observer, add KWOK checks ([#694](https://github.com/dantech2000/refresh/issues/694)) ([f908249](https://github.com/dantech2000/refresh/commit/f90824994b703c0dd41bbe9d68b6c668335a6ed8))
+
 ## [0.18.3](https://github.com/dantech2000/refresh/compare/v0.18.2...v0.18.3) (2026-12-02)
 
 
