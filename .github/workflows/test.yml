@@ -111,6 +111,15 @@ jobs:
           path: ~/go/pkg/mod
           key: ${{ steps.mod-cache.outputs.cache-primary-key }}
 
+      # A save starts from the cache that restore-keys matched, so each
+      # go.sum change added its objects to the old ones: seven bumps in one
+      # day took the cache from 519 MB to 1.9 GB, and a restore to 54 s. Go
+      # sets the mtime of an entry it uses, at most once an hour, so an entry
+      # older than two hours was not used by this run.
+      - name: Drop the objects this run did not use
+        if: steps.build-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || steps.build-cache.outputs.cache-matched-key == '')
+        run: find ~/.cache/go-build -type f \( -name '*-a' -o -name '*-d' \) -mmin +120 -delete
+
       - name: Save the race build cache
         if: steps.build-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || steps.build-cache.outputs.cache-matched-key == '')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -150,11 +159,45 @@ jobs:
           path: ~/go/bin/golangci-lint
           key: ${{ steps.lint-cache.outputs.cache-primary-key }}
 
+      # The build cache of lint.yml: the export data that golangci-lint loads,
+      # which are not -race objects. Without it the linter compiled every
+      # dependency on each PR (203 s; about 80 s with it). It is built from
+      # nothing in its own directory, so it does not grow and does not mix
+      # with go-race-*. The flags are those of the linter's package loader.
+      - name: Look up the lint build cache
+        if: github.event_name == 'push'
+        id: lint-build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build-lint
+          key: go-lint-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          lookup-only: true
+
+      - name: Build the lint build cache
+        if: github.event_name == 'push' && steps.lint-build-cache.outputs.cache-hit != 'true'
+        env:
+          GOCACHE: /home/runner/.cache/go-build-lint
+        run: go list -e -compiled=true -test=true -export=true -deps=true -find=false -pgo=off ./... > /dev/null
+
+      - name: Save the lint build cache
+        if: github.event_name == 'push' && steps.lint-build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build-lint
+          key: ${{ steps.lint-build-cache.outputs.cache-primary-key }}
+
   race-stress:
-    name: Race stress (shuffled, x5)
+    # One job ran 850 CPU-seconds of tests in 7 minutes and was the slowest
+    # check of a PR. Three shards of about equal time end in about 4. The
+    # names are in the `required` list of auto-merge.yml.
+    name: Race stress (shuffled, x5, ${{ matrix.shard }})
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [parity, change, rest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -185,8 +228,20 @@ jobs:
       # Repeated, shuffled runs surface order-dependent tests and data races
       # that one pass in declaration order can hide. The seed is printed in the
       # log; reproduce a failure with `go test -race -shuffle=<seed> ./<pkg>`.
+      # test/conventions reads the source tree and has no order or race to
+      # find, so the test job runs it once and no shard repeats it.
       - name: Test (race, shuffled, x5)
-        run: go test -race -count=5 -shuffle=on -timeout=20m ./...
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          heavy='/test/parity$|/internal/change$|/internal/cmd/cluster$|/internal/cmd/nodegroup$'
+          case "$SHARD" in
+            parity) pkgs="./test/parity/" ;;
+            change) pkgs="./internal/change/ ./internal/cmd/cluster/ ./internal/cmd/nodegroup/" ;;
+            rest)   pkgs="$(go list ./... | grep -Ev "$heavy|/test/conventions$" | tr '\n' ' ')" ;;
+          esac
+          # shellcheck disable=SC2086 # a list of packages
+          go test -race -count=5 -shuffle=on -timeout=20m $pkgs
 
   govulncheck:
     name: Run govulncheck
