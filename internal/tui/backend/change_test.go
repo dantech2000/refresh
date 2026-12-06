@@ -833,6 +833,13 @@ func TestCopiedCommandCarriesTheKubeAccess(t *testing.T) {
 	}
 }
 
+// adoptedWatch is true once the one change has attached to its update.
+// The feed announces a watch then, when the view has steps; a state with
+// the plan alone can come first.
+func adoptedWatch(st state.State) bool {
+	return len(st.Changes) == 1 && st.Changes[0].Plan != nil && len(st.Changes[0].Steps) > 0
+}
+
 // A control-plane upgrade started elsewhere is adopted as an upgrade,
 // from when EKS started it.
 func TestAdoptsAControlPlaneUpgrade(t *testing.T) {
@@ -848,7 +855,7 @@ func TestAdoptsAControlPlaneUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.b.Refresh()
-	adopted := r.wait(t, first.Version, func(st state.State) bool { return len(st.Changes) == 1 && st.Changes[0].Plan != nil })
+	adopted := r.wait(t, first.Version, adoptedWatch)
 	c := adopted.Changes[0]
 	if c.Kind != change.ClusterUpgrade || c.Plan.Kind != change.ClusterUpgrade || !c.Elsewhere || !c.StartedAt.Equal(startedAt) {
 		t.Fatalf("adopted = kind %s, plan %s, elsewhere %v, started %s (want %s)", c.Kind, c.Plan.Kind, c.Elsewhere, c.StartedAt, startedAt)
@@ -1042,7 +1049,7 @@ func TestAdoptsAChangeStartedElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.b.Refresh()
-	adopted := r.wait(t, first.Version, func(st state.State) bool { return len(st.Changes) == 1 && st.Changes[0].Plan != nil })
+	adopted := r.wait(t, first.Version, adoptedWatch)
 	c := adopted.Changes[0]
 	if !c.Elsewhere || c.Controls != (change.Controls{}) || c.Kind != change.NodegroupUpdate || adopted.Clusters[0].Change != c.ID {
 		t.Fatalf("adopted change = elsewhere %v, controls %+v, kind %s, cluster change %d", c.Elsewhere, c.Controls, c.Kind, adopted.Clusters[0].Change)
