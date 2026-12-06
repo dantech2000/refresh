@@ -65,7 +65,18 @@ jobs:
         if: steps.lint-cache.outputs.cache-hit != 'true'
         run: go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${{ steps.lint-version.outputs.version }}"
 
+      # The export data of every package, saved on main by the test job of
+      # test.yml. The linter then compiles only what the PR changed.
+      - name: Restore the lint build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build-lint
+          key: go-lint-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-lint-${{ runner.os }}-
+
       - name: Run golangci-lint
+        env:
+          GOCACHE: /home/runner/.cache/go-build-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           # The binary of the steps above, from PATH.

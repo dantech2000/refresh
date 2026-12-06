@@ -9,11 +9,15 @@ dist: dist
 # SOURCE_DATE_EPOCH is the commit time, so the date in a page does not change
 # from one build of the same commit to the next. The pages go to a directory
 # outside dist/, which GoReleaser wants empty. build/ is in .gitignore.
+#
+# The hook compiles with the flags of the builds below (-trimpath, no cgo),
+# so the build for the platform of the runner reuses its objects. With other
+# flags the tree was compiled a seventh time, for the hook alone.
 before:
   hooks:
     - rm -rf build/man
     - mkdir -p build/man/man1
-    - sh -c 'SOURCE_DATE_EPOCH={{ .CommitTimestamp }} go run -ldflags "-X github.com/dantech2000/refresh/internal/build.version={{ .Version }}" ./cmd/refresh gen-docs --format man --out build/man/man1'
+    - sh -c 'SOURCE_DATE_EPOCH={{ .CommitTimestamp }} CGO_ENABLED=0 go run -trimpath -ldflags "-X github.com/dantech2000/refresh/internal/build.version={{ .Version }}" ./cmd/refresh gen-docs --format man --out build/man/man1'
 
 builds:
   - id: refresh
