@@ -9,6 +9,10 @@ cluster insights, the version skew of its nodegroups and add-ons, the
 control-plane metrics, the support window, and the rollback window after a
 recent upgrade. Nothing is changed.
 
+The report does not read the workloads of the cluster. A disruption budget
+that blocks a drain is found by the health gate: run "refresh cluster
+upgrade --dry-run".
+
 The exit code is the verdict, for a CI gate. --exit-zero reports and
 exits 0.
 
