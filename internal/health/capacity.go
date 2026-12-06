@@ -86,36 +86,13 @@ func instanceCPU(ctx context.Context, in *Input, ids []string) (map[string]float
 		err error
 	}
 	answers := fanout.ForEach(ctx, chunks, len(chunks), func(ctx context.Context, chunk []string) answer {
-		queries := make([]cwtypes.MetricDataQuery, len(chunk))
-		for i, id := range chunk {
-			queries[i] = cwtypes.MetricDataQuery{
-				Id: aws.String(fmt.Sprintf("cpu%d", i)),
-				MetricStat: &cwtypes.MetricStat{
-					Metric: &cwtypes.Metric{
-						Namespace:  aws.String("AWS/EC2"),
-						MetricName: aws.String("CPUUtilization"),
-						Dimensions: []cwtypes.Dimension{{Name: aws.String("InstanceId"), Value: aws.String(id)}},
-					},
-					Period: aws.Int32(int32(cpuPeriod.Seconds())),
-					Stat:   aws.String("Average"),
-				},
-			}
-		}
 		results, err := metricData(ctx, in.Clients.CloudWatch, &cloudwatch.GetMetricDataInput{
-			StartTime: aws.Time(start), EndTime: aws.Time(end), MetricDataQueries: queries,
+			StartTime: aws.Time(start), EndTime: aws.Time(end), MetricDataQueries: cpuQueries(chunk),
 		})
 		if err != nil {
 			return answer{ran: true, err: err}
 		}
-		cpu := map[string]float64{}
-		for _, r := range results {
-			var i int
-			if _, err := fmt.Sscanf(aws.ToString(r.Id), "cpu%d", &i); err != nil || i < 0 || i >= len(chunk) || len(r.Values) == 0 {
-				continue
-			}
-			cpu[chunk[i]] = sumOf(r.Values) / float64(len(r.Values))
-		}
-		return answer{ran: true, cpu: cpu}
+		return answer{ran: true, cpu: meanCPU(chunk, results)}
 	})
 	byInstance := map[string]float64{}
 	for _, a := range answers {
@@ -126,11 +103,45 @@ func instanceCPU(ctx context.Context, in *Input, ids []string) (map[string]float
 		if a.err != nil {
 			return nil, a.err
 		}
-		for id, v := range a.cpu {
-			byInstance[id] = v
-		}
+		maps.Copy(byInstance, a.cpu)
 	}
 	return byInstance, nil
+}
+
+// cpuQueries returns one query for the mean CPU of each of the instances.
+// The ID of a query is "cpu" and the place of its instance in ids.
+func cpuQueries(ids []string) []cwtypes.MetricDataQuery {
+	queries := make([]cwtypes.MetricDataQuery, len(ids))
+	for i, id := range ids {
+		queries[i] = cwtypes.MetricDataQuery{
+			Id: aws.String(fmt.Sprintf("cpu%d", i)),
+			MetricStat: &cwtypes.MetricStat{
+				Metric: &cwtypes.Metric{
+					Namespace:  aws.String("AWS/EC2"),
+					MetricName: aws.String("CPUUtilization"),
+					Dimensions: []cwtypes.Dimension{{Name: aws.String("InstanceId"), Value: aws.String(id)}},
+				},
+				Period: aws.Int32(int32(cpuPeriod.Seconds())),
+				Stat:   aws.String("Average"),
+			},
+		}
+	}
+	return queries
+}
+
+// meanCPU returns the mean of the datapoints of each instance of ids, from
+// the results of cpuQueries(ids). A result with no datapoint, or with an ID
+// that is not of those queries, is left out.
+func meanCPU(ids []string, results []cwtypes.MetricDataResult) map[string]float64 {
+	cpu := map[string]float64{}
+	for _, r := range results {
+		var i int
+		if _, err := fmt.Sscanf(aws.ToString(r.Id), "cpu%d", &i); err != nil || i < 0 || i >= len(ids) || len(r.Values) == 0 {
+			continue
+		}
+		cpu[ids[i]] = sumOf(r.Values) / float64(len(r.Values))
+	}
+	return cpu
 }
 
 // evaluateCapacity is the rule, apart from the read.

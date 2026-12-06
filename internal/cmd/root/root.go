@@ -249,27 +249,9 @@ func addCommands(parent *cobra.Command, groupID string, cmds ...*cobra.Command) 
 // command line, checks the values, and stores them in f. It is the only
 // place that reads the environment for a global flag.
 func (o *options) complete(flags *pflag.FlagSet, f *cmdutil.Factory) error {
-	// A flag on the command line beats its environment variable. source
-	// names where each value came from, for the error of a bad one.
-	source := map[string]string{"timeout": "--timeout", "max-concurrency": "--max-concurrency"}
-	for _, e := range []struct{ flag, env string }{
-		{"timeout", "REFRESH_TIMEOUT"},
-		{"max-concurrency", "REFRESH_MAX_CONCURRENCY"},
-		{"log-level", "REFRESH_LOG_LEVEL"},
-	} {
-		v := os.Getenv(e.env)
-		// --verbose sets the level, so the level in the environment is
-		// not used and not checked.
-		if v == "" || flags.Changed(e.flag) || (e.flag == "log-level" && o.verbose) {
-			continue
-		}
-		if err := flags.Set(e.flag, v); err != nil {
-			if plain := numberFlagError(err, e.env); plain != nil {
-				return plain
-			}
-			return fmt.Errorf("invalid %s: %w", e.env, err)
-		}
-		source[e.flag] = e.env
+	source, err := o.applyEnv(flags)
+	if err != nil {
+		return err
 	}
 
 	// Any one of the three turns color off; nothing turns it back on.
@@ -278,28 +260,9 @@ func (o *options) complete(flags *pflag.FlagSet, f *cmdutil.Factory) error {
 	f.IOStreams.Dumb = os.Getenv("TERM") == "dumb"
 	f.IOStreams.NoColor = o.noColor || os.Getenv("NO_COLOR") != "" || f.IOStreams.Dumb
 
-	// A region that is named twice is one region. Cobra also parses the
-	// flags of a line twice for a shell completion, which repeats every
-	// value of a list flag.
-	//
-	// pflag reads -r "" as no value at all, so an empty flag shows only as
-	// a flag that is set and holds nothing.
-	if flags.Changed("region") && len(o.regions) == 0 {
-		return errors.New(`invalid --region "": an empty region name`)
-	}
-	var regions []string
-	for _, r := range o.regions {
-		// "-r 'us-east-1, us-west-2'" has a space after the comma.
-		r = strings.TrimSpace(r)
-		if r == "" {
-			return fmt.Errorf("invalid --region %q: an empty region name", strings.Join(o.regions, ","))
-		}
-		if err := awsx.CheckRegion(r); err != nil {
-			return fmt.Errorf("invalid --region: %w", err)
-		}
-		if !slices.Contains(regions, r) {
-			regions = append(regions, r)
-		}
+	regions, err := o.regionNames(flags)
+	if err != nil {
+		return err
 	}
 	if o.timeout < 0 {
 		return fmt.Errorf("invalid %s %s: must be 0 (no limit) or more", source["timeout"], o.timeout)
@@ -311,7 +274,6 @@ func (o *options) complete(flags *pflag.FlagSet, f *cmdutil.Factory) error {
 	// is not checked.
 	level := slog.LevelDebug
 	if !o.verbose {
-		var err error
 		if level, err = parseLogLevel(o.logLevel); err != nil {
 			return err
 		}
@@ -331,6 +293,63 @@ func (o *options) complete(flags *pflag.FlagSet, f *cmdutil.Factory) error {
 		KubeContext:    o.kubeContext,
 	}
 	return nil
+}
+
+// applyEnv sets each global flag that has an environment variable from
+// that variable, when the flag is not on the command line. A flag on the
+// command line beats its environment variable. source names where the
+// value of each such flag came from, for the error of a bad one.
+func (o *options) applyEnv(flags *pflag.FlagSet) (map[string]string, error) {
+	source := map[string]string{"timeout": "--timeout", "max-concurrency": "--max-concurrency"}
+	for _, e := range []struct{ flag, env string }{
+		{"timeout", "REFRESH_TIMEOUT"},
+		{"max-concurrency", "REFRESH_MAX_CONCURRENCY"},
+		{"log-level", "REFRESH_LOG_LEVEL"},
+	} {
+		v := os.Getenv(e.env)
+		// --verbose sets the level, so the level in the environment is
+		// not used and not checked.
+		if v == "" || flags.Changed(e.flag) || (e.flag == "log-level" && o.verbose) {
+			continue
+		}
+		if err := flags.Set(e.flag, v); err != nil {
+			if plain := numberFlagError(err, e.env); plain != nil {
+				return nil, plain
+			}
+			return nil, fmt.Errorf("invalid %s: %w", e.env, err)
+		}
+		source[e.flag] = e.env
+	}
+	return source, nil
+}
+
+// regionNames returns the regions of -r/--region, each checked, without
+// the spaces around a name and without repeats, in their order.
+func (o *options) regionNames(flags *pflag.FlagSet) ([]string, error) {
+	// A region that is named twice is one region. Cobra also parses the
+	// flags of a line twice for a shell completion, which repeats every
+	// value of a list flag.
+	//
+	// pflag reads -r "" as no value at all, so an empty flag shows only as
+	// a flag that is set and holds nothing.
+	if flags.Changed("region") && len(o.regions) == 0 {
+		return nil, errors.New(`invalid --region "": an empty region name`)
+	}
+	var regions []string
+	for _, r := range o.regions {
+		// "-r 'us-east-1, us-west-2'" has a space after the comma.
+		r = strings.TrimSpace(r)
+		if r == "" {
+			return nil, fmt.Errorf("invalid --region %q: an empty region name", strings.Join(o.regions, ","))
+		}
+		if err := awsx.CheckRegion(r); err != nil {
+			return nil, fmt.Errorf("invalid --region: %w", err)
+		}
+		if !slices.Contains(regions, r) {
+			regions = append(regions, r)
+		}
+	}
+	return regions, nil
 }
 
 func parseLogLevel(s string) (slog.Level, error) {

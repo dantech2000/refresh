@@ -3,7 +3,6 @@ package change
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -145,12 +144,8 @@ func (r *runner) controlPlaneGate(cp *ClusterPlan, res StepResult, s Step, snap 
 	if len(blockers) == 0 {
 		return res, true
 	}
-	parts := make([]string, len(blockers))
-	for i, b := range blockers {
-		parts[i] = b.Message
-	}
 	res.Status = StepBlocked
-	res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown, strings.Join(parts, "; ")+"; the control plane of "+cp.Cluster+" was not changed")
+	res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown, blockerMessages(blockers)+"; the control plane of "+cp.Cluster+" was not changed")
 	return res, false
 }
 
@@ -217,8 +212,5 @@ func (r *runner) submitControlPlane(clients *awsx.Clients, t Target, s Step) (up
 	if err != nil {
 		return "", err
 	}
-	if out.Update == nil {
-		return "", nil
-	}
-	return aws.ToString(out.Update.Id), nil
+	return updateIDOf(out.Update), nil
 }

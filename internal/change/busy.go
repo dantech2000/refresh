@@ -240,6 +240,18 @@ type inFlight struct {
 	Version string
 }
 
+// inFlightOf returns an update that EKS describes as in progress, as an
+// inFlight.
+func inFlightOf(u *ekstypes.Update) inFlight {
+	in := inFlight{ID: aws.ToString(u.Id), Type: string(u.Type), CreatedAt: aws.ToTime(u.CreatedAt)}
+	for _, p := range u.Params {
+		if p.Type == ekstypes.UpdateParamTypeVersion {
+			in.Version = aws.ToString(p.Value)
+		}
+	}
+	return in
+}
+
 // inFlightUpdate returns the update of a resource that is in progress:
 // its ID, its type, such as AddonUpdate, when it was created, and the
 // version that it moves to. It returns the zero value when EKS lists
@@ -286,13 +298,7 @@ func inFlightUpdate(ctx context.Context, c *awsx.Clients, r Resource) (inFlight,
 		case out.Update.Status != ekstypes.UpdateStatusInProgress:
 			return described{}
 		}
-		u := inFlight{ID: aws.ToString(out.Update.Id), Type: string(out.Update.Type), CreatedAt: aws.ToTime(out.Update.CreatedAt)}
-		for _, p := range out.Update.Params {
-			if p.Type == ekstypes.UpdateParamTypeVersion {
-				u.Version = aws.ToString(p.Value)
-			}
-		}
-		return described{update: u, progress: true}
+		return described{update: inFlightOf(out.Update), progress: true}
 	}
 	last := read(ctx, ids[len(ids)-1])
 	if last.progress {

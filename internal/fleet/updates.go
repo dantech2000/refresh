@@ -107,13 +107,7 @@ func (f *Fetcher) fetchUpdates(ctx context.Context, c *awsx.Clients, cluster str
 		if out.Update == nil {
 			return described{}
 		}
-		u := Update{ID: aws.ToString(out.Update.Id), Type: string(out.Update.Type), Status: string(out.Update.Status), CreatedAt: aws.ToTime(out.Update.CreatedAt)}
-		for _, p := range out.Update.Params {
-			if p.Type == ekstypes.UpdateParamTypeVersion {
-				u.Version, _ = ParseVersion(aws.ToString(p.Value))
-			}
-		}
-		return described{update: u}
+		return described{update: newUpdate(out.Update)}
 	})
 	updates := make([]Update, 0, len(ids))
 	for _, r := range results[:started] {
@@ -128,4 +122,16 @@ func (f *Fetcher) fetchUpdates(ctx context.Context, c *awsx.Clients, cluster str
 		return nil, NotAttempted, nil
 	}
 	return updates, Collected, nil
+}
+
+// newUpdate copies what DescribeUpdate returned. A version that does not
+// parse stays the zero value: not known.
+func newUpdate(in *ekstypes.Update) Update {
+	u := Update{ID: aws.ToString(in.Id), Type: string(in.Type), Status: string(in.Status), CreatedAt: aws.ToTime(in.CreatedAt)}
+	for _, p := range in.Params {
+		if p.Type == ekstypes.UpdateParamTypeVersion {
+			u.Version, _ = ParseVersion(aws.ToString(p.Value))
+		}
+	}
+	return u
 }

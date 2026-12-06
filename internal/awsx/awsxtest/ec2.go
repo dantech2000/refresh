@@ -156,11 +156,7 @@ func ec2DescribeInstances(c *call) (any, error) {
 	}
 	// One reservation per instance.
 	return ec2Paged(c, "reservationSet", instances, func(i fleettest.Instance) []node {
-		keys := make([]string, 0, len(i.Tags))
-		for k := range i.Tags {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
+		keys := slices.Sorted(maps.Keys(i.Tags))
 		return []node{
 			leaf("reservationId", "r-"+strings.TrimPrefix(i.ID, "i-")),
 			tag("instancesSet", tag("item",

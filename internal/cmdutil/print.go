@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -104,11 +105,7 @@ func IncompleteError(fs []apidoc.Failure) error {
 	for _, f := range fs {
 		counts[f.Kind]++
 	}
-	kinds := make([]apidoc.FailureKind, 0, len(counts))
-	for k := range counts {
-		kinds = append(kinds, k)
-	}
-	slices.Sort(kinds)
+	kinds := slices.Sorted(maps.Keys(counts))
 	parts := make([]string, len(kinds))
 	for i, k := range kinds {
 		noun := k.Noun()

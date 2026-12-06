@@ -109,7 +109,7 @@ func (f *Findings) nodegroup(s *Snapshot, n Nodegroup) {
 	status, known := n.AMIStatus()
 	if !known || n.AMI.State == NotRequested {
 		// No AMI status. It is unread when a read of the nodegroup failed.
-		if failed(n.AMI.State) || failed(n.InstancesState) || failed(n.ReadyState) || failed(n.WorkloadsState) {
+		if n.readFailed() {
 			f.UnreadAMIs++
 		}
 		return

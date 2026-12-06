@@ -380,12 +380,7 @@ func (t *Trace) evidence(mutations []Record, i int) []Evidence {
 	}
 	// A prompt the user answered in the window splits it: what the binary
 	// knew when it asked, and what it read after the answer.
-	confirmed := 0
-	for _, c := range t.Confirmations {
-		if c < m.Arrived {
-			confirmed = c
-		}
-	}
+	confirmed := t.confirmedBefore(m.Arrived)
 	if confirmed > lower {
 		add(t.lastSeen(lower, lower, confirmed), true)
 		add(t.lastSeen(confirmed, confirmed, m.Arrived), false)
@@ -399,6 +394,18 @@ func (t *Trace) evidence(mutations []Record, i int) []Evidence {
 		}
 	}
 	return out
+}
+
+// confirmedBefore returns the sequence number at which the last prompt
+// before the sequence number at was answered, or 0 when none was.
+func (t *Trace) confirmedBefore(at int) int {
+	confirmed := 0
+	for _, c := range t.Confirmations {
+		if c < at {
+			confirmed = c
+		}
+	}
+	return confirmed
 }
 
 // settledAt returns the sequence number at which the binary knew how the
@@ -532,21 +539,8 @@ func kubeFacts(cluster string, e *event) []Fact {
 // reads (lists of names, AMI parameters, instances, metrics, quotas) are
 // input to a plan and carry no fact.
 func awsFacts(r awsxtest.Request, a awsxtest.Answer, target string) []Fact {
-	subject := ""
-	switch r.Operation {
-	case fleettest.EKSDescribeCluster:
-		subject = "cluster " + target
-	case fleettest.EKSDescribeNodegroup:
-		subject = "nodegroup " + target
-	case fleettest.EKSDescribeAddon:
-		subject = "addon " + target
-	case fleettest.EKSDescribeUpdate:
-		subject = "update " + target + " " + shortID(fmt.Sprint(r.Input["updateId"]))
-	case fleettest.EKSListInsights, fleettest.EKSDescribeInsightsRefresh:
-		subject = "insights " + target
-	case fleettest.EKSDescribeInsight:
-		subject = "insight " + target + "/" + fmt.Sprint(r.Input["id"])
-	default:
+	subject := factSubject(r, target)
+	if subject == "" {
 		return nil
 	}
 	var body map[string]any
@@ -587,16 +581,33 @@ func awsFacts(r awsxtest.Request, a awsxtest.Answer, target string) []Fact {
 	case fleettest.EKSDescribeInsightsRefresh:
 		add(subject, "refresh", body["status"])
 	case fleettest.EKSListInsights:
-		list, _ := body["insights"].([]any)
-		for _, i := range list {
-			if in, ok := i.(map[string]any); ok {
-				add(fmt.Sprintf("insight %s/%v", target, in["id"]), "status", obj(in, "insightStatus")["status"])
-			}
+		for _, in := range objs(body, "insights") {
+			add(fmt.Sprintf("insight %s/%v", target, in["id"]), "status", obj(in, "insightStatus")["status"])
 		}
 	case fleettest.EKSDescribeInsight:
 		add(subject, "status", obj(obj(body, "insight"), "insightStatus")["status"])
 	}
 	return facts
+}
+
+// factSubject returns the subject of the facts that the answer to an AWS
+// read gives, or "" for a read that carries no fact.
+func factSubject(r awsxtest.Request, target string) string {
+	switch r.Operation {
+	case fleettest.EKSDescribeCluster:
+		return "cluster " + target
+	case fleettest.EKSDescribeNodegroup:
+		return "nodegroup " + target
+	case fleettest.EKSDescribeAddon:
+		return "addon " + target
+	case fleettest.EKSDescribeUpdate:
+		return "update " + target + " " + shortID(fmt.Sprint(r.Input["updateId"]))
+	case fleettest.EKSListInsights, fleettest.EKSDescribeInsightsRefresh:
+		return "insights " + target
+	case fleettest.EKSDescribeInsight:
+		return "insight " + target + "/" + fmt.Sprint(r.Input["id"])
+	}
+	return ""
 }
 
 // obj returns the object member of a decoded JSON answer, or nil.
@@ -605,16 +616,25 @@ func obj(m map[string]any, key string) map[string]any {
 	return v
 }
 
+// objs returns the objects in the array member of a decoded JSON answer.
+// A member of the array that is no object is left out.
+func objs(m map[string]any, key string) []map[string]any {
+	list, _ := m[key].([]any)
+	var out []map[string]any
+	for _, item := range list {
+		if o, ok := item.(map[string]any); ok {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // issuesIn renders the codes of the health issues of a resource in an
 // answer, or nothing for none.
 func issuesIn(m map[string]any) string {
 	var codes []string
-	health, _ := m["health"].(map[string]any)
-	list, _ := health["issues"].([]any)
-	for _, i := range list {
-		if issue, ok := i.(map[string]any); ok {
-			codes = append(codes, fmt.Sprint(issue["code"]))
-		}
+	for _, issue := range objs(obj(m, "health"), "issues") {
+		codes = append(codes, fmt.Sprint(issue["code"]))
 	}
 	if len(codes) == 0 {
 		return ""
@@ -705,20 +725,19 @@ func observe(r awsxtest.Request, a awsxtest.Answer) (target, observed string) {
 
 // observedIn reads the decisive part of a successful JSON answer.
 func observedIn(r awsxtest.Request, body map[string]any) string {
-	issues := issuesIn
 	names := func(key string) string { return fmt.Sprint(body[key]) }
 
 	switch r.Operation {
 	case fleettest.EKSDescribeCluster:
 		c := obj(body, "cluster")
-		return fmt.Sprintf("%v %v%s", c["version"], c["status"], issues(c))
+		return fmt.Sprintf("%v %v%s", c["version"], c["status"], issuesIn(c))
 	case fleettest.EKSDescribeNodegroup:
 		ng := obj(body, "nodegroup")
 		s := obj(ng, "scalingConfig")
-		return nodegroupLine(ng["version"], ng["releaseVersion"], ng["status"], s["desiredSize"], s["minSize"], s["maxSize"], issues(ng))
+		return nodegroupLine(ng["version"], ng["releaseVersion"], ng["status"], s["desiredSize"], s["minSize"], s["maxSize"], issuesIn(ng))
 	case fleettest.EKSDescribeAddon:
 		a := obj(body, "addon")
-		return fmt.Sprintf("%v %v%s", a["addonVersion"], a["status"], issues(a))
+		return fmt.Sprintf("%v %v%s", a["addonVersion"], a["status"], issuesIn(a))
 	case fleettest.EKSDescribeUpdate:
 		u := obj(body, "update")
 		return fmt.Sprintf("update %v %v %v", u["id"], u["type"], u["status"])
@@ -728,11 +747,8 @@ func observedIn(r awsxtest.Request, body map[string]any) string {
 		return fmt.Sprint(body["status"])
 	case fleettest.EKSListInsights:
 		var out []string
-		list, _ := body["insights"].([]any)
-		for _, i := range list {
-			if in, ok := i.(map[string]any); ok {
-				out = append(out, fmt.Sprintf("%v=%v", in["id"], obj(in, "insightStatus")["status"]))
-			}
+		for _, in := range objs(body, "insights") {
+			out = append(out, fmt.Sprintf("%v=%v", in["id"], obj(in, "insightStatus")["status"]))
 		}
 		return fmt.Sprint(out)
 	case fleettest.EKSDescribeInsight:
@@ -748,23 +764,15 @@ func observedIn(r awsxtest.Request, body map[string]any) string {
 		return names("updateIds")
 	case fleettest.EKSDescribeClusterVersions:
 		var out []string
-		list, _ := body["clusterVersions"].([]any)
-		for _, v := range list {
-			if cv, ok := v.(map[string]any); ok {
-				out = append(out, fmt.Sprintf("%v=%v", cv["clusterVersion"], cv["versionStatus"]))
-			}
+		for _, cv := range objs(body, "clusterVersions") {
+			out = append(out, fmt.Sprintf("%v=%v", cv["clusterVersion"], cv["versionStatus"]))
 		}
 		return fmt.Sprint(out)
 	case fleettest.EKSDescribeAddonVersions:
 		var out []string
-		list, _ := body["addons"].([]any)
-		for _, a := range list {
-			addon, _ := a.(map[string]any)
-			versions, _ := addon["addonVersions"].([]any)
-			for _, v := range versions {
-				if av, ok := v.(map[string]any); ok {
-					out = append(out, fmt.Sprintf("%v@%v", addon["addonName"], av["addonVersion"]))
-				}
+		for _, addon := range objs(body, "addons") {
+			for _, av := range objs(addon, "addonVersions") {
+				out = append(out, fmt.Sprintf("%v@%v", addon["addonName"], av["addonVersion"]))
 			}
 		}
 		return fmt.Sprintf("for %v: %v", r.Input["kubernetesVersion"], out)
@@ -823,14 +831,7 @@ func stateOf(c *fleettest.Cluster) ClusterState {
 		if state.Nodes == nil {
 			state.Nodes = map[string]string{}
 		}
-		line := n.Nodegroup + " Ready"
-		if n.NotReady {
-			line = n.Nodegroup + " NotReady"
-		}
-		if n.Unschedulable {
-			line += " cordoned"
-		}
-		state.Nodes[n.Name] = line
+		state.Nodes[n.Name] = nodeLine(n)
 	}
 	for _, p := range c.Pods {
 		if state.Pods == nil {
@@ -839,25 +840,50 @@ func stateOf(c *fleettest.Cluster) ClusterState {
 		state.Pods[p.Namespace+"/"+p.Name] = strings.TrimSuffix(p.Phase+"@"+p.Node, "@")
 	}
 	for _, a := range c.Addons {
-		line := fmt.Sprintf("%s %s%s", a.Version, a.Status, issueCodes(a.HealthIssues))
-		if a.ConfigurationValues != "" {
-			line += " config=" + a.ConfigurationValues
-		}
-		state.Addons[a.Name] = line
+		state.Addons[a.Name] = addonLine(a)
 	}
 	for _, u := range c.Updates {
-		var params []string
-		for _, p := range u.Params {
-			params = append(params, p.Type+"="+p.Value)
-		}
-		line := fmt.Sprintf("%s %s %s %s", cmp.Or(u.Nodegroup+u.Addon, "cluster"), u.Type, u.Status, strings.Join(params, ","))
-		if u.Force {
-			line += " force"
-		}
-		if u.RollbackTimeoutMinutes != 0 {
-			line += fmt.Sprintf(" rollbackTimeout=%dm", u.RollbackTimeoutMinutes)
-		}
-		state.Updates = append(state.Updates, line)
+		state.Updates = append(state.Updates, updateLine(u))
 	}
 	return state
+}
+
+// nodeLine is how a node reads in the final state: its nodegroup, its
+// condition, and "cordoned" when it is.
+func nodeLine(n *fleettest.Node) string {
+	line := n.Nodegroup + " Ready"
+	if n.NotReady {
+		line = n.Nodegroup + " NotReady"
+	}
+	if n.Unschedulable {
+		line += " cordoned"
+	}
+	return line
+}
+
+// addonLine is how an add-on reads in the final state: version, status,
+// the health issues, and its configuration when it has one.
+func addonLine(a *fleettest.Addon) string {
+	line := fmt.Sprintf("%s %s%s", a.Version, a.Status, issueCodes(a.HealthIssues))
+	if a.ConfigurationValues != "" {
+		line += " config=" + a.ConfigurationValues
+	}
+	return line
+}
+
+// updateLine is how an update reads in the final state: what it changes,
+// its type, its status, its parameters, and then the options of the request.
+func updateLine(u *fleettest.Update) string {
+	var params []string
+	for _, p := range u.Params {
+		params = append(params, p.Type+"="+p.Value)
+	}
+	line := fmt.Sprintf("%s %s %s %s", cmp.Or(u.Nodegroup+u.Addon, "cluster"), u.Type, u.Status, strings.Join(params, ","))
+	if u.Force {
+		line += " force"
+	}
+	if u.RollbackTimeoutMinutes != 0 {
+		line += fmt.Sprintf(" rollbackTimeout=%dm", u.RollbackTimeoutMinutes)
+	}
+	return line
 }

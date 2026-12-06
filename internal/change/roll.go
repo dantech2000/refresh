@@ -108,10 +108,7 @@ func planRollCluster(ctx context.Context, d Deps, req RollRequest, t Target) (*C
 // cluster, and no target for a cluster of a fleet.
 func rollTargets(snap *fleet.Snapshot, req RollRequest) ([]string, error) {
 	t := Target{Region: snap.Cluster.Region, Cluster: snap.Cluster.Name}
-	all := make([]string, len(snap.Nodegroups))
-	for i, n := range snap.Nodegroups {
-		all[i] = n.Name
-	}
+	all := nodegroupNames(snap)
 	// Without the list, nothing shows which names exist. The busy rule
 	// blocks the plan for the list that was not read.
 	listed := snap.Have.Nodegroups.Listed()

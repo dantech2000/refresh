@@ -37,39 +37,7 @@ func cloudWatchGetMetricData(c *call) (any, error) {
 	var results []cbor.Value
 	c.world.View(func(s *fleettest.State) {
 		for _, q := range c.in.objs("MetricDataQueries") {
-			stat := q.obj("MetricStat")
-			metric := stat.obj("Metric")
-			dimensions := map[string]string{}
-			for _, d := range metric.objs("Dimensions") {
-				dimensions[d.str("Name")] = d.str("Value")
-			}
-			seconds, _ := stat.num("Period")
-			period := time.Duration(seconds) * time.Second
-
-			var values []float64
-			var lag time.Duration
-			for _, m := range s.Metrics {
-				if c.sees(m.Region) && m.Namespace == metric.str("Namespace") && m.Name == metric.str("MetricName") && maps.Equal(m.Dimensions, dimensions) {
-					values, lag = m.Values, m.Lag
-				}
-			}
-			var timestamps, points cbor.List
-			for i, v := range values {
-				age := time.Duration(len(values)-1-i)*period + lag
-				timestamps = append(timestamps, cborTime(end.Add(-age)))
-				points = append(points, cbor.Float64(v))
-			}
-			if !ascending {
-				slices.Reverse(timestamps)
-				slices.Reverse(points)
-			}
-			results = append(results, cbor.Map{
-				"Id":         cbor.String(q.str("Id")),
-				"Label":      cbor.String(metric.str("MetricName")),
-				"StatusCode": cbor.String("Complete"),
-				"Timestamps": timestamps,
-				"Values":     points,
-			})
+			results = append(results, c.metricDataResult(s, q, end, ascending))
 		}
 	})
 
@@ -82,4 +50,44 @@ func cloudWatchGetMetricData(c *call) (any, error) {
 		out["NextToken"] = cbor.String(next)
 	}
 	return out, nil
+}
+
+// metricDataResult answers one query of GetMetricData: the datapoints of
+// the metric that the query names, one period apart, the newest at end or
+// the Lag of the metric before it. When several metrics match, the last one
+// answers. A query that matches none has no values.
+func (c *call) metricDataResult(s *fleettest.State, q input, end time.Time, ascending bool) cbor.Value {
+	stat := q.obj("MetricStat")
+	metric := stat.obj("Metric")
+	dimensions := map[string]string{}
+	for _, d := range metric.objs("Dimensions") {
+		dimensions[d.str("Name")] = d.str("Value")
+	}
+	seconds, _ := stat.num("Period")
+	period := time.Duration(seconds) * time.Second
+
+	var values []float64
+	var lag time.Duration
+	for _, m := range s.Metrics {
+		if c.sees(m.Region) && m.Namespace == metric.str("Namespace") && m.Name == metric.str("MetricName") && maps.Equal(m.Dimensions, dimensions) {
+			values, lag = m.Values, m.Lag
+		}
+	}
+	var timestamps, points cbor.List
+	for i, v := range values {
+		age := time.Duration(len(values)-1-i)*period + lag
+		timestamps = append(timestamps, cborTime(end.Add(-age)))
+		points = append(points, cbor.Float64(v))
+	}
+	if !ascending {
+		slices.Reverse(timestamps)
+		slices.Reverse(points)
+	}
+	return cbor.Map{
+		"Id":         cbor.String(q.str("Id")),
+		"Label":      cbor.String(metric.str("MetricName")),
+		"StatusCode": cbor.String("Complete"),
+		"Timestamps": timestamps,
+		"Values":     points,
+	}
 }

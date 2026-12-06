@@ -19,24 +19,20 @@ type Profile struct {
 }
 
 // configFile is the AWS config file: AWS_CONFIG_FILE, else ~/.aws/config.
-func configFile() string {
-	if p := strings.TrimSpace(os.Getenv("AWS_CONFIG_FILE")); p != "" {
-		return p
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".aws", "config")
-	}
-	return ""
-}
+func configFile() string { return awsFile("AWS_CONFIG_FILE", "config") }
 
 // credentialsFile is the AWS credentials file: AWS_SHARED_CREDENTIALS_FILE,
 // else ~/.aws/credentials.
-func credentialsFile() string {
-	if p := strings.TrimSpace(os.Getenv("AWS_SHARED_CREDENTIALS_FILE")); p != "" {
+func credentialsFile() string { return awsFile("AWS_SHARED_CREDENTIALS_FILE", "credentials") }
+
+// awsFile is the path in the environment variable env, else the file name
+// in ~/.aws, or "" when there is no home directory.
+func awsFile(env, name string) string {
+	if p := strings.TrimSpace(os.Getenv(env)); p != "" {
 		return p
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".aws", "credentials")
+		return filepath.Join(home, ".aws", name)
 	}
 	return ""
 }

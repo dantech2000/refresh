@@ -143,12 +143,7 @@ func fleetQuestion(p *Plan) *Question {
 	count := 0
 	for i := range p.Clusters {
 		cp := &p.Clusters[i]
-		var names []string
-		for _, s := range cp.Steps() {
-			if s.work() {
-				names = append(names, s.Ref.Name)
-			}
-		}
+		names := workNames(cp.Steps())
 		switch {
 		case cp.Decision() == DecisionBlocked:
 			left = append(left, cp.Cluster)

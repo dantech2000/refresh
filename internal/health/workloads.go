@@ -52,21 +52,10 @@ func runWorkloads(_ context.Context, in *Input) Result {
 			unread = append(unread, ns)
 			continue
 		}
-		nsTotal, nsRunning := 0, 0
-		for i := range pods.Items {
-			pod := &pods.Items[i]
-			if pod.Status.Phase == corev1.PodSucceeded || staleFailedPod(pod) {
-				continue
-			}
-			nsTotal++
-			if problem := podProblem(pod); problem == "" {
-				nsRunning++
-			} else {
-				problems = append(problems, finding{name: ns + "/" + pod.Name, text: ns + "/" + pod.Name + " (" + problem + ")"})
-			}
-		}
+		nsTotal, nsRunning, nsProblems := countPods(ns, pods.Items)
 		total += nsTotal
 		running += nsRunning
+		problems = append(problems, nsProblems...)
 		details = append(details, fmt.Sprintf("%s: %d/%d pods running", ns, nsRunning, nsTotal))
 	}
 	r := evaluateWorkloads(total, running, problems)
@@ -80,6 +69,28 @@ func runWorkloads(_ context.Context, in *Input) Result {
 	}
 	r.Message += "; not read: " + strings.Join(unread, ", ")
 	return r
+}
+
+// countPods counts the pods of namespace ns that count, and the ones of
+// them that are Running with every container ready. It returns a finding
+// for each of the others, in the order of pods. A Succeeded pod and a
+// stale Failed pod do not count.
+func countPods(ns string, pods []corev1.Pod) (total, running int, problems []finding) {
+	for i := range pods {
+		pod := &pods[i]
+		if pod.Status.Phase == corev1.PodSucceeded || staleFailedPod(pod) {
+			continue
+		}
+		total++
+		problem := podProblem(pod)
+		if problem == "" {
+			running++
+			continue
+		}
+		name := ns + "/" + pod.Name
+		problems = append(problems, finding{name: name, text: name + " (" + problem + ")"})
+	}
+	return total, running, problems
 }
 
 // evaluateWorkloads is the rule, apart from the reads.

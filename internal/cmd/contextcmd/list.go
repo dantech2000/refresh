@@ -52,11 +52,7 @@ func (o *listOptions) run() error {
 		}
 	}
 	for _, name := range file.Names() {
-		marker := " "
-		if name == active {
-			marker = "*"
-		}
-		if _, err := fmt.Fprintf(o.ios.Out, "%s %-20s %s\n", marker, name, describe(file.Contexts[name])); err != nil {
+		if _, err := fmt.Fprintf(o.ios.Out, "%s %-20s %s\n", marker(name, active), name, describe(file.Contexts[name])); err != nil {
 			return err
 		}
 	}

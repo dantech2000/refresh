@@ -85,14 +85,7 @@ func (r *runner) verifyRoll(ctx context.Context, cp *ClusterPlan, ph Phase, star
 	if snap.Cluster.Name == "" {
 		snap.Cluster.Name, snap.Cluster.Region = cp.Cluster, cp.Region
 	}
-	opts := health.WaitOptions{Interval: r.common.Limits.Poll, After: r.d.after, Now: r.d.now}
-	if opts.Interval <= 0 {
-		opts.Interval = DefaultPollInterval
-	}
-	if left, ok := a.wait.left(); ok {
-		opts.Deadline = r.d.now().Add(left)
-	}
-	checks := health.Run(ctx, health.Verify(names, a.base, opts), &health.Input{
+	checks := health.Run(ctx, health.Verify(names, a.base, r.verifyWait(a.wait)), &health.Input{
 		Snapshot: snap, Targets: names, Clients: clients, Kube: a.kube, NoKube: a.noKube, Now: r.d.now(),
 	})
 	unreached := false
@@ -108,6 +101,36 @@ func (r *runner) verifyRoll(ctx context.Context, cp *ClusterPlan, ph Phase, star
 	r.verification = append(r.verification, r.verificationRows(ph, names, checks)...)
 	r.emit(Event{Kind: VerifyReport, Phase: ph.Ref, Checks: checks})
 
+	r.markVerifyIssues(ph, started, results, checks)
+	if r.recordInterrupt() {
+		return
+	}
+	var extra []apidoc.Failure
+	if unreached {
+		extra = append(extra, fleet.KubeFailure(apidoc.FailureCluster, cp.Cluster, "reaching the Kubernetes API after the roll", errUnreached))
+	}
+	failures := verifyFailures(cp.Target, checks, snap, extra...)
+	r.addFailures(failures)
+	r.step.unverified = r.step.unverified || len(failures) > 0
+}
+
+// verifyWait returns how the checks of a verification wait: on the clock
+// of the run, at the poll interval, and no later than the deadline of the
+// wait budget, when it has one.
+func (r *runner) verifyWait(wait *budget) health.WaitOptions {
+	opts := health.WaitOptions{Interval: r.common.Limits.Poll, After: r.d.after, Now: r.d.now}
+	if opts.Interval <= 0 {
+		opts.Interval = DefaultPollInterval
+	}
+	if left, ok := wait.left(); ok {
+		opts.Deadline = r.d.now().Add(left)
+	}
+	return opts
+}
+
+// markVerifyIssues gives each step that a failed check is about its
+// verification issue, the first one that names it, and reports the step.
+func (r *runner) markVerifyIssues(ph Phase, started []int, results []StepResult, checks []health.Result) {
 	for _, c := range checks {
 		if c.Outcome != health.Fail {
 			continue
@@ -124,16 +147,6 @@ func (r *runner) verifyRoll(ctx context.Context, cp *ClusterPlan, ph Phase, star
 			}
 		}
 	}
-	if r.recordInterrupt() {
-		return
-	}
-	var extra []apidoc.Failure
-	if unreached {
-		extra = append(extra, fleet.KubeFailure(apidoc.FailureCluster, cp.Cluster, "reaching the Kubernetes API after the roll", errUnreached))
-	}
-	failures := verifyFailures(cp.Target, checks, snap, extra...)
-	r.addFailures(failures)
-	r.step.unverified = r.step.unverified || len(failures) > 0
 }
 
 // verifyFailures returns the failures of a verification of a roll in the

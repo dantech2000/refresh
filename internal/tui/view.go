@@ -96,7 +96,7 @@ func (m Model) topBar(w int) Line {
 	for i, name := range screenNames {
 		label := fmt.Sprintf("%d %s", i+1, name)
 		if screen(i) == m.screen {
-			left = append(left, sp(1), Seg{Text: " " + label + " ", Role: view.RoleCrust, BG: view.RoleInfo, Bold: true})
+			left = append(left, sp(1), badge(view.RoleInfo, label))
 		} else {
 			left = append(left, sp(1), dim(" "+label+" "))
 		}
@@ -190,7 +190,7 @@ func (m Model) keyBar(w int) Line {
 	full := Line{chip("?"), sp(1), dim("keys"), sp(2), chip("q"), sp(1), dim("quit"), sp(1)}
 	compact := Line{chip("?"), sp(1), chip("q"), sp(1)} // everyone knows these two
 	bs := m.barBindings()
-	var l Line
+	var keys Line
 	right := full
 	for i, text := range []func(binding) string{
 		binding.barText,
@@ -212,30 +212,38 @@ func (m Model) keyBar(w int) Line {
 		},
 		func(binding) string { return "" },
 	} {
-		l = Line{sp(1)}
 		gap := 2
 		if i > 0 {
 			gap = 1 // the shortened forms sit closer together
 		}
-		for _, b := range bs {
-			l = append(l, chip(b.label))
-			if t := text(b); t != "" {
-				l = append(l, sp(1), dim(t))
-			}
-			l = append(l, sp(gap))
-		}
+		keys = barKeys(bs, text, gap)
 		// joinRight keeps one cell between the keys and the right side,
 		// and cuts the keys to make room for it.
-		if l.Width()+full.Width() < w {
+		keysW := keys.Width()
+		if keysW+full.Width() < w {
 			right = full
 			break
 		}
-		if l.Width()+compact.Width() < w {
+		if keysW+compact.Width() < w {
 			right = compact
 			break
 		}
 	}
-	return joinRight(l, right, w)
+	return joinRight(keys, right, w)
+}
+
+// barKeys is the left side of the key bar: the chip of each binding, the
+// words that text gives it, if any, and gap cells before the next.
+func barKeys(bs []binding, text func(binding) string, gap int) Line {
+	l := Line{sp(1)}
+	for _, b := range bs {
+		l = append(l, chip(b.label))
+		if t := text(b); t != "" {
+			l = append(l, sp(1), dim(t))
+		}
+		l = append(l, sp(gap))
+	}
+	return l
 }
 
 // selfExplaining reports whether a key's label says what it does without

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"slices"
-	"sync"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -44,15 +43,11 @@ type Workloads struct {
 // each nodegroup that it covers. Nothing is read for a nodegroup that was
 // not described.
 func (f *Fetcher) FetchKube(ctx context.Context, kube kubernetes.Interface, snap *Snapshot, need KubeNeed) {
-	var wg sync.WaitGroup
 	var nodes *corev1.NodeList
 	var nodesErr error
 	if need.Ready || need.Workloads != "" {
-		wg.Go(func() {
-			nodes, nodesErr = kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{LabelSelector: labelNodegroup})
-		})
+		nodes, nodesErr = kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{LabelSelector: labelNodegroup})
 	}
-	wg.Wait()
 	snap.KubeAt = f.now()
 	if need.Ready {
 		f.fillReady(snap, nodes, nodesErr)
@@ -87,46 +82,43 @@ func (f *Fetcher) fillReady(snap *Snapshot, nodes *corev1.NodeList, err error) {
 }
 
 func (f *Fetcher) fillWorkloads(ctx context.Context, kube kubernetes.Interface, snap *Snapshot, name string, nodes *corev1.NodeList, nodesErr error) {
-	for i := range snap.Nodegroups {
-		n := &snap.Nodegroups[i]
-		if n.Name != name || n.State != Collected {
-			continue
-		}
-		if nodesErr != nil {
-			n.WorkloadsState = Failed
-			// The ready count may have reported the same failure.
-			if f := inRegionName(snap, kubeFailure(apidoc.FailureNodegroup, n.Name, "listing nodes", nodesErr)); !slices.Contains(snap.Failures, f) {
-				snap.Failures = append(snap.Failures, f)
-			}
-			return
-		}
-		onNodegroup := map[string]bool{}
-		for j := range nodes.Items {
-			if nodes.Items[j].Labels[labelNodegroup] == name {
-				onNodegroup[nodes.Items[j].Name] = true
-			}
-		}
-		// One list for the whole cluster, filtered by node here: a list
-		// per node would be one call per node, and the client paces its
-		// calls.
-		pods, err := kube.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
-		if err != nil {
-			n.WorkloadsState = Failed
-			snap.Failures = append(snap.Failures, inRegionName(snap, kubeFailure(apidoc.FailureNodegroup, n.Name, "listing pods", err)))
-			return
-		}
-		n.WorkloadsState = Collected
-		for j := range pods.Items {
-			pod := &pods.Items[j]
-			if !onNodegroup[pod.Spec.NodeName] || pod.Status.Phase == corev1.PodSucceeded {
-				continue
-			}
-			n.Workloads.Pods++
-			if pod.Namespace == "kube-system" {
-				n.Workloads.SystemPods++
-			}
+	i := slices.IndexFunc(snap.Nodegroups, func(n Nodegroup) bool { return n.Name == name && n.State == Collected })
+	if i < 0 {
+		return
+	}
+	n := &snap.Nodegroups[i]
+	if nodesErr != nil {
+		n.WorkloadsState = Failed
+		// The ready count may have reported the same failure.
+		if failure := inRegionName(snap, kubeFailure(apidoc.FailureNodegroup, n.Name, "listing nodes", nodesErr)); !slices.Contains(snap.Failures, failure) {
+			snap.Failures = append(snap.Failures, failure)
 		}
 		return
+	}
+	onNodegroup := map[string]bool{}
+	for j := range nodes.Items {
+		if nodes.Items[j].Labels[labelNodegroup] == name {
+			onNodegroup[nodes.Items[j].Name] = true
+		}
+	}
+	// One list for the whole cluster, filtered by node here: a list per
+	// node would be one call per node, and the client paces its calls.
+	pods, err := kube.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		n.WorkloadsState = Failed
+		snap.Failures = append(snap.Failures, inRegionName(snap, kubeFailure(apidoc.FailureNodegroup, n.Name, "listing pods", err)))
+		return
+	}
+	n.WorkloadsState = Collected
+	for j := range pods.Items {
+		pod := &pods.Items[j]
+		if !onNodegroup[pod.Spec.NodeName] || pod.Status.Phase == corev1.PodSucceeded {
+			continue
+		}
+		n.Workloads.Pods++
+		if pod.Namespace == "kube-system" {
+			n.Workloads.SystemPods++
+		}
 	}
 }
 

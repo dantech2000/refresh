@@ -822,9 +822,20 @@ func TestDrainBlockers(t *testing.T) {
 		{name: "a synced budget that counts no pod, with a pod on the target", edits: []edit{func(_ *fleettest.State, c *fleettest.Cluster) {
 			c.PDBs[0].DisruptionsAllowed, c.PDBs[0].ExpectedPods = 0, 0
 		}}, targets: []string{"ng-a"}, want: want{outcome: health.Fail, findings: []string{"default/web"}}},
+		// A budget that selects no pod, with the status that the
+		// disruption controller writes for it.
 		{name: "a synced empty budget, unscoped", edits: []edit{func(_ *fleettest.State, c *fleettest.Cluster) {
-			c.PDBs[0].DisruptionsAllowed, c.PDBs[0].ExpectedPods = 0, 0
+			c.PDBs[0].Selector = map[string]string{"app": "none"}
+			c.PDBs[0].DisruptionsAllowed, c.PDBs[0].ExpectedPods, c.PDBs[0].CurrentHealthy = 0, 0, 0
 		}}, want: want{outcome: health.Pass}},
+		// The eviction API does not look at expectedPods: the budget has
+		// no room, and it selects pods that are Ready.
+		{name: "a synced budget that counts no pod, unscoped", edits: []edit{func(_ *fleettest.State, c *fleettest.Cluster) {
+			c.PDBs[0].DisruptionsAllowed, c.PDBs[0].ExpectedPods = 0, 0
+		}}, want: want{outcome: health.Fail, findings: []string{"default/web"}}},
+		// Unscoped, the pods decide too: a budget with no room that holds
+		// only pods that eviction ignores blocks no drain.
+		{name: "pods that eviction ignores, unscoped", edits: []edit{tight("web"), func(_ *fleettest.State, c *fleettest.Cluster) { c.Pods[3].Phase, c.Pods[4].Deleting = "Pending", true }}, want: want{outcome: health.Pass}},
 		{name: "a pod covered by two budgets", edits: []edit{addPDB(fleettest.PDB{Namespace: "default", Name: "web-too", Selector: map[string]string{"app": "web"}, MinAvailable: 1, DisruptionsAllowed: 1, CurrentHealthy: 2, DesiredHealthy: 1, ExpectedPods: 2})},
 			targets: []string{"ng-a"}, want: want{outcome: health.Fail, message: "2 pods covered by more than one PDB", findings: []string{"default/web-1", "default/web-2"}}},
 		{name: "a multi-budget pod elsewhere", edits: []edit{addPDB(fleettest.PDB{Namespace: "default", Name: "api-too", Selector: map[string]string{"app": "api"}, MinAvailable: 1, DisruptionsAllowed: 1, CurrentHealthy: 2, DesiredHealthy: 1, ExpectedPods: 2})},
@@ -840,7 +851,7 @@ func TestDrainBlockers(t *testing.T) {
 			want: want{outcome: health.Fail, findings: []string{"default/web"}}},
 		{name: "pods that eviction ignores", edits: []edit{tight("web"), func(_ *fleettest.State, c *fleettest.Cluster) { c.Pods[3].Phase, c.Pods[4].Deleting = "Pending", true }}, targets: []string{"ng-a"}, want: want{outcome: health.Pass}},
 		{name: "a budget with no selector", edits: []edit{tight("web"), func(_ *fleettest.State, c *fleettest.Cluster) { c.PDBs[0].NoSelector = true }}, targets: []string{"ng-a"}, want: want{outcome: health.Pass}},
-		{name: "a budget with no selector, unscoped", edits: []edit{tight("web"), func(_ *fleettest.State, c *fleettest.Cluster) { c.PDBs[0].NoSelector = true }}, want: want{outcome: health.Fail, findings: []string{"default/web"}}},
+		{name: "a budget with no selector, unscoped", edits: []edit{tight("web"), func(_ *fleettest.State, c *fleettest.Cluster) { c.PDBs[0].NoSelector = true }}, want: want{outcome: health.Pass}},
 		{name: "a target scaled to zero", edits: []edit{tight("web"), func(_ *fleettest.State, c *fleettest.Cluster) {
 			c.Nodegroup("ng-a").Desired, c.Nodegroup("ng-a").Min, c.Nodegroup("ng-a").Max = 0, 0, 3
 			c.Nodes = c.Nodes[2:]
@@ -853,17 +864,27 @@ func TestDrainBlockers(t *testing.T) {
 			check(t, h.run(testContext(t), health.DrainBlockers(), tt.targets...), tt.want)
 		})
 	}
-	t.Run("unscoped, an at-risk budget needs no pod read", func(t *testing.T) {
-		// One budget in the namespace: no pod list at all, and a denied
-		// pod list cannot hide the blocker.
+	t.Run("unscoped, a denied pod list cannot hide a blocker", func(t *testing.T) {
+		// One budget in the namespace: it counts by its status, and the
+		// blocker is reported with the failed read beside it.
 		h := newHarness(t, tight("api"), func(_ *fleettest.State, c *fleettest.Cluster) { c.PDBs = c.PDBs[1:] })
 		h.world.SetFault(fleettest.KubeListPods, fleettest.Fault{Deny: true})
-		check(t, h.run(testContext(t), health.DrainBlockers()), want{outcome: health.Fail, findings: []string{"default/api"}})
+		check(t, h.run(testContext(t), health.DrainBlockers()), want{outcome: health.Fail, message: "not read: default", findings: []string{"default/api"}, failures: 1})
+		// The same for a budget that the controller cannot compute: it
+		// expects no pod, and counts the healthy ones.
+		h = newHarness(t, func(_ *fleettest.State, c *fleettest.Cluster) {
+			c.PDBs = []fleettest.PDB{{Namespace: "default", Name: "solo", Selector: map[string]string{"app": "solo"}, CurrentHealthy: 2}}
+		})
+		h.world.SetFault(fleettest.KubeListPods, fleettest.Fault{Deny: true})
+		check(t, h.run(testContext(t), health.DrainBlockers()), want{outcome: health.Fail, message: "not read: default", findings: []string{"default/solo"}, failures: 1})
+		// A budget with room has no pod read at all.
+		h = newHarness(t, func(_ *fleettest.State, c *fleettest.Cluster) { c.PDBs = c.PDBs[1:] })
+		check(t, h.run(testContext(t), health.DrainBlockers()), want{outcome: health.Pass})
 		if n := count(h.kube.Requests(), fleettest.KubeListPods); n != 0 {
-			t.Errorf("pod lists = %d, want none", n)
+			t.Errorf("pod lists = %d with no budget that refuses, want none", n)
 		}
-		// Two budgets: the pods are read for the multi-budget rule, and
-		// the blocker is reported with the failed read beside it.
+		// Two budgets: the same, with the pods read for the multi-budget
+		// rule too.
 		h = newHarness(t, tight("api"))
 		h.world.SetFault(fleettest.KubeListPods, fleettest.Fault{Deny: true})
 		check(t, h.run(testContext(t), health.DrainBlockers()), want{outcome: health.Fail, message: "not read: default", findings: []string{"default/api"}, failures: 1})

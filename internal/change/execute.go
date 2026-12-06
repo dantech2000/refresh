@@ -27,25 +27,7 @@ func (r *runner) execute(p *Plan) Result {
 		cp := &p.Clusters[i]
 		cr := ClusterResult{Target: cp.Target}
 		r.accepted, r.waited = slices.Clone(cp.Checks), false
-		switch {
-		case outcome == turnRun && !p.Kind.independent():
-			cr.Steps = r.runEngine(cp)
-		case outcome == turnRun:
-			for _, ph := range cp.Phases {
-				r.emit(Event{Kind: PhaseStarted, Phase: ph.Ref})
-				cr.Steps = append(cr.Steps, r.runPhase(cp, ph)...)
-				r.emit(Event{Kind: PhaseEnded, Phase: ph.Ref})
-			}
-		case outcome == turnBlocked:
-			cr.Steps = r.blockedResults(cp, why)
-			for i := range cr.Steps {
-				r.emit(Event{Kind: StepChanged, Phase: cr.Steps[i].Ref.Phase, Step: cr.Steps[i].Ref, Result: &cr.Steps[i]})
-			}
-		default:
-			for _, s := range cp.Steps() {
-				cr.Steps = append(cr.Steps, StepResult{Ref: s.Ref, Status: StepNotAttempted})
-			}
-		}
+		cr.Steps = r.clusterSteps(p.Kind, cp, outcome, why)
 		cr.Verification, r.verification = r.verification, nil
 		failures := slices.Concat(planFailures(cp, cr.Steps), r.failures)
 		r.failures = nil
@@ -91,6 +73,35 @@ func (r *runner) execute(p *Plan) Result {
 		res.Err = fmt.Errorf("%w; %s", res.Err, hint)
 	}
 	return res
+}
+
+// clusterSteps returns one result per step of the plan of a cluster, by
+// the outcome of its turn. A cluster that runs runs its phases: the engine
+// for an upgrade or a rollback, and one phase after another for every
+// other kind. A cluster that is blocked reports its rows, with why. The
+// steps of any other cluster are NotAttempted.
+func (r *runner) clusterSteps(kind Kind, cp *ClusterPlan, outcome turnOutcome, why string) []StepResult {
+	var steps []StepResult
+	switch {
+	case outcome == turnRun && !kind.independent():
+		steps = r.runEngine(cp)
+	case outcome == turnRun:
+		for _, ph := range cp.Phases {
+			r.emit(Event{Kind: PhaseStarted, Phase: ph.Ref})
+			steps = append(steps, r.runPhase(cp, ph)...)
+			r.emit(Event{Kind: PhaseEnded, Phase: ph.Ref})
+		}
+	case outcome == turnBlocked:
+		steps = r.blockedResults(cp, why)
+		for i := range steps {
+			r.emit(Event{Kind: StepChanged, Phase: steps[i].Ref.Phase, Step: steps[i].Ref, Result: &steps[i]})
+		}
+	default:
+		for _, s := range cp.Steps() {
+			steps = append(steps, StepResult{Ref: s.Ref, Status: StepNotAttempted})
+		}
+	}
+	return steps
 }
 
 // planFailures returns the failures of a cluster plan that belong to no

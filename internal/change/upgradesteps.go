@@ -137,31 +137,30 @@ func (p *upgradePlanner) addonSteps(to fleet.Version) (before, after []Step) {
 			after = append(after, step)
 			continue
 		}
-		if a.State != fleet.Collected {
+		// blocked makes the step a Blocked one of the before group, with
+		// its blocker.
+		blocked := func(kind BlockerKind, format string, args ...any) {
 			step.Action = Blocked
-			p.block(BlockerUnread, &ref, "could not read add-on %s", a.Name)
+			p.block(kind, &ref, format, args...)
 			before = append(before, step)
+		}
+		if a.State != fleet.Collected {
+			blocked(BlockerUnread, "could not read add-on %s", a.Name)
 			continue
 		}
 		versions, err := p.in.AddonVersions(a.Name, to)
 		switch {
 		case err != nil:
 			// An API failure is not an incompatibility, and says so.
-			step.Action = Blocked
 			p.fail(apidoc.FailureAddon, a.Name, err)
-			p.block(BlockerUnread, &ref, "could not look up versions of %s compatible with %s (rerun to retry)", a.Name, to)
-			before = append(before, step)
+			blocked(BlockerUnread, "could not look up versions of %s compatible with %s (rerun to retry)", a.Name, to)
 			continue
 		case len(versions) == 0:
-			step.Action = Blocked
-			p.block(BlockerUnavailable, &ref, "no version of %s is compatible with %s", a.Name, to)
-			before = append(before, step)
+			blocked(BlockerUnavailable, "no version of %s is compatible with %s", a.Name, to)
 			continue
 		}
 		if !fleet.ValidAddonVersion(a.Version) {
-			step.Action = Blocked
-			p.block(BlockerUnavailable, &ref, "%s", &AddonVersionError{Addon: a.Name, Version: a.Version})
-			before = append(before, step)
+			blocked(BlockerUnavailable, "%s", &AddonVersionError{Addon: a.Name, Version: a.Version})
 			continue
 		}
 		chosen := versions[0]

@@ -154,20 +154,20 @@ func scaleLaunches(in *Input, nodegroup string, add int32) launches {
 // targetNodegroup returns the nodegroup name of the snapshot when the
 // quota counts its nodes, and adds a note to out when it does not.
 func targetNodegroup(in *Input, name string, out *launches) (fleet.Nodegroup, bool) {
-	i := slices.IndexFunc(in.Snapshot.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == name })
+	n, read := collectedNodegroup(in.Snapshot, name)
 	var note string
 	switch {
-	case i < 0 || in.Snapshot.Nodegroups[i].State != fleet.Collected:
+	case !read:
 		note = "nodegroup " + name + " was not read: the nodes that it launches are not counted"
-	case in.Snapshot.Nodegroups[i].CapacityType == string(ekstypes.CapacityTypesSpot):
+	case n.CapacityType == string(ekstypes.CapacityTypesSpot):
 		note = "nodegroup " + name + " runs Spot capacity, which the Spot quota counts"
-	case len(in.Snapshot.Nodegroups[i].InstanceTypes) == 0:
+	case len(n.InstanceTypes) == 0:
 		note = "nodegroup " + name + " names no instance type (its launch template sets it): the nodes that it launches are not counted"
-	case len(standardTypes(in.Snapshot.Nodegroups[i].InstanceTypes)) == 0:
-		note = "the instance types of nodegroup " + name + " (" + strings.Join(in.Snapshot.Nodegroups[i].InstanceTypes, ", ") +
+	case len(standardTypes(n.InstanceTypes)) == 0:
+		note = "the instance types of nodegroup " + name + " (" + strings.Join(n.InstanceTypes, ", ") +
 			") count against another On-Demand quota than the Standard one"
 	default:
-		return in.Snapshot.Nodegroups[i], true
+		return n, true
 	}
 	out.notes = append(out.notes, note)
 	return fleet.Nodegroup{}, false
@@ -250,6 +250,19 @@ func runQuotas(ctx context.Context, in *Input, ls launches) Result {
 			source += fmt.Sprintf("; at least %.0f vCPUs are in use, and the list stopped once the sum passed the quota", usage)
 		}
 	}
+	ls.setLargest(vcpus)
+	r := evaluateQuota(usage, limit, ls)
+	if source != "" {
+		r.Details = slices.Insert(r.Details, 1, source)
+	}
+	return r
+}
+
+// setLargest sets, for each launch, the instance type of its nodegroup
+// with the most vCPUs, from the counts in vcpus by type. Of two types with
+// the same count the first one stays. A launch with no count gets a note:
+// the quota check does not count it.
+func (ls *launches) setLargest(vcpus map[string]int32) {
 	for i := range ls.list {
 		l := &ls.list[i]
 		for _, t := range l.types {
@@ -261,11 +274,6 @@ func runQuotas(ctx context.Context, in *Input, ls launches) Result {
 			ls.notes = append(ls.notes, "EC2 reported no vCPU count for the instance types of nodegroup "+l.nodegroup+": the nodes that it launches are not counted")
 		}
 	}
-	r := evaluateQuota(usage, limit, ls)
-	if source != "" {
-		r.Details = slices.Insert(r.Details, 1, source)
-	}
-	return r
 }
 
 // quotaLimit reads the quota. A quota that Service Quotas does not know
@@ -371,15 +379,7 @@ func instanceUsage(ctx context.Context, in *Input, limit float64, vcpus map[stri
 			if err != nil {
 				return nil, err
 			}
-			var types []string
-			for _, r := range out.Reservations {
-				for _, i := range r.Instances {
-					if i.InstanceLifecycle != ec2types.InstanceLifecycleTypeSpot {
-						types = append(types, string(i.InstanceType))
-					}
-				}
-			}
-			types = standardTypes(types)
+			types := onDemandStandardTypes(out.Reservations)
 			missing := slices.DeleteFunc(sortedSet(types), func(t string) bool { _, ok := known[t]; return ok })
 			if len(missing) > 0 {
 				read, err := typeVCPUs(ctx, in, missing)
@@ -405,6 +405,21 @@ func instanceUsage(ctx context.Context, in *Input, limit float64, vcpus map[stri
 		return 0, false, vcpus, err
 	}
 	return usage, usage <= limit, known, nil
+}
+
+// onDemandStandardTypes returns the instance type of each instance of the
+// reservations that the On-Demand Standard quota counts: one entry for
+// each instance, so a type repeats.
+func onDemandStandardTypes(reservations []ec2types.Reservation) []string {
+	var types []string
+	for _, r := range reservations {
+		for _, instance := range r.Instances {
+			if instance.InstanceLifecycle != ec2types.InstanceLifecycleTypeSpot {
+				types = append(types, string(instance.InstanceType))
+			}
+		}
+	}
+	return standardTypes(types)
 }
 
 // typeVCPUs reads the default vCPU count of each of types, in paged

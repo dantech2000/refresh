@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
+	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
 )
@@ -169,13 +170,7 @@ func planAddons(ctx context.Context, d Deps, req AddonUpdateRequest) (*Plan, err
 	}
 	pinned := addonTarget{Version: req.Version, Pinned: true}
 	if req.Version != "" && len(names) == 1 {
-		versions, err := d.Fetch.AddonVersions(ctx, clients, names[0], snap.Cluster.Version)
-		pinned.Known, pinned.Supported = err == nil, versions
-		if err != nil {
-			f := fleet.FailureFromError(apidoc.FailureAddon, names[0], err)
-			f.Cluster, f.Region = cp.Cluster, cp.Region
-			cp.Failures = append(cp.Failures, f)
-		}
+		pinned = cp.pinnedTarget(ctx, d, clients, req.Version, names[0])
 	}
 	phase := Phase{Ref: PhaseRef{Target: cp.Target, Kind: PhaseAddons}}
 	for _, name := range names {
@@ -199,15 +194,26 @@ func planAddons(ctx context.Context, d Deps, req AddonUpdateRequest) (*Plan, err
 	return &Plan{Kind: AddonUpdate, Request: req, Clusters: []ClusterPlan{cp}, At: d.now()}, nil
 }
 
+// pinnedTarget returns the target of the one add-on that --version names:
+// the version, and the versions of the add-on that the cluster can run. A
+// catalogue that could not be read is a failure of the plan, and the
+// target is then not Known.
+func (cp *ClusterPlan) pinnedTarget(ctx context.Context, d Deps, clients *awsx.Clients, version, name string) addonTarget {
+	versions, err := d.Fetch.AddonVersions(ctx, clients, name, cp.snapshot.Cluster.Version)
+	if err != nil {
+		f := fleet.FailureFromError(apidoc.FailureAddon, name, err)
+		f.Cluster, f.Region = cp.Cluster, cp.Region
+		cp.Failures = append(cp.Failures, f)
+	}
+	return addonTarget{Version: version, Pinned: true, Known: err == nil, Supported: versions}
+}
+
 // addonNames returns the add-ons that the request targets, in the order
 // of their steps: the names as given, or with All every installed add-on
 // but the skipped ones, in dependency order. A name that is not installed
 // is an error that lists the close matches.
 func addonNames(snap *fleet.Snapshot, req AddonUpdateRequest) ([]string, error) {
-	installed := make([]string, len(snap.Addons))
-	for i, a := range snap.Addons {
-		installed[i] = a.Name
-	}
+	installed := installedAddons(snap)
 	// Without the list, nothing shows which names exist. The busy rule
 	// blocks the plan for the list that was not read.
 	listed := snap.Have.Addons.Listed()
@@ -283,12 +289,7 @@ func (cp *ClusterPlan) addonStep(phase PhaseRef, name string, req AddonUpdateReq
 // gateAddons runs the health gate over the add-ons that the plan would
 // update. A plan that submits nothing runs no gate.
 func (cp *ClusterPlan) gateAddons(ctx context.Context, d Deps, policy health.Policy) {
-	var targets []string
-	for _, s := range cp.Steps() {
-		if s.Action == Submit {
-			targets = append(targets, s.Ref.Name)
-		}
-	}
+	targets := submitTargets(cp.Steps())
 	if len(targets) == 0 {
 		return
 	}

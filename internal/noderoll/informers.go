@@ -22,6 +22,13 @@ const (
 	// watchPodRefresh is the least time between two reads of the pods of
 	// the same draining nodes while the observer watches. See drainCache.
 	watchPodRefresh = 3 * time.Second
+	// watchProofLimit is how long the cache of the node watch counts as
+	// current with no sign that the API answers: an event of the watch,
+	// or a list. After it, a snapshot lists the nodes. See proveNodes.
+	watchProofLimit = 15 * time.Second
+	// watchProofTimeout bounds that list. On a network that went silent,
+	// a request would wait for its connection to be given up.
+	watchProofTimeout = 10 * time.Second
 )
 
 // syncLimiter returns the context that bounds the first sync of the
@@ -66,9 +73,17 @@ type informerSet struct {
 // end, and a lister never returns an error, so a cache whose watch broke
 // would serve its last content as current: when the API goes away
 // mid-roll, the panel would freeze with no error.
+//
+// A reflector does not report every break. On a network that goes silent,
+// it retries its requests and calls no error handler. So heard says
+// whether the watch delivered anything, and the observer lists when it
+// did not for watchProofLimit.
 type watchHealth struct {
 	mu     sync.Mutex
 	broken bool
+	// events is true when the watch delivered an event since the last
+	// call of heard.
+	events bool
 	// delivery, when set, gets a value after each event, without
 	// blocking: a test waits on it.
 	delivery chan<- struct{}
@@ -94,11 +109,28 @@ func (w *watchHealth) failed(ctx context.Context, r *cache.Reflector, err error)
 func (w *watchHealth) delivered() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.broken = false
+	w.broken, w.events = false, true
 	select {
 	case w.delivery <- struct{}{}:
 	default:
 	}
+}
+
+// heard reports whether the watch delivered an event since the last call.
+func (w *watchHealth) heard() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	heard := w.events
+	w.events = false
+	return heard
+}
+
+// lags records that the cache of the watch does not hold what a list
+// returned. The next event of the watch clears it.
+func (w *watchHealth) lags() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.broken = true
 }
 
 // ok reports whether the cache of the watch is current.
@@ -119,11 +151,28 @@ func (w *watchHealth) watch(informer cache.SharedIndexInformer) {
 	})
 }
 
+// listThenWatch is a client whose informers fill their caches with a list
+// and then watch, and not with a streaming list (WatchList). client-go
+// asks it through this method.
+//
+// The reflector of client-go v0.37 starts a streaming list again at once,
+// with no wait, when the stream ends before its bookmark. A server or a
+// proxy that cuts such a stream gets thousands of watch requests a second
+// (test/kwok has the case). A list that fails is retried with a backoff.
+// The caches here are small, the nodes of one nodegroup and the Warning
+// events, so a streaming list saves nothing.
+type listThenWatch struct{ kubernetes.Interface }
+
+// IsWatchListSemanticsUnSupported reports that the informers of the
+// client must not use a streaming list.
+func (listThenWatch) IsWatchListSemanticsUnSupported() bool { return true }
+
 // startInformers starts the two watches and waits for their caches to
 // fill, as long as limit allows. It returns nil when they do not fill:
 // the watches are stopped, and the observer lists.
 func startInformers(ctx context.Context, client kubernetes.Interface, nodegroup string, limit syncLimiter) *informerSet {
 	stopCtx, cancel := context.WithCancel(ctx)
+	client = listThenWatch{client}
 	nodeFactory := informers.NewSharedInformerFactoryWithOptions(client, 0,
 		informers.WithTweakListOptions(func(lo *metav1.ListOptions) {
 			lo.LabelSelector = LabelNodegroup + "=" + nodegroup

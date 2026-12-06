@@ -34,14 +34,7 @@ func (s *Snapshot) ClusterDoc() apidoc.Cluster {
 	if doc.Tags == nil {
 		doc.Tags = map[string]string{}
 	}
-	doc.HealthIssues = make([]apidoc.Issue, 0, len(c.HealthIssues))
-	for _, issue := range c.HealthIssues {
-		doc.HealthIssues = append(doc.HealthIssues, apidoc.Issue{
-			Code:        issue.Code,
-			Message:     issue.Message,
-			ResourceIDs: list(issue.ResourceIDs),
-		})
-	}
+	doc.HealthIssues = issueDocs(c.HealthIssues)
 	doc.Network = &apidoc.Network{
 		VPCID:             c.Network.VPCID,
 		SubnetIDs:         list(c.Network.SubnetIDs),
@@ -86,15 +79,21 @@ func list[T any](s []T) []T {
 	return s
 }
 
+// issueDocs returns the document form of health issues. The list is never
+// nil.
+func issueDocs(issues []Issue) []apidoc.Issue {
+	docs := make([]apidoc.Issue, len(issues))
+	for i, issue := range issues {
+		docs[i] = apidoc.Issue{Code: issue.Code, Message: issue.Message, ResourceIDs: list(issue.ResourceIDs)}
+	}
+	return docs
+}
+
 // AddonDoc returns the document form of an add-on. One that was not read
 // has its name and incomplete.
 func AddonDoc(a Addon) apidoc.Addon {
 	if a.State != Collected {
 		return apidoc.Addon{Name: a.Name, Incomplete: true}
-	}
-	issues := make([]apidoc.Issue, len(a.Issues))
-	for i, issue := range a.Issues {
-		issues[i] = apidoc.Issue{Code: issue.Code, Message: issue.Message, ResourceIDs: list(issue.ResourceIDs)}
 	}
 	doc := apidoc.Addon{
 		Name:                  a.Name,
@@ -104,7 +103,7 @@ func AddonDoc(a Addon) apidoc.Addon {
 		ARN:                   a.ARN,
 		ServiceAccountRoleARN: a.ServiceAccountRoleARN,
 		Configuration:         a.Configuration,
-		Issues:                issues,
+		Issues:                issueDocs(a.Issues),
 		CreatedAt:             a.CreatedAt,
 		ModifiedAt:            a.ModifiedAt,
 		Incomplete:            failed(a.LatestState),
@@ -135,12 +134,9 @@ func (s *Snapshot) NodegroupDoc(n Nodegroup) apidoc.Nodegroup {
 		ReleaseVersion: n.ReleaseVersion,
 		CapacityType:   n.CapacityType,
 		InstanceTypes:  list(n.InstanceTypes),
-		HealthIssues:   make([]apidoc.Issue, len(n.HealthIssues)),
+		HealthIssues:   issueDocs(n.HealthIssues),
 		CreatedAt:      n.CreatedAt,
 		ModifiedAt:     n.ModifiedAt,
-	}
-	for i, issue := range n.HealthIssues {
-		doc.HealthIssues[i] = apidoc.Issue{Code: issue.Code, Message: issue.Message, ResourceIDs: list(issue.ResourceIDs)}
 	}
 	if n.SizesKnown {
 		doc.Scaling = &apidoc.Scaling{Desired: n.Desired, Min: n.Min, Max: n.Max}
@@ -167,8 +163,15 @@ func (s *Snapshot) NodegroupDoc(n Nodegroup) apidoc.Nodegroup {
 			}
 		}
 	}
-	doc.Incomplete = failed(n.AMI.State) || failed(n.InstancesState) || failed(n.ReadyState) || failed(n.WorkloadsState)
+	doc.Incomplete = n.readFailed()
 	return doc
+}
+
+// readFailed reports whether the read of a group of the nodegroup failed
+// or never started: the AMI, the instances, the ready nodes, or the
+// workloads.
+func (n Nodegroup) readFailed() bool {
+	return failed(n.AMI.State) || failed(n.InstancesState) || failed(n.ReadyState) || failed(n.WorkloadsState)
 }
 
 // failed reports whether the read of a group failed or never started.

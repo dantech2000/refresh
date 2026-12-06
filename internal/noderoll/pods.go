@@ -2,11 +2,14 @@ package noderoll
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -30,9 +33,11 @@ type drainCache struct {
 }
 
 // fillPodEviction sets the pod fields of each Draining node of snap. A
-// node whose pods could not be read keeps them zero.
-func (o *Observer) fillPodEviction(ctx context.Context, snap *Snapshot) {
-	counts, lists := o.drainingPods(ctx, drainingNames(snap.Nodes))
+// node whose pods could not be read keeps them zero. It reports whether
+// the API answered every read, an error answer included: a read with no
+// answer is a sign that the connection is dead.
+func (o *Observer) fillPodEviction(ctx context.Context, snap *Snapshot) (answered bool) {
+	counts, lists, answered := o.drainingPods(ctx, drainingNames(snap.Nodes))
 	if o.drains.start == nil {
 		o.drains.start = map[string]int{}
 	}
@@ -50,10 +55,15 @@ func (o *Observer) fillPodEviction(ctx context.Context, snap *Snapshot) {
 		}
 		n.Pods, n.PodsTotal, n.PodList = cur, o.drains.start[n.Name], lists[n.Name]
 	}
+	return answered
 }
 
-// podListsAtOnce bounds the pod lists of one read that run at once.
-const podListsAtOnce = 8
+const (
+	// podListsAtOnce bounds the pod lists of one read that run at once.
+	podListsAtOnce = 8
+	// podListTimeout bounds the pod lists of one read together.
+	podListTimeout = 10 * time.Second
+)
 
 // drainingPods returns the pods that each of the draining nodes still
 // has, for the nodes whose pods could be read. It makes one list per node,
@@ -65,11 +75,19 @@ const podListsAtOnce = 8
 // and a view of the drain needs no read from etcd. With a refresh time, a
 // read for the same nodes that is younger than it is used again. A read
 // that missed a node is not: the next snapshot tries again.
-func (o *Observer) drainingPods(ctx context.Context, nodes []string) (map[string]int, map[string][]PodView) {
+//
+// The lists have podListTimeout together. On a network that went silent a
+// list would wait for the limit of the client, and the snapshot would
+// then show nodes that were read that long ago. answered is false when a
+// list got no answer from the API.
+func (o *Observer) drainingPods(ctx context.Context, nodes []string) (counts map[string]int, lists map[string][]PodView, answered bool) {
 	d := &o.drains
 	if d.refresh > 0 && d.counts != nil && o.now().Sub(d.at) < d.refresh && sameKeys(d.counts, nodes) {
-		return d.counts, d.lists
+		return d.counts, d.lists, true
 	}
+	ctx, cancel := context.WithTimeout(ctx, podListTimeout)
+	defer cancel()
+	var unanswered atomic.Bool
 	read := make([]*corev1.PodList, len(nodes))
 	slots := make(chan struct{}, podListsAtOnce)
 	var wg sync.WaitGroup
@@ -78,14 +96,18 @@ func (o *Observer) drainingPods(ctx context.Context, nodes []string) (map[string
 		wg.Go(func() {
 			defer func() { <-slots }()
 			pods, err := o.client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: podsOnNodeSelector(name), ResourceVersion: "0"})
-			if err == nil {
+			var status apierrors.APIStatus
+			switch {
+			case err == nil:
 				read[i] = pods
+			case !errors.As(err, &status):
+				unanswered.Store(true)
 			}
 		})
 	}
 	wg.Wait()
-	counts := make(map[string]int, len(nodes))
-	lists := make(map[string][]PodView, len(nodes))
+	counts = make(map[string]int, len(nodes))
+	lists = make(map[string][]PodView, len(nodes))
 	for i, name := range nodes {
 		pods := read[i]
 		if pods == nil {
@@ -102,7 +124,7 @@ func (o *Observer) drainingPods(ctx context.Context, nodes []string) (map[string
 		}
 	}
 	d.counts, d.lists, d.at = counts, lists, o.now()
-	return counts, lists
+	return counts, lists, !unanswered.Load()
 }
 
 // sameKeys reports whether the keys of m are exactly the names in keys.

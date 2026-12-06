@@ -73,6 +73,10 @@ type PDB struct {
 	// Selector selects the pods by label. An empty selector selects every
 	// pod of the namespace.
 	Selector map[string]string
+	// Expressions are the set-based part of the selector
+	// (matchExpressions). A pod must match Selector and every one of
+	// them.
+	Expressions []SelectorRequirement
 	// MinAvailable is the budget, as a pod count.
 	MinAvailable int32
 	// MaxUnavailable, when not nil, is the budget in place of
@@ -97,6 +101,43 @@ type PDB struct {
 	// not confirmed yet (status.disruptedPods). Above 2000 the eviction
 	// API refuses every pod of the budget.
 	DisruptedPods int
+}
+
+// SelectorRequirement is one set-based requirement of a label selector.
+type SelectorRequirement struct {
+	Key string
+	// Operator is In, NotIn, Exists, or DoesNotExist, as Kubernetes
+	// spells them.
+	Operator SelectorOperator
+	Values   []string
+}
+
+// SelectorOperator is the operator of a SelectorRequirement.
+type SelectorOperator string
+
+// The operators of a label selector.
+const (
+	SelectorIn           SelectorOperator = "In"
+	SelectorNotIn        SelectorOperator = "NotIn"
+	SelectorExists       SelectorOperator = "Exists"
+	SelectorDoesNotExist SelectorOperator = "DoesNotExist"
+)
+
+// matches reports whether labels meet the requirement. A label that is
+// not set meets NotIn, as in Kubernetes.
+func (r SelectorRequirement) matches(labels map[string]string) bool {
+	value, set := labels[r.Key]
+	switch r.Operator {
+	case SelectorIn:
+		return set && slices.Contains(r.Values, value)
+	case SelectorNotIn:
+		return !set || !slices.Contains(r.Values, value)
+	case SelectorExists:
+		return set
+	case SelectorDoesNotExist:
+		return !set
+	}
+	return false
 }
 
 // Deployment is a Kubernetes deployment, as far as refresh reads one.
@@ -319,7 +360,7 @@ func (b PDB) selects(p *Pod) bool {
 			return false
 		}
 	}
-	return true
+	return !slices.ContainsFunc(b.Expressions, func(r SelectorRequirement) bool { return !r.matches(p.Labels) })
 }
 
 // evicts reports whether the eviction API evicts a pod that this budget

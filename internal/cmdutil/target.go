@@ -217,12 +217,10 @@ func Suggest(name string, candidates []string) []string {
 	slices.SortFunc(near, func(a, b scored) int {
 		return cmp.Or(cmp.Compare(a.distance, b.distance), cmp.Compare(a.name, b.name))
 	})
-	out := make([]string, 0, maxSuggestions)
-	for _, c := range near {
-		if len(out) == maxSuggestions {
-			break
-		}
-		out = append(out, c.name)
+	near = near[:min(len(near), maxSuggestions)]
+	out := make([]string, len(near))
+	for i, c := range near {
+		out[i] = c.name
 	}
 	return out
 }

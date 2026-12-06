@@ -1,9 +1,10 @@
 name: Nightly
 
 # Slow checks that are too expensive for every PR: a deep shuffled race run
-# to catch rare flakes, a fuzz run of every Go fuzz target, and govulncheck
-# against main so a newly published advisory for an existing dependency
-# surfaces without waiting for a PR.
+# to catch rare flakes, a fuzz run of every Go fuzz target, the checks
+# against a real Kubernetes control plane (KWOK), and govulncheck against
+# main so a newly published advisory for an existing dependency surfaces
+# without waiting for a PR.
 on:
   schedule:
     - cron: "17 6 * * *" # daily, off the top of the hour
@@ -90,6 +91,49 @@ jobs:
           name: fuzz-failures
           path: "**/testdata/fuzz/**"
           if-no-files-found: ignore
+
+  kwok:
+    name: Kubernetes checks (KWOK, ${{ matrix.kube || 'default' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Kubernetes version of the control plane. "" is the default
+        # of the pinned kwokctl, the newest. The others are the oldest
+        # version in EKS extended support and one between: see the
+        # calendar in internal/fleet/fleetdata/calendar.go, and move them
+        # when a version leaves it.
+        kube: ["", "v1.34.0", "v1.32.0"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          # Restore only: the test job of test.yml saves these caches on main.
+          cache: false
+
+      - name: Restore the module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-${{ runner.os }}-
+
+      # Same command as `task test:kwok`. The script installs kwokctl,
+      # starts a cluster with the binary runtime (no container engine),
+      # and deletes it at the end.
+      - name: Test against a KWOK cluster
+        env:
+          KWOK_KUBE_VERSION: ${{ matrix.kube }}
+        run: |
+          # The one pin is KWOK_VERSION in Taskfile.yml.
+          version="$(awk '$1 == "KWOK_VERSION:" {print $2}' Taskfile.yml)"
+          sh tools/kwok/run.sh "${version:?no KWOK_VERSION in Taskfile.yml}" "$RUNNER_TEMP/kwok-tools" \
+            go test -tags kwokcheck -count=1 -timeout 40m -run '^TestKwok[A-Z]' ./test/kwok/...
 
   govulncheck:
     name: Run govulncheck

@@ -51,17 +51,27 @@ func generate(doc apidoc.Document, docs *comments) ([]byte, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s is not an enum", t)
 		}
-		var values []any
-		for _, v := range enum.Values() {
-			values = append(values, v)
-		}
-		s.Definitions[name] = &jsonschema.Schema{Type: "string", Enum: values, Description: g.docs.lookup(t, "")}
+		s.Definitions[name] = &jsonschema.Schema{Type: "string", Enum: anyValues(enum), Description: g.docs.lookup(t, "")}
 	}
 	if len(s.Definitions) == 0 {
 		s.Definitions = nil
 	}
+	describeDocument(s, doc.Kind())
 
-	kind := doc.Kind()
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(s); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// describeDocument makes s the schema of the document of the kind: its ID,
+// title, and description, and the apiVersion and kind keys, required and
+// before the keys of the document's own type.
+func describeDocument(s *jsonschema.Schema, kind apidoc.Kind) {
 	s.ID = jsonschema.ID(apidoc.SchemaBaseURL + string(kind) + ".json")
 	s.Title = string(kind)
 	s.Description = fmt.Sprintf("The document that `refresh %s -o json` prints. -o yaml prints the same structure.", kind.Command())
@@ -76,15 +86,16 @@ func generate(doc apidoc.Document, docs *comments) ([]byte, error) {
 	}
 	s.Properties = props
 	s.Required = append([]string{"apiVersion", "kind"}, s.Required...)
+}
 
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(s); err != nil {
-		return nil, err
+// anyValues returns the values of an enum as a schema holds them.
+func anyValues(enum apidoc.Enum) []any {
+	values := enum.Values()
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = v
 	}
-	return buf.Bytes(), nil
+	return out
 }
 
 // generator holds what the schema of one document collects while the
@@ -123,15 +134,11 @@ func (g *generator) mapEnum(t reflect.Type) *jsonschema.Schema {
 		// A later release may add a reason, and a consumer must accept
 		// one that it does not know. A closed list would make a consumer
 		// that validates reject the next release.
-		values := reflect.Zero(t).Interface().(apidoc.Enum).Values() //nolint:forcetypeassert // t implements Enum
-		examples := make([]any, len(values))
-		for i, v := range values {
-			examples[i] = v
-		}
+		enum := reflect.Zero(t).Interface().(apidoc.Enum) //nolint:forcetypeassert // t implements Enum
 		return &jsonschema.Schema{
 			Type:        "string",
 			Description: g.docs.lookup(t, "") + " The examples are the values of this release.",
-			Examples:    examples,
+			Examples:    anyValues(enum),
 		}
 	}
 	name := g.name(t)

@@ -72,20 +72,25 @@ func runNodes(_ context.Context, in *Input) Result {
 		estimate := estimateNodes(total, ready, problems, inProgress, targetFail)
 		return Result{Outcome: Unreadable, Message: "could not list the nodes: " + f.Error, Failures: []apidoc.Failure{f}, whenUnreachable: &estimate}
 	}
-	var joining, notReady []string
-	ready = 0
-	for i := range list.Items {
-		node := &list.Items[i]
+	ready, joining, notReady := nodeReadiness(list.Items, in.Now)
+	return countNodes(len(list.Items), ready, joining, notReady, problems, inProgress, targetFail)
+}
+
+// nodeReadiness counts the Ready nodes, and names the ones that are still
+// joining at now and the ones that are not Ready, in the order of nodes.
+func nodeReadiness(nodes []corev1.Node, now time.Time) (ready int, joining, notReady []string) {
+	for i := range nodes {
+		node := &nodes[i]
 		switch {
 		case nodeReady(node):
 			ready++
-		case nodeJoining(node, in.Now):
+		case nodeJoining(node, now):
 			joining = append(joining, node.Name)
 		default:
 			notReady = append(notReady, node.Name)
 		}
 	}
-	return countNodes(len(list.Items), ready, joining, notReady, problems, inProgress, targetFail)
+	return ready, joining, notReady
 }
 
 // countNodes is the rule for counts from the Kubernetes API.
@@ -144,6 +149,16 @@ func estimateNodes(total, ready int, problems, inProgress []string, targetFail b
 		r.Outcome, r.Message = Warn, fmt.Sprintf("%d/%d nodes ready (estimated); issues: %s", ready, total, strings.Join(problems, ", "))
 	}
 	return r
+}
+
+// collectedNodegroup returns the nodegroup name of the snapshot, and false
+// when the snapshot does not have it or could not read it.
+func collectedNodegroup(snap *fleet.Snapshot, name string) (fleet.Nodegroup, bool) {
+	i := slices.IndexFunc(snap.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == name })
+	if i < 0 || snap.Nodegroups[i].State != fleet.Collected {
+		return fleet.Nodegroup{}, false
+	}
+	return snap.Nodegroups[i], true
 }
 
 // nodeReady reports whether the Ready condition of a node is True. False

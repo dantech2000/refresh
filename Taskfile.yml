@@ -7,6 +7,8 @@ vars:
   GOLANGCI_LINT_VERSION: v2.13.2
   GOVULNCHECK_VERSION: v1.3.0
   DEADCODE_VERSION: v0.46.0
+  # KWOK runs the real Kubernetes control plane of `task test:kwok`.
+  KWOK_VERSION: v0.8.0
 
 env:
   CGO_ENABLED: 0
@@ -126,6 +128,17 @@ tasks:
       # tag. The pattern leaves out the unit tests of internal/view named
       # TestLive and TestLive_*. The schema check builds ./cmd/refresh itself.
       - go test -tags livecheck -count=1 -v -run '^TestLive[A-Z]' ./internal/... ./tools/...
+
+  test:kwok:
+    desc: Checks against a real Kubernetes control plane with fake nodes (KWOK); no AWS account, no container engine
+    cmds:
+      # A kwokcheck is a TestKwok<Name> function behind the build tag, in
+      # test/kwok. run.sh starts a KWOK cluster for the run and deletes it.
+      # The first run builds kwokctl and downloads etcd and the Kubernetes
+      # binaries; later runs start in about a second. KWOK_KUBE_VERSION
+      # (such as v1.32.0) picks another Kubernetes version: the nightly
+      # workflow runs the oldest version that EKS still supports too.
+      - sh tools/kwok/run.sh {{.KWOK_VERSION}} {{.BUILD_DIR}}/tools go test -tags kwokcheck -count=1 -timeout 40m -run '^TestKwok[A-Z]' {{.CLI_ARGS}} ./test/kwok/...
 
   test:coverage:
     desc: Run tests with coverage

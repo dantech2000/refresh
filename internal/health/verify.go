@@ -65,6 +65,7 @@ func TakeBaseline(ctx context.Context, kube kubernetes.Interface, cluster string
 			pods, podsErr = kube.CoreV1().Pods("").List(ctx, metav1.ListOptions{FieldSelector: "status.phase=Pending"})
 		},
 	)
+	nodesErr, podsErr = withCause(ctx, nodesErr), withCause(ctx, podsErr)
 	var names map[string]struct{}
 	if nodesErr != nil {
 		f := kubeFailure(cluster, "listing nodes before the roll", nodesErr)
@@ -185,12 +186,12 @@ func runNodegroupActive(in *Input, nodegroups []string) Result {
 		unread, active []string
 	)
 	for _, name := range nodegroups {
-		i := slices.IndexFunc(in.Snapshot.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == name })
+		n, ok := collectedNodegroup(in.Snapshot, name)
 		switch {
-		case i < 0 || in.Snapshot.Nodegroups[i].State != fleet.Collected:
+		case !ok:
 			unread = append(unread, name)
-		case in.Snapshot.Nodegroups[i].Status != "ACTIVE":
-			issues = append(issues, finding{name: name, text: fmt.Sprintf("%s is %s", name, in.Snapshot.Nodegroups[i].Status)})
+		case n.Status != "ACTIVE":
+			issues = append(issues, finding{name: name, text: fmt.Sprintf("%s is %s", name, n.Status)})
 		default:
 			active = append(active, name)
 		}
@@ -232,10 +233,10 @@ func runNodesReady(ctx context.Context, in *Input, nodegroups []string, base Bas
 	if !wait.Deadline.IsZero() && wait.Deadline.Before(bound) {
 		bound = wait.Deadline
 	}
+	cluster := in.Snapshot.Cluster.Name
 	list, err := in.reads.Nodes()
 	if err != nil {
-		f := kubeFailure(in.Snapshot.Cluster.Name, "listing nodes after the roll", err)
-		return Result{Outcome: Unreadable, Message: "could not list the nodes after the roll: " + f.Error, Failures: []apidoc.Failure{f}}
+		return nodesUnreadAfterRoll(cluster, err)
 	}
 	for {
 		newNodes, notReady := newNodeState(list, nodegroups, base)
@@ -251,15 +252,21 @@ func runNodesReady(ctx context.Context, in *Input, nodegroups []string, base Bas
 		select {
 		case <-after(wait.Interval):
 		case <-ctx.Done():
-			f := fleet.FailureFromError(apidoc.FailureCluster, in.Snapshot.Cluster.Name, ctx.Err())
+			f := fleet.FailureFromError(apidoc.FailureCluster, cluster, ctx.Err())
 			return Result{Outcome: Unreadable, Message: "the wait for the new nodes ended: " + f.Error, Failures: []apidoc.Failure{f}}
 		}
 		list, err = in.Kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 		if err != nil {
-			f := kubeFailure(in.Snapshot.Cluster.Name, "listing nodes after the roll", err)
-			return Result{Outcome: Unreadable, Message: "could not list the nodes after the roll: " + f.Error, Failures: []apidoc.Failure{f}}
+			return nodesUnreadAfterRoll(cluster, withCause(ctx, err))
 		}
 	}
+}
+
+// nodesUnreadAfterRoll is the Unreadable result of a list of the nodes
+// that failed after the roll.
+func nodesUnreadAfterRoll(cluster string, err error) Result {
+	f := kubeFailure(cluster, "listing nodes after the roll", err)
+	return Result{Outcome: Unreadable, Message: "could not list the nodes after the roll: " + f.Error, Failures: []apidoc.Failure{f}}
 }
 
 // newNodeState counts the new nodes of the nodegroups in list, and names
@@ -304,10 +311,9 @@ func runNewPendingPods(ctx context.Context, in *Input, base Baseline) Result {
 	)
 	nodes, err := in.reads.Nodes()
 	if err != nil {
-		f := kubeFailure(cluster, "listing nodes after the roll", err)
-		return Result{Outcome: Unreadable, Message: "could not list the nodes after the roll: " + f.Error, Failures: []apidoc.Failure{f}}
+		return nodesUnreadAfterRoll(cluster, err)
 	}
-	if err := podsErr; err != nil {
+	if err := withCause(ctx, podsErr); err != nil {
 		f := kubeFailure(cluster, "listing Pending pods after the roll", err)
 		return Result{Outcome: Unreadable, Message: "could not list the Pending pods after the roll: " + f.Error, Failures: []apidoc.Failure{f}}
 	}

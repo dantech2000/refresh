@@ -47,7 +47,7 @@
 //
 // # The spike: this server, or envtest
 //
-// REWRITE.md asked for a spike between a hand-written list and watch server
+// The rewrite plan asked for a spike between a hand-written list and watch server
 // and a pinned envtest API server (kube-apiserver and etcd) that the world
 // writes to. This server was built first, as the smaller one, and it was
 // enough, so envtest was assessed from its documentation and not run.

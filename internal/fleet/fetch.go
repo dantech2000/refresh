@@ -70,11 +70,22 @@ type Need struct {
 	Updates bool
 }
 
+// readsNodegroups reports whether the need includes the nodegroups: the
+// field itself, or one that implies it.
+func (n Need) readsNodegroups() bool {
+	return n.Nodegroups || n.AMI || n.AMIAge || n.Instances || n.InstanceIDs || n.Compute || len(n.OnlyNodegroups) > 0
+}
+
+// readsAddons reports whether the need includes the add-ons: the field
+// itself, or one that implies it.
+func (n Need) readsAddons() bool {
+	return n.Addons || n.LatestAddons || len(n.OnlyAddons) > 0 || len(n.LatestFor) > 0
+}
+
 // wide reports whether a cluster makes several calls at once for this
 // need: anything but the cluster alone.
 func (n Need) wide() bool {
-	return n.Nodegroups || n.AMI || n.AMIAge || n.Instances || n.InstanceIDs || n.Addons || n.LatestAddons || n.Compute || n.Updates ||
-		len(n.OnlyNodegroups) > 0 || len(n.OnlyAddons) > 0 || len(n.LatestFor) > 0
+	return n.readsNodegroups() || n.readsAddons() || n.Updates
 }
 
 // The three reads below are advisory. One that fails loses an extra that
@@ -160,7 +171,7 @@ func (f *Fetcher) Fetch(ctx context.Context, c *awsx.Clients, cluster string, ne
 		snap.Have.Cluster = NotAttempted
 		return snap, err
 	}
-	// version is closed when the cluster is described. The add-on branch
+	// described is closed when the cluster is described. The add-on branch
 	// waits for it: the newest version of an add-on depends on the
 	// Kubernetes version of the cluster.
 	described := make(chan struct{})
@@ -170,10 +181,10 @@ func (f *Fetcher) Fetch(ctx context.Context, c *awsx.Clients, cluster string, ne
 		nodegroups nodegroupsResult
 		calendar   *calendarRead
 	)
-	if need.Nodegroups || need.AMI || need.AMIAge || need.Instances || need.InstanceIDs || need.Compute || len(need.OnlyNodegroups) > 0 {
+	if need.readsNodegroups() {
 		wg.Go(func() { nodegroups = f.fetchNodegroups(ctx, c, cluster, need) })
 	}
-	if need.Addons || need.LatestAddons || len(need.OnlyAddons) > 0 || len(need.LatestFor) > 0 {
+	if need.readsAddons() {
 		wg.Go(func() {
 			addons = f.fetchAddons(ctx, c, cluster, need, func() Version {
 				<-described
@@ -187,12 +198,9 @@ func (f *Fetcher) Fetch(ctx context.Context, c *awsx.Clients, cluster string, ne
 	if need.Updates {
 		wg.Go(func() { snap.Updates, snap.Have.Updates, snap.UpdatesErr = f.fetchUpdates(ctx, c, cluster) })
 	}
-	out, err := c.EKS.DescribeCluster(ctx, &eks.DescribeClusterInput{Name: aws.String(cluster)})
-	if err == nil && out.Cluster == nil {
-		err = fmt.Errorf("describing cluster %s: %w", cluster, errEmptyAnswer)
-	}
+	in, err := describeCluster(ctx, c, cluster)
 	if err == nil {
-		fillCluster(&snap.Cluster, out.Cluster)
+		fillCluster(&snap.Cluster, in)
 		snap.Have.Cluster = Collected
 	}
 	close(described)
@@ -232,6 +240,18 @@ func (f *Fetcher) Fetch(ctx context.Context, c *awsx.Clients, cluster string, ne
 		snap.Cluster.Compute, snap.Have.Compute = compute(ctx, c, snap)
 	}
 	return snap, nil
+}
+
+// describeCluster reads the cluster itself.
+func describeCluster(ctx context.Context, c *awsx.Clients, cluster string) (*ekstypes.Cluster, error) {
+	out, err := c.EKS.DescribeCluster(ctx, &eks.DescribeClusterInput{Name: aws.String(cluster)})
+	if err != nil {
+		return nil, err
+	}
+	if out.Cluster == nil {
+		return nil, fmt.Errorf("describing cluster %s: %w", cluster, errEmptyAnswer)
+	}
+	return out.Cluster, nil
 }
 
 // setSupport fills the support of the cluster. When EKS did not answer for
@@ -289,12 +309,27 @@ func compute(ctx context.Context, c *awsx.Clients, snap *Snapshot) (apidoc.Compu
 	case len(snap.Nodegroups) > 0:
 		return apidoc.ComputeManagedNodegroups, Collected
 	}
+	found, err := karpenterInstances(ctx, c, snap.Cluster.Name)
+	switch {
+	case found:
+		return apidoc.ComputeKarpenter, Collected
+	case err != nil:
+		slog.DebugContext(ctx, "could not look for Karpenter instances", "cluster", snap.Cluster.Name, "operation", awsx.Operation(err), "class", awsx.Classify(err))
+		return "", stateOf(err)
+	}
+	return apidoc.ComputeNone, Collected
+}
+
+// karpenterInstances reports whether the cluster has an instance that
+// Karpenter started, pending or running. An instance that one call finds is
+// enough: the error is the first one of the calls when none found any.
+func karpenterInstances(ctx context.Context, c *awsx.Clients, cluster string) (bool, error) {
 	// Karpenter tags an instance of a cluster in one of two ways. EC2
 	// combines the filters of one call with "and", so each way is a call
 	// of its own, and the two run together.
 	owners := []ec2types.Filter{
-		{Name: aws.String("tag:kubernetes.io/cluster/" + snap.Cluster.Name), Values: []string{"owned"}},
-		{Name: aws.String("tag:eks:eks-cluster-name"), Values: []string{snap.Cluster.Name}},
+		{Name: aws.String("tag:kubernetes.io/cluster/" + cluster), Values: []string{"owned"}},
+		{Name: aws.String("tag:eks:eks-cluster-name"), Values: []string{cluster}},
 	}
 	type answer struct {
 		found bool
@@ -312,28 +347,20 @@ func compute(ctx context.Context, c *awsx.Clients, snap *Snapshot) (apidoc.Compu
 		if err != nil {
 			return answer{err: err}
 		}
-		for _, r := range out.Reservations {
-			if len(r.Instances) > 0 {
-				return answer{found: true}
-			}
-		}
-		return answer{}
+		hasInstance := slices.ContainsFunc(out.Reservations, func(r ec2types.Reservation) bool { return len(r.Instances) > 0 })
+		return answer{found: hasInstance}
 	})
 	var firstErr error
 	for _, a := range answers[:started] {
 		if a.found {
-			return apidoc.ComputeKarpenter, Collected
+			return true, nil
 		}
 		firstErr = cmp.Or(firstErr, a.err)
 	}
 	if started < len(answers) {
 		firstErr = cmp.Or(firstErr, notSent(ctx))
 	}
-	if firstErr != nil {
-		slog.DebugContext(ctx, "could not look for Karpenter instances", "cluster", snap.Cluster.Name, "operation", awsx.Operation(firstErr), "class", awsx.Classify(firstErr))
-		return "", stateOf(firstErr)
-	}
-	return apidoc.ComputeNone, Collected
+	return false, firstErr
 }
 
 // stateOf returns the state of a group whose read failed with err.

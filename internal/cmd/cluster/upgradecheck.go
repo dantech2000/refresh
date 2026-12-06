@@ -156,19 +156,26 @@ func (o *upgradeCheckOptions) run(ctx context.Context) error {
 	if err != nil {
 		return fleetcmd.ClusterError(ctx, &fetcher, clients, o.resolved.Cluster, err)
 	}
-	var rollback *apidoc.Rollback
-	if window := report.Rollback; window != nil {
-		rollback = &apidoc.Rollback{PreviousVersion: window.PreviousVersion.String(), UpgradedAt: window.UpgradedAt, AvailableUntil: window.AvailableUntil}
-		if report.RollbackInsights != nil {
-			rollback.Insights = countInsights(report.RollbackInsights)
-		}
-	}
-	doc := o.document(report, rollback)
+	doc := o.document(report, rollbackDoc(report))
 	// The verdict and the failures make one exit error together.
 	if err := cmdutil.PrintReport(ctx, o.ios, o.output, doc, upgradeCheckView(doc, report.Reasons), doc.Failures); err != nil {
 		return err
 	}
 	return o.exit(doc)
+}
+
+// rollbackDoc returns the open rollback window of the report for the
+// document, or nil when there is none.
+func rollbackDoc(report health.ReadinessReport) *apidoc.Rollback {
+	window := report.Rollback
+	if window == nil {
+		return nil
+	}
+	rollback := &apidoc.Rollback{PreviousVersion: window.PreviousVersion.String(), UpgradedAt: window.UpgradedAt, AvailableUntil: window.AvailableUntil}
+	if report.RollbackInsights != nil {
+		rollback.Insights = countInsights(report.RollbackInsights)
+	}
+	return rollback
 }
 
 // document builds the document from the report.
@@ -414,18 +421,39 @@ func upgradeCheckView(doc apidoc.UpgradeCheck, reasons []health.Reason) view.Des
 	if doc.Support != nil {
 		subtitle += " · " + view.SupportCell(doc.Support)
 	}
-	d := view.Description{Title: doc.Cluster, Status: status, Label: label, Subtitle: subtitle, Failures: doc.Failures}
+	nodegroups, addons := skewSections(doc.Skew)
+	return view.Description{
+		Title: doc.Cluster, Status: status, Label: label, Subtitle: subtitle, Failures: doc.Failures,
+		Sections: []view.Section{
+			readinessSection(reasons),
+			insightsSection(doc),
+			nodegroups,
+			addons,
+			{Title: "CHECKS", Items: view.HealthItems(doc.Checks)},
+			rollbackSection(doc.Rollback),
+		},
+	}
+}
 
-	readiness := view.Section{Title: "READINESS"}
+// readinessSection returns the READINESS section: one field for each
+// reason of the verdict, or one that says that there is none.
+func readinessSection(reasons []health.Reason) view.Section {
+	s := view.Section{Title: "READINESS"}
 	if len(reasons) == 0 {
-		readiness.Fields = []view.Field{{Name: "verdict", Value: "no finding", Status: view.Healthy}}
+		s.Fields = []view.Field{{Name: "verdict", Value: "no finding", Status: view.Healthy}}
 	}
 	for i, r := range reasons {
-		readiness.Fields = append(readiness.Fields, view.Field{Name: "reason " + strconv.Itoa(i+1), Value: r.String(), Status: view.HealthStatus(apidoc.HealthOutcome(r.Outcome))})
+		s.Fields = append(s.Fields, view.Field{Name: "reason " + strconv.Itoa(i+1), Value: r.String(), Status: view.HealthStatus(apidoc.HealthOutcome(r.Outcome))})
 	}
-	insights := view.Section{Title: "INSIGHTS"}
+	return s
+}
+
+// insightsSection returns the INSIGHTS section: one item for each insight
+// that doc shows, and a field when the list says less than it seems to.
+func insightsSection(doc apidoc.UpgradeCheck) view.Section {
+	s := view.Section{Title: "INSIGHTS"}
 	for _, in := range doc.Insights {
-		insights.Items = append(insights.Items, view.Item{Name: shortID(in.ID), Fields: []view.Field{
+		s.Items = append(s.Items, view.Item{Name: shortID(in.ID), Fields: []view.Field{
 			{Name: "insight", Value: in.Name},
 			{Name: "status", Value: in.Status, Status: view.InsightStatus(in.Status)},
 			{Name: "version", Value: in.KubernetesVersion},
@@ -433,58 +461,70 @@ func upgradeCheckView(doc apidoc.UpgradeCheck, reasons []health.Reason) view.Des
 	}
 	switch {
 	case doc.InsightsEvaluated == nil:
-		insights.Fields = []view.Field{{Name: "evaluated", Value: "unreadable; the insights could not be read", Status: view.Unknown}}
+		s.Fields = []view.Field{{Name: "evaluated", Value: "unreadable; the insights could not be read", Status: view.Unknown}}
 	case !*doc.InsightsEvaluated:
-		insights.Fields = []view.Field{{Name: "evaluated", Value: "no; EKS has not evaluated the cluster yet", Status: view.Warn}}
-	case len(insights.Items) == 0:
-		insights.Fields = []view.Field{{Name: "shown", Value: "none; pass --show-passing for the passing insights"}}
+		s.Fields = []view.Field{{Name: "evaluated", Value: "no; EKS has not evaluated the cluster yet", Status: view.Warn}}
+	case len(s.Items) == 0:
+		s.Fields = []view.Field{{Name: "shown", Value: "none; pass --show-passing for the passing insights"}}
 	}
-	nodegroups := view.Section{Title: "NODEGROUP SKEW"}
-	addons := view.Section{Title: "ADD-ON SKEW"}
-	if s := doc.Skew; s != nil {
-		for _, n := range s.Nodegroups {
-			behind, st := strconv.Itoa(n.MinorsBehind), view.NoStatus
-			switch {
-			case n.Incomplete:
-				behind, st = view.UnknownCell, view.Unknown
-			case n.AtSkewLimit:
-				behind, st = behind+" (at the limit)", view.Fail
-			case n.MinorsBehind > 0:
-				st = view.Warn
-			}
-			nodegroups.Items = append(nodegroups.Items, view.Item{Name: n.Name, Fields: []view.Field{
-				{Name: "version", Value: view.OrUnknown(n.Incomplete, n.Version)},
-				{Name: "behind", Value: behind, Status: st},
-			}})
-		}
-		for _, a := range s.Addons {
-			state, st := "current", view.NoStatus
-			switch {
-			case a.Incomplete:
-				state, st = view.UnknownCell, view.Unknown
-			case a.Behind:
-				state, st = "behind", view.Warn
-			}
-			addons.Items = append(addons.Items, view.Item{Name: a.Name, Fields: []view.Field{
-				{Name: "installed", Value: view.OrUnknown(a.Incomplete, a.Version)},
-				{Name: "latest", Value: orText(a.Latest, "none published")},
-				{Name: "state", Value: state, Status: st},
-			}})
-		}
+	return s
+}
+
+// skewSections returns the NODEGROUP SKEW and ADD-ON SKEW sections. Both
+// are empty when the skew was not read.
+func skewSections(skew *apidoc.Skew) (nodegroups, addons view.Section) {
+	nodegroups = view.Section{Title: "NODEGROUP SKEW"}
+	addons = view.Section{Title: "ADD-ON SKEW"}
+	if skew == nil {
+		return nodegroups, addons
 	}
-	checks := view.Section{Title: "CHECKS", Items: view.HealthItems(doc.Checks)}
-	rollback := view.Section{Title: "ROLLBACK"}
-	if r := doc.Rollback; r != nil {
-		rollback.Fields = []view.Field{
-			{Name: "to", Value: r.PreviousVersion},
-			{Name: "until", Value: view.Time(r.AvailableUntil)},
+	for _, n := range skew.Nodegroups {
+		behind, st := strconv.Itoa(n.MinorsBehind), view.NoStatus
+		switch {
+		case n.Incomplete:
+			behind, st = view.UnknownCell, view.Unknown
+		case n.AtSkewLimit:
+			behind, st = behind+" (at the limit)", view.Fail
+		case n.MinorsBehind > 0:
+			st = view.Warn
 		}
-		if c := r.Insights; c != nil {
-			rollback.Fields = append(rollback.Fields, view.Field{Name: "insights", Value: fmt.Sprintf("%d passing, %d warning, %d error, %d unknown", c.Passing, c.Warning, c.Error, c.Unknown)})
-		}
+		nodegroups.Items = append(nodegroups.Items, view.Item{Name: n.Name, Fields: []view.Field{
+			{Name: "version", Value: view.OrUnknown(n.Incomplete, n.Version)},
+			{Name: "behind", Value: behind, Status: st},
+		}})
 	}
-	d.Sections = append(d.Sections, readiness, insights, nodegroups, addons, checks, rollback)
-	return d
+	for _, a := range skew.Addons {
+		state, st := "current", view.NoStatus
+		switch {
+		case a.Incomplete:
+			state, st = view.UnknownCell, view.Unknown
+		case a.Behind:
+			state, st = "behind", view.Warn
+		}
+		addons.Items = append(addons.Items, view.Item{Name: a.Name, Fields: []view.Field{
+			{Name: "installed", Value: view.OrUnknown(a.Incomplete, a.Version)},
+			{Name: "latest", Value: orText(a.Latest, "none published")},
+			{Name: "state", Value: state, Status: st},
+		}})
+	}
+	return nodegroups, addons
+}
+
+// rollbackSection returns the ROLLBACK section: the open rollback window,
+// or nothing when there is none.
+func rollbackSection(r *apidoc.Rollback) view.Section {
+	s := view.Section{Title: "ROLLBACK"}
+	if r == nil {
+		return s
+	}
+	s.Fields = []view.Field{
+		{Name: "to", Value: r.PreviousVersion},
+		{Name: "until", Value: view.Time(r.AvailableUntil)},
+	}
+	if c := r.Insights; c != nil {
+		s.Fields = append(s.Fields, view.Field{Name: "insights", Value: fmt.Sprintf("%d passing, %d warning, %d error, %d unknown", c.Passing, c.Warning, c.Error, c.Unknown)})
+	}
+	return s
 }
 
 // shortID returns the first characters of an insight ID, enough to name

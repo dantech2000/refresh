@@ -351,43 +351,29 @@ func (w *World) UpdateNodegroupConfig(region, cluster, nodegroup string, req Nod
 	if u, ok, err := replay(c, EKSUpdateNodegroupConfig, ng.Name, "", req.Token, request); ok {
 		return u, err
 	}
-	// The sizes are read now: the caller owns the pointers.
+	// The sizes that the request sets, in the order of the parameters of
+	// the update. They are read now: the caller owns the pointers.
 	type size struct {
 		name  string
-		field *int32
+		field *int32 // of the nodegroup
 		to    int32
 	}
 	var sizes []size
-	for _, s := range []struct {
-		name  string
-		field *int32
-		to    *int32
-	}{{"DesiredSize", &ng.Desired, scaling.Desired}, {"MinSize", &ng.Min, scaling.Min}, {"MaxSize", &ng.Max, scaling.Max}} {
-		if s.to != nil {
-			sizes = append(sizes, size{s.name, s.field, *s.to})
+	// resize notes a size that the request sets, and returns the size the
+	// nodegroup would have.
+	resize := func(name string, field, to *int32) int32 {
+		if to == nil {
+			return *field
 		}
+		sizes = append(sizes, size{name, field, *to})
+		return *to
 	}
+	desired := resize("DesiredSize", &ng.Desired, scaling.Desired)
+	lowest := resize("MinSize", &ng.Min, scaling.Min)
+	highest := resize("MaxSize", &ng.Max, scaling.Max)
 	// EKS checks the sizes the nodegroup would have.
-	desired, lowest, highest := ng.Desired, ng.Min, ng.Max
-	for _, s := range sizes {
-		switch s.field {
-		case &ng.Desired:
-			desired = s.to
-		case &ng.Min:
-			lowest = s.to
-		case &ng.Max:
-			highest = s.to
-		}
-	}
-	switch {
-	case lowest < 0 || highest < 1:
-		return Update{}, &InvalidError{Message: fmt.Sprintf("Minimum capacity %d and maximum capacity %d are not valid sizes", lowest, highest)}
-	case lowest > highest:
-		return Update{}, &InvalidError{Message: fmt.Sprintf("Minimum capacity %d can't be greater than maximum size %d", lowest, highest)}
-	case desired < lowest:
-		return Update{}, &InvalidError{Message: fmt.Sprintf("Minimum capacity %d can't be greater than desired size %d", lowest, desired)}
-	case desired > highest:
-		return Update{}, &InvalidError{Message: fmt.Sprintf("Desired capacity %d can't be greater than max size %d", desired, highest)}
+	if err := checkSizes(desired, lowest, highest); err != nil {
+		return Update{}, err
 	}
 	u := &Update{Type: TypeConfigUpdate, Nodegroup: ng.Name, op: EKSUpdateNodegroupConfig, token: req.Token, request: request}
 	for _, s := range sizes {
@@ -398,6 +384,22 @@ func (w *World) UpdateNodegroupConfig(region, cluster, nodegroup string, req Nod
 			*s.field = s.to
 		}
 	})
+}
+
+// checkSizes returns an *InvalidError when a nodegroup cannot have these
+// sizes.
+func checkSizes(desired, lowest, highest int32) error {
+	switch {
+	case lowest < 0 || highest < 1:
+		return &InvalidError{Message: fmt.Sprintf("Minimum capacity %d and maximum capacity %d are not valid sizes", lowest, highest)}
+	case lowest > highest:
+		return &InvalidError{Message: fmt.Sprintf("Minimum capacity %d can't be greater than maximum size %d", lowest, highest)}
+	case desired < lowest:
+		return &InvalidError{Message: fmt.Sprintf("Minimum capacity %d can't be greater than desired size %d", lowest, desired)}
+	case desired > highest:
+		return &InvalidError{Message: fmt.Sprintf("Desired capacity %d can't be greater than max size %d", desired, highest)}
+	}
+	return nil
 }
 
 // above reports whether the Kubernetes version v is a later minor than of.
@@ -564,46 +566,14 @@ var accepts = map[string][]ResourceStatus{
 // the change a Successful update makes. The caller holds w.mu and has
 // called replay.
 func (w *World) start(c *Cluster, u *Update, t target, apply func()) (Update, error) {
-	// EKS refuses a second update of a resource that has one in progress.
-	// It also refuses to update a nodegroup or an add-on while the control
-	// plane is updating, which the legacy busy check relies on. The reverse
-	// is not modeled: a control-plane update starts while a nodegroup or an
-	// add-on updates, because nothing the product does depends on a
-	// refusal there, and the rule has not been checked against EKS.
-	for _, old := range c.Updates {
-		if old.Status != UpdateInProgress {
-			continue
-		}
-		controlPlane := old.Nodegroup == "" && old.Addon == ""
-		if old.Nodegroup == u.Nodegroup && old.Addon == u.Addon {
-			return Update{}, &InUseError{Kind: t.kind, Name: t.name, UpdateID: old.ID}
-		}
-		if controlPlane {
-			return Update{}, &InUseError{Kind: "cluster", Name: c.Name, UpdateID: old.ID}
-		}
-	}
-	// A status that a test seeded with no update behind it refuses too. A
-	// nodegroup or an add-on waits for a control plane that is busy.
-	if busy := []ResourceStatus{StatusCreating, StatusUpdating, StatusDeleting}; t.kind != "cluster" && slices.Contains(busy, c.Status) {
-		return Update{}, &InUseError{Kind: "cluster", Name: c.Name, Status: c.Status}
-	}
-	if !slices.Contains(accepts[t.kind], *t.status) {
-		return Update{}, &InUseError{Kind: t.kind, Name: t.name, Status: *t.status}
+	if err := inUse(c, u, t); err != nil {
+		return Update{}, err
 	}
 
 	w.lastUpdate++
 	u.ID = fmt.Sprintf("00000000-0000-4000-8000-%012d", w.lastUpdate)
 	u.Status, u.CreatedAt = UpdateInProgress, w.now
-	u.script = w.state.DefaultUpdate.clone()
-	switch {
-	case u.Nodegroup != "" && w.state.DefaultNodegroupUpdate != nil:
-		u.script = w.state.DefaultNodegroupUpdate.clone()
-	case u.Addon != "" && w.state.DefaultAddonUpdate != nil:
-		u.script = w.state.DefaultAddonUpdate.clone()
-	}
-	if len(*t.scripts) > 0 {
-		u.script, *t.scripts = (*t.scripts)[0].clone(), (*t.scripts)[1:]
-	}
+	u.script = w.nextScript(u, t)
 	u.scheduled, u.ends = !u.script.Never, w.now.Add(u.script.After)
 
 	before := *t.status
@@ -636,6 +606,55 @@ func (w *World) start(c *Cluster, u *Update, t target, apply func()) (Update, er
 	w.settle()
 	w.changedState()
 	return started, nil
+}
+
+// inUse returns the *InUseError that refuses the update u of t, or nil when
+// the cluster and the resource are free.
+func inUse(c *Cluster, u *Update, t target) error {
+	// EKS refuses a second update of a resource that has one in progress.
+	// It also refuses to update a nodegroup or an add-on while the control
+	// plane is updating, which the legacy busy check relies on. The reverse
+	// is not modeled: a control-plane update starts while a nodegroup or an
+	// add-on updates, because nothing the product does depends on a
+	// refusal there, and the rule has not been checked against EKS.
+	for _, old := range c.Updates {
+		if old.Status != UpdateInProgress {
+			continue
+		}
+		controlPlane := old.Nodegroup == "" && old.Addon == ""
+		if old.Nodegroup == u.Nodegroup && old.Addon == u.Addon {
+			return &InUseError{Kind: t.kind, Name: t.name, UpdateID: old.ID}
+		}
+		if controlPlane {
+			return &InUseError{Kind: "cluster", Name: c.Name, UpdateID: old.ID}
+		}
+	}
+	// A status that a test seeded with no update behind it refuses too. A
+	// nodegroup or an add-on waits for a control plane that is busy.
+	if busy := []ResourceStatus{StatusCreating, StatusUpdating, StatusDeleting}; t.kind != "cluster" && slices.Contains(busy, c.Status) {
+		return &InUseError{Kind: "cluster", Name: c.Name, Status: c.Status}
+	}
+	if !slices.Contains(accepts[t.kind], *t.status) {
+		return &InUseError{Kind: t.kind, Name: t.name, Status: *t.status}
+	}
+	return nil
+}
+
+// nextScript returns the script of the update u of t: the next of the
+// resource's own scripts, which it uses up, or the default for the kind of
+// resource.
+func (w *World) nextScript(u *Update, t target) UpdateScript {
+	if scripts := *t.scripts; len(scripts) > 0 {
+		*t.scripts = scripts[1:]
+		return scripts[0].clone()
+	}
+	switch {
+	case u.Nodegroup != "" && w.state.DefaultNodegroupUpdate != nil:
+		return w.state.DefaultNodegroupUpdate.clone()
+	case u.Addon != "" && w.state.DefaultAddonUpdate != nil:
+		return w.state.DefaultAddonUpdate.clone()
+	}
+	return w.state.DefaultUpdate.clone()
 }
 
 // snapshot returns a copy of u that shares no memory with the world.

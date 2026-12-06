@@ -50,6 +50,12 @@ type clusterHealth struct {
 	failures []apidoc.Failure
 }
 
+// healthKey is the key of a cluster in the results of --show-health: its
+// region and its name.
+func healthKey(c fleet.Cluster) string {
+	return c.Region + "/" + c.Name
+}
+
 // checkHealth runs the checks that need no Kubernetes access on every
 // cluster of snaps that was read, with the clients of its region, all at
 // once. The caller passes the clusters that the filters select.
@@ -64,7 +70,7 @@ func (o *listOptions) checkHealth(ctx context.Context, provider *awsx.Provider, 
 	out := make(map[string]clusterHealth, len(snaps))
 	for i, snap := range snaps {
 		if snap.Have.Cluster == fleet.Collected {
-			out[snap.Cluster.Region+"/"+snap.Cluster.Name] = results[i]
+			out[healthKey(snap.Cluster)] = results[i]
 		}
 	}
 	return out
@@ -238,7 +244,7 @@ func (o *listOptions) rows(snaps []*fleet.Snapshot) []apidoc.Cluster {
 	rows := make([]apidoc.Cluster, len(selected))
 	for i, snap := range selected {
 		rows[i] = snap.ClusterDoc()
-		if h, ok := o.health[snap.Cluster.Region+"/"+snap.Cluster.Name]; ok {
+		if h, ok := o.health[healthKey(snap.Cluster)]; ok {
 			doc := h.doc
 			rows[i].Health = &doc
 			rows[i].Incomplete = rows[i].Incomplete || len(h.failures) > 0

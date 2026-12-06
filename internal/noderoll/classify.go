@@ -21,10 +21,11 @@ func classify(n *corev1.Node, baseline map[string]bool) NodeView {
 	case !ready:
 		phase = PhaseJoining
 	}
+	key := nodeKey(n)
 	return NodeView{
-		key:      nodeKey(n),
+		key:      key,
 		Name:     n.Name,
-		OnTarget: !baseline[nodeKey(n)],
+		OnTarget: !baseline[key],
 		Ready:    ready,
 		Phase:    phase,
 		Pressure: pressureConditions(n),

@@ -83,31 +83,23 @@ func comparePrerelease(as, bs []string) int {
 	case len(bs) == 0:
 		return -1
 	}
-	for i := 0; i < len(as) && i < len(bs); i++ {
-		an, bn := isDigits(as[i]), isDigits(bs[i])
-		switch {
-		case an && bn:
-			if c := compareDigits(as[i], bs[i]); c != 0 {
-				return c
-			}
-		case an:
-			return -1
-		case bn:
-			return 1
-		default:
-			if c := strings.Compare(as[i], bs[i]); c != 0 {
-				return c
-			}
-		}
-	}
-	return len(as) - len(bs)
+	return compareIdentifiers(as, bs, -1)
 }
 
 // compareSegments compares two identifier lists segment by segment: numbers
 // numerically, words lexically, and a number above a word. When one list is
 // a prefix of the other, the longer one is newer.
 func compareSegments(as, bs []string) int {
-	for i := 0; i < len(as) && i < len(bs); i++ {
+	return compareIdentifiers(as, bs, 1) // numeric beats non-numeric ("1" > "eksbuild")
+}
+
+// compareIdentifiers compares two identifier lists identifier by
+// identifier: numbers numerically and words lexically. numberVsWord is the
+// result when a number meets a word: 1 ranks the number above the word, and
+// -1 below it. When one list is a prefix of the other, the longer one is
+// newer.
+func compareIdentifiers(as, bs []string, numberVsWord int) int {
+	for i := range min(len(as), len(bs)) {
 		an, bn := isDigits(as[i]), isDigits(bs[i])
 		switch {
 		case an && bn:
@@ -115,9 +107,9 @@ func compareSegments(as, bs []string) int {
 				return c
 			}
 		case an:
-			return 1 // numeric beats non-numeric ("1" > "eksbuild")
+			return numberVsWord
 		case bn:
-			return -1
+			return -numberVsWord
 		default:
 			if c := strings.Compare(as[i], bs[i]); c != 0 {
 				return c

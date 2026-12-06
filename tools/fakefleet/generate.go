@@ -183,13 +183,10 @@ type generator struct {
 // situations of the mix go to the first clusters, one each, and the
 // placements say which. The world's clock reads now.
 func generate(rng *rand.Rand, n int, regions []string, now time.Time, d durations, mix []situation, kube bool) (fleettest.State, []placement) {
-	const oldest, newest = 31, 36
 	minors := []int{31, 32, 33, 34, 34, 35, 35, 36}
 	teams := []string{"payments", "search", "checkout", "identity", "data", "ml", "edge", "platform", "billing", "catalog", "orders", "notify"}
 	envs := []string{"prod", "staging", "dev"}
-	amiTypes := []string{"AL2023_x86_64_STANDARD", "AL2023_ARM_64_STANDARD", "BOTTLEROCKET_x86_64", "AL2_x86_64"}
 	addons := []string{"vpc-cni", "coredns", "kube-proxy", "eks-pod-identity-agent"}
-	version := func(minor int) string { return fmt.Sprintf("1.%d", minor) }
 
 	g := &generator{rng: rng, now: now, d: d, s: &fleettest.State{}, kube: kube, regionsDone: map[string]bool{}, vcpus: map[string]int{}}
 	s := g.s
@@ -197,29 +194,7 @@ func generate(rng *rand.Rand, n int, regions []string, now time.Time, d duration
 	s.DefaultNodegroupUpdate = &fleettest.UpdateScript{After: d.roll}
 	s.DefaultAddonUpdate = &fleettest.UpdateScript{After: d.addon}
 	s.InsightsRefresh = 20 * time.Second
-	for minor := oldest; minor <= newest; minor++ {
-		cv := fleettest.ClusterVersion{Version: version(minor)}
-		if minor <= oldest+1 {
-			cv.Status = fleettest.ExtendedSupport
-		}
-		s.ClusterVersions = append(s.ClusterVersions, cv)
-		// The catalog by Kubernetes version, as EKS lists it: a 1.34
-		// cluster never sees a build for 1.36.
-		for _, a := range addons {
-			for build := 2; build >= 1; build-- {
-				s.AddonVersions = append(s.AddonVersions, fleettest.AddonVersion{
-					Addon: a, Version: fmt.Sprintf("v%s.%d-eksbuild.1", version(minor), build),
-					ClusterVersions: []string{version(minor)}, Default: build == 2,
-				})
-			}
-		}
-		// The AMIs of a version: the latest, and an older one that a stale
-		// nodegroup runs. The age shows in "refresh status".
-		s.Images = append(s.Images,
-			fleettest.Image{ID: fleettest.LatestImage(version(minor)), Name: "amazon-eks-node-" + version(minor) + "-v20260101", Created: now.Add(-10 * 24 * time.Hour)},
-			fleettest.Image{ID: oldImage(version(minor)), Name: "amazon-eks-node-" + version(minor) + "-v20250901", Created: now.Add(-130 * 24 * time.Hour)},
-		)
-	}
+	g.catalog(addons)
 	var placements []placement
 	for i := range n {
 		minor := minors[rng.IntN(len(minors))]
@@ -232,21 +207,10 @@ func generate(rng *rand.Rand, n int, regions []string, now time.Time, d duration
 		}
 		c := &fleettest.Cluster{
 			Name:    fmt.Sprintf("%s-%s-%02d", envs[i%len(envs)], teams[rng.IntN(len(teams))], i),
-			Version: version(minor), Region: regions[i%len(regions)],
+			Version: minorVersion(minor), Region: regions[i%len(regions)],
 		}
 		g.region(c.Region)
-		for j := range 1 + rng.IntN(4) {
-			ngMinor := minor
-			if sit == nil && rng.IntN(4) == 0 {
-				ngMinor-- // a nodegroup left behind
-			}
-			ami := amiTypes[rng.IntN(len(amiTypes))]
-			if ami == "AL2_x86_64" && ngMinor > 32 {
-				ami = "AL2023_x86_64_STANDARD"
-			}
-			stale := rng.IntN(4) == 0 || (sit != nil && j == 0)
-			g.nodegroup(c, fmt.Sprintf("ng-%c", 'a'+j), version(ngMinor), ami, stale)
-		}
+		g.nodegroups(c, minor, sit != nil)
 		if sit == nil && rng.IntN(20) == 0 {
 			c.Nodegroups[0].Status = fleettest.StatusUpdating
 		}
@@ -255,7 +219,7 @@ func generate(rng *rand.Rand, n int, regions []string, now time.Time, d duration
 			if rng.IntN(5) == 0 {
 				build = 1 // behind
 			}
-			c.Addons = append(c.Addons, &fleettest.Addon{Name: a, Version: fmt.Sprintf("v%s.%d-eksbuild.1", version(minor), build)})
+			c.Addons = append(c.Addons, &fleettest.Addon{Name: a, Version: fmt.Sprintf("v%s.%d-eksbuild.1", minorVersion(minor), build)})
 		}
 		if kube {
 			g.workloads(c)
@@ -278,6 +242,60 @@ func generate(rng *rand.Rand, n int, regions []string, now time.Time, d duration
 		})
 	}
 	return *s, placements
+}
+
+// minorVersion is the Kubernetes version with the minor number.
+func minorVersion(minor int) string { return fmt.Sprintf("1.%d", minor) }
+
+// catalog adds what EKS offers for every Kubernetes version of the fleet:
+// the version itself (the two oldest in extended support), two builds of
+// each add-on, and two AMIs.
+func (g *generator) catalog(addons []string) {
+	const oldest, newest = 31, 36
+	s := g.s
+	for minor := oldest; minor <= newest; minor++ {
+		version := minorVersion(minor)
+		cv := fleettest.ClusterVersion{Version: version}
+		if minor <= oldest+1 {
+			cv.Status = fleettest.ExtendedSupport
+		}
+		s.ClusterVersions = append(s.ClusterVersions, cv)
+		// The catalog by Kubernetes version, as EKS lists it: a 1.34
+		// cluster never sees a build for 1.36.
+		for _, a := range addons {
+			for build := 2; build >= 1; build-- {
+				s.AddonVersions = append(s.AddonVersions, fleettest.AddonVersion{
+					Addon: a, Version: fmt.Sprintf("v%s.%d-eksbuild.1", version, build),
+					ClusterVersions: []string{version}, Default: build == 2,
+				})
+			}
+		}
+		// The AMIs of a version: the latest, and an older one that a stale
+		// nodegroup runs. The age shows in "refresh status".
+		s.Images = append(s.Images,
+			fleettest.Image{ID: fleettest.LatestImage(version), Name: "amazon-eks-node-" + version + "-v20260101", Created: g.now.Add(-10 * 24 * time.Hour)},
+			fleettest.Image{ID: oldImage(version), Name: "amazon-eks-node-" + version + "-v20250901", Created: g.now.Add(-130 * 24 * time.Hour)},
+		)
+	}
+}
+
+// nodegroups adds one to four nodegroups to c, a cluster on the minor
+// version: some a minor behind, some on an outdated AMI. The cluster of a
+// situation has no nodegroup behind, and its first nodegroup is stale.
+func (g *generator) nodegroups(c *fleettest.Cluster, minor int, situated bool) {
+	amiTypes := []string{"AL2023_x86_64_STANDARD", "AL2023_ARM_64_STANDARD", "BOTTLEROCKET_x86_64", "AL2_x86_64"}
+	for j := range 1 + g.rng.IntN(4) {
+		ngMinor := minor
+		if !situated && g.rng.IntN(4) == 0 {
+			ngMinor-- // a nodegroup left behind
+		}
+		ami := amiTypes[g.rng.IntN(len(amiTypes))]
+		if ami == "AL2_x86_64" && ngMinor > 32 {
+			ami = "AL2023_x86_64_STANDARD"
+		}
+		stale := g.rng.IntN(4) == 0 || (situated && j == 0)
+		g.nodegroup(c, fmt.Sprintf("ng-%c", 'a'+j), minorVersion(ngMinor), ami, stale)
+	}
 }
 
 // oldImage is the AMI that a nodegroup with an outdated AMI runs.

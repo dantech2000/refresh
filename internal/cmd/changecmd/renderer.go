@@ -2,6 +2,7 @@ package changecmd
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
@@ -24,6 +25,9 @@ type LineRenderer struct {
 	quiet bool
 	// polls has the last line of each update, and when it was written.
 	polls map[change.StepRef]pollLine
+	// steps has the last line of each step, so that a step that is
+	// reported again with the same line is printed once.
+	steps map[change.StepRef]string
 	// fleet says that the plan has several clusters: a line about a step
 	// then names the cluster of the step.
 	fleet bool
@@ -44,7 +48,7 @@ type pollLine struct {
 // The lines go to stderr in every format, so stdout holds the result
 // alone.
 func NewRenderer(ios *cmdutil.IOStreams, quiet bool) *LineRenderer {
-	return &LineRenderer{ios: ios, quiet: quiet, polls: map[change.StepRef]pollLine{}}
+	return &LineRenderer{ios: ios, quiet: quiet, polls: map[change.StepRef]pollLine{}, steps: map[change.StepRef]string{}}
 }
 
 // line writes one line to stderr. Nothing can report a failed write
@@ -108,15 +112,18 @@ func (r *LineRenderer) Render(e change.Event) {
 		if !r.quiet && e.Result.Status != change.StepSkipped {
 			doc := stepDoc(*e.Result)
 			doc.Name = r.name(e.Result.Ref)
-			r.line(view.StepLine(th, doc))
+			// A step is reported again when the check after it gives it
+			// an issue. Its line is then the same, and a second "Succeeded"
+			// below the report of a check that failed would read as its
+			// answer: the line of a step is printed when it changes.
+			if line := view.StepLine(th, doc); r.steps[e.Result.Ref] != line {
+				r.steps[e.Result.Ref] = line
+				r.line(line)
+			}
 		}
 	case change.VerifyReport:
-		for _, c := range e.Checks {
-			// A check that was skipped found nothing: the result lists it.
-			if c.Outcome != health.Pass && c.Outcome != health.Skipped {
-				r.lines(view.HealthLines(th, health.Documents(r.shown(e.Checks))))
-				break
-			}
+		if slices.ContainsFunc(e.Checks, hasFinding) {
+			r.lines(view.HealthLines(th, health.Documents(r.shown(e.Checks))))
 		}
 	case change.UpdatePolled:
 		r.poll(e)
@@ -133,11 +140,18 @@ func (r *LineRenderer) shown(checks []health.Result) []health.Result {
 	}
 	var out []health.Result
 	for _, c := range checks {
-		if c.Outcome != health.Pass && c.Outcome != health.Skipped {
+		if hasFinding(c) {
 			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// hasFinding reports whether a check found something. A check that passed
+// found nothing, and neither did one that was skipped: the result lists
+// it.
+func hasFinding(c health.Result) bool {
+	return c.Outcome != health.Pass && c.Outcome != health.Skipped
 }
 
 // phaseLine names a phase of an upgrade or a rollback as it starts.

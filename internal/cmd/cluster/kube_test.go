@@ -147,8 +147,9 @@ func TestList_ShowHealth(t *testing.T) {
 
 // With --check-readiness the Kubernetes reads are one wave: every list
 // that depends on nothing, the Ready counts' node list included. A second
-// wave reads the pods of a namespace with two budgets, which this cluster
-// has none of. They start when the AWS fetch returns, because they need
+// wave reads the pods of each namespace with two budgets, or with a
+// budget that refuses evictions: this cluster has one such namespace. The
+// reads start when the AWS fetch returns, because they need
 // the endpoint of the cluster and its nodegroups, and run beside the AWS
 // metric wave.
 func TestDescribe_CheckReadinessWaves(t *testing.T) {
@@ -161,6 +162,7 @@ func TestDescribe_CheckReadinessWaves(t *testing.T) {
 	}()
 	k8s.Wave(fleettest.KubeListNodes, fleettest.KubeListNodes, fleettest.KubeListPDBs, fleettest.KubeListDeployments, fleettest.KubeListNodeMetrics,
 		fleettest.KubeListPods, fleettest.KubeListPods, fleettest.KubeListPods)
+	k8s.Wave(fleettest.KubeListPods)
 	k8s.Done()
 	if err := <-done; err != nil {
 		t.Fatalf("run: %v", err)

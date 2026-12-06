@@ -98,6 +98,18 @@ func (h *Handler) answered(r Request, a Answer) {
 	}
 }
 
+// fail answers a request with a Status.
+func (h *Handler) fail(w http.ResponseWriter, r Request, e *status) {
+	h.answered(r, Answer{Reason: string(e.reason)})
+	writeStatus(w, e)
+}
+
+// drop ends a request by dropping its connection.
+func (h *Handler) drop(r Request) {
+	h.answered(r, Answer{Dropped: true})
+	panic(http.ErrAbortHandler) // a plain return would answer 200
+}
+
 // ServeHTTP answers one Kubernetes API request.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	res, namespace, ok := route(r.URL.Path)
@@ -116,51 +128,49 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	defer context.AfterFunc(h.ctx, cancel)()
-	drop := func() {
-		h.answered(req, Answer{Dropped: true})
-		panic(http.ErrAbortHandler) // a plain return would answer 200
-	}
-	fail := func(e *status) {
-		h.answered(req, Answer{Reason: string(e.reason)})
-		writeStatus(w, e)
-	}
 
 	if h.OnRequest != nil {
 		h.OnRequest(ctx, req)
 		if ctx.Err() != nil {
-			drop()
+			h.drop(req)
 		}
 	}
 	if watch && res.watch == "" {
-		fail(&status{http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed, "kubetest does not watch " + res.kind})
+		h.fail(w, req, &status{http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed, "kubetest does not watch " + res.kind})
 		return
 	}
 	_, err := h.world.Enter(ctx, fleettest.Call{Operation: req.Operation, Region: h.region, Cluster: h.cluster, Namespace: namespace})
 	var fault *fleettest.FaultError
 	switch {
 	case errors.As(err, &fault) && fault.Kind != fleettest.ConnectionReset:
-		fail(faultStatus(fault, res.kind))
+		h.fail(w, req, faultStatus(fault, res.kind))
 		return
 	case err != nil:
-		drop()
+		h.drop(req)
 	}
 
 	sel, err := newSelection(namespace, req.LabelSelector, req.FieldSelector)
 	if err != nil {
-		fail(&status{http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error()})
+		h.fail(w, req, &status{http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error()})
 		return
 	}
 	if watch {
 		h.watch(ctx, w, req, res, sel, q)
 		return
 	}
+	h.list(w, req, res, sel)
+}
+
+// list answers the items of a collection that the selection keeps, and
+// remembers the list for the watches that start from it.
+func (h *Handler) list(w http.ResponseWriter, req Request, res collection, sel selection) {
 	items, generation, err := h.snapshot(res, sel)
 	if errors.Is(err, errNoMetricsServer) {
-		fail(&status{http.StatusNotFound, metav1.StatusReasonNotFound, "the server could not find the requested resource"})
+		h.fail(w, req, &status{http.StatusNotFound, metav1.StatusReasonNotFound, "the server could not find the requested resource"})
 		return
 	}
 	if err != nil {
-		fail(&status{http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error()})
+		h.fail(w, req, &status{http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error()})
 		return
 	}
 	objects := make([]any, 0, len(items))
@@ -293,7 +303,7 @@ func (h *Handler) snapshot(res collection, sel selection) ([]item, int64, error)
 		}
 		for _, req := range sel.fields.Requirements() {
 			if _, known := it.fields[req.Field]; !known {
-				return nil, 0, fmt.Errorf("field label not supported: %s (kubetest knows %v)", req.Field, sortedKeys(it.fields))
+				return nil, 0, fmt.Errorf("field label not supported: %s (kubetest knows %v)", req.Field, slices.Sorted(maps.Keys(it.fields)))
 			}
 		}
 		if !sel.fields.Matches(fields.Set(it.fields)) {
@@ -302,15 +312,6 @@ func (h *Handler) snapshot(res collection, sel selection) ([]item, int64, error)
 		out = append(out, it)
 	}
 	return out, generation, nil
-}
-
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }
 
 // watch streams the changes of a collection until the client leaves.
@@ -326,23 +327,19 @@ func (h *Handler) watch(ctx context.Context, w http.ResponseWriter, req Request,
 	changes := h.world.Changes()
 	items, generation, err := h.snapshot(res, sel)
 	if err != nil {
-		h.answered(req, Answer{Reason: string(metav1.StatusReasonBadRequest)})
-		writeStatus(w, &status{http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error()})
+		h.fail(w, req, &status{http.StatusBadRequest, metav1.StatusReasonBadRequest, err.Error()})
 		return
 	}
-	// sent is what the client has: namespace/name -> the object as JSON.
-	// The stream sends what differs from it.
 	initial := get("sendInitialEvents") == "true"
-	var sent map[string]string
+	stream := &watchStream{enc: json.NewEncoder(w)}
 	switch from := get("resourceVersion"); {
 	case initial:
-		sent = map[string]string{} // the client has nothing: everything is sent
+		stream.sent = map[string]string{} // the client has nothing: everything is sent
 	case from == "" || from == "0" || from == strconv.FormatInt(generation, 10):
-		sent = encodeAll(items) // the client is current
+		stream.sent = encodeAll(items) // the client is current
 	default:
-		if sent = h.recall(res.kind+" "+sel.String(), from); sent == nil {
-			h.answered(req, Answer{Reason: string(metav1.StatusReasonExpired)})
-			writeStatus(w, &status{http.StatusGone, metav1.StatusReasonExpired, "too old resource version: " + from + " (" + strconv.FormatInt(generation, 10) + ")"})
+		if stream.sent = h.recall(res.kind+" "+sel.String(), from); stream.sent == nil {
+			h.fail(w, req, &status{http.StatusGone, metav1.StatusReasonExpired, "too old resource version: " + from + " (" + strconv.FormatInt(generation, 10) + ")"})
 			return
 		}
 	}
@@ -350,48 +347,8 @@ func (h *Handler) watch(ctx context.Context, w http.ResponseWriter, req Request,
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	flusher, _ := w.(http.Flusher)
-	enc := json.NewEncoder(w)
-	send := func(kind string, object any) bool {
-		if err := enc.Encode(map[string]any{"type": kind, "object": object}); err != nil {
-			return false
-		}
-		if flusher != nil {
-			flusher.Flush()
-		}
-		return true
-	}
-	emit := func(items []item, generation int64) bool {
-		seen := map[string]bool{}
-		for _, it := range items {
-			key := it.namespace + "/" + it.name
-			seen[key] = true
-			encoded, _ := json.Marshal(it.object) // an API object built here encodes
-			kind := "MODIFIED"
-			switch old, had := sent[key]; {
-			case !had:
-				kind = "ADDED"
-			case old == string(encoded):
-				continue
-			}
-			sent[key] = string(encoded)
-			if !send(kind, withVersion(it.object, generation)) {
-				return false
-			}
-		}
-		for key := range sent {
-			if !seen[key] {
-				var gone any
-				_ = json.Unmarshal([]byte(sent[key]), &gone)
-				delete(sent, key)
-				if !send("DELETED", gone) {
-					return false
-				}
-			}
-		}
-		return true
-	}
-	if !emit(items, generation) {
+	stream.flusher, _ = w.(http.Flusher)
+	if !stream.emit(items, generation) {
 		return
 	}
 	if initial {
@@ -399,7 +356,7 @@ func (h *Handler) watch(ctx context.Context, w http.ResponseWriter, req Request,
 			"resourceVersion": strconv.FormatInt(generation, 10),
 			"annotations":     map[string]string{metav1.InitialEventsAnnotationKey: "true"},
 		}}
-		if !send("BOOKMARK", bookmark) {
+		if !stream.send("BOOKMARK", bookmark) {
 			return
 		}
 	}
@@ -411,10 +368,65 @@ func (h *Handler) watch(ctx context.Context, w http.ResponseWriter, req Request,
 		}
 		changes = h.world.Changes()
 		items, generation, err = h.snapshot(res, sel)
-		if err != nil || !emit(items, generation) {
+		if err != nil || !stream.emit(items, generation) {
 			return
 		}
 	}
+}
+
+// watchStream is the stream of one watch.
+type watchStream struct {
+	enc     *json.Encoder
+	flusher http.Flusher // nil when the connection cannot flush
+	// sent is what the client has: namespace/name -> the object as JSON.
+	// The stream sends what differs from it.
+	sent map[string]string
+}
+
+// send writes one event. It reports whether the client is still there.
+func (s *watchStream) send(kind string, object any) bool {
+	if err := s.enc.Encode(map[string]any{"type": kind, "object": object}); err != nil {
+		return false
+	}
+	if s.flusher != nil {
+		s.flusher.Flush()
+	}
+	return true
+}
+
+// emit sends the events that take the client from what it has to items: an
+// item that it does not have is ADDED, one that differs is MODIFIED, and
+// one that it has and that is not in items is DELETED. It reports whether
+// the client is still there.
+func (s *watchStream) emit(items []item, generation int64) bool {
+	seen := map[string]bool{}
+	for _, it := range items {
+		key := it.namespace + "/" + it.name
+		seen[key] = true
+		encoded, _ := json.Marshal(it.object) // an API object built here encodes
+		kind := "MODIFIED"
+		switch old, had := s.sent[key]; {
+		case !had:
+			kind = "ADDED"
+		case old == string(encoded):
+			continue
+		}
+		s.sent[key] = string(encoded)
+		if !s.send(kind, withVersion(it.object, generation)) {
+			return false
+		}
+	}
+	for key := range s.sent {
+		if !seen[key] {
+			var gone any
+			_ = json.Unmarshal([]byte(s.sent[key]), &gone)
+			delete(s.sent, key)
+			if !s.send("DELETED", gone) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // withVersion returns the object as JSON with its resource version set.

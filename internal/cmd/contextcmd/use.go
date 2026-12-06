@@ -123,12 +123,8 @@ func (o *useOptions) pick(ctx context.Context, file *contexts.File) (string, err
 		return "", err
 	}
 	for i, name := range names {
-		marker := " "
-		if name == active {
-			marker = "*"
-		}
 		c := file.Contexts[name]
-		if _, err := fmt.Fprintf(o.ios.ErrOut, "  %s %d) %-20s cluster=%s region=%s\n", marker, i+1, name, c.Cluster, orDash(c.Region)); err != nil {
+		if _, err := fmt.Fprintf(o.ios.ErrOut, "  %s %d) %-20s cluster=%s region=%s\n", marker(name, active), i+1, name, c.Cluster, orDash(c.Region)); err != nil {
 			return "", err
 		}
 	}

@@ -3,6 +3,7 @@ package kube
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -377,22 +378,12 @@ func matchingContexts(raw clientcmdapi.Config, endpoint string) []string {
 	if raw.CurrentContext != "" && SameEndpoint(contextServer(raw, raw.CurrentContext), endpoint) {
 		out = append(out, raw.CurrentContext)
 	}
-	for _, name := range slices.Sorted(mapKeys(raw.Contexts)) {
+	for _, name := range slices.Sorted(maps.Keys(raw.Contexts)) {
 		if name != raw.CurrentContext && SameEndpoint(contextServer(raw, name), endpoint) {
 			out = append(out, name)
 		}
 	}
 	return out
-}
-
-func mapKeys[V any](m map[string]V) func(yield func(string) bool) {
-	return func(yield func(string) bool) {
-		for k := range m {
-			if !yield(k) {
-				return
-			}
-		}
-	}
 }
 
 // NormalizeEndpoint reduces an API server URL to a comparable "host:port":

@@ -238,23 +238,7 @@ func (h *Handle) event(e Event) {
 		h.bumpLocked()
 		return
 	case PlanReady:
-		// Run goes on writing to the gates of the plan it announced (see
-		// accept): the handle keeps a copy of the clusters, which holds
-		// the gates by value. The phases are never written to again.
-		p := *e.Plan
-		p.Clusters = slices.Clone(p.Clusters)
-		e.Plan = &p
-		h.plan = e.Plan
-		h.steps, h.phases = nil, nil
-		for i := range e.Plan.Clusters {
-			for _, ph := range e.Plan.Clusters[i].Phases {
-				h.phases = append(h.phases, PhaseState{Ref: ph.Ref, Status: PhasePending})
-				for _, s := range ph.Steps {
-					h.steps = append(h.steps, StepResult{Ref: s.Ref, Status: StepNotAttempted})
-				}
-			}
-		}
-		h.lastCheckpoint, h.hasLast = lastCheckpointOf(e.Plan)
+		e.Plan = h.adoptPlanLocked(e.Plan)
 	case PhaseStarted:
 		if h.state == Preparing {
 			h.state = Running
@@ -298,6 +282,30 @@ func (h *Handle) event(e Event) {
 	}
 	h.trimLocked()
 	h.bumpLocked()
+}
+
+// adoptPlanLocked makes a plan that the run announced the plan of the
+// view, with every phase Pending and every step NotAttempted, and returns
+// the copy that the handle keeps. The caller holds h.mu.
+//
+// Run goes on writing to the gates of the plan it announced (see
+// accept): the handle keeps a copy of the clusters, which holds
+// the gates by value. The phases are never written to again.
+func (h *Handle) adoptPlanLocked(announced *Plan) *Plan {
+	p := *announced
+	p.Clusters = slices.Clone(p.Clusters)
+	h.plan = &p
+	h.steps, h.phases = nil, nil
+	for i := range p.Clusters {
+		for _, ph := range p.Clusters[i].Phases {
+			h.phases = append(h.phases, PhaseState{Ref: ph.Ref, Status: PhasePending})
+			for _, s := range ph.Steps {
+				h.steps = append(h.steps, StepResult{Ref: s.Ref, Status: StepNotAttempted})
+			}
+		}
+	}
+	h.lastCheckpoint, h.hasLast = lastCheckpointOf(&p)
+	return &p
 }
 
 // trimLocked drops the oldest entries past the cap, by count. The newest

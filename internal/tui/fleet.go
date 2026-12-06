@@ -82,28 +82,7 @@ func (m Model) fleetTable(w, h int) Block {
 	}
 	out = append(out, head, append(Line{sp(1)}, hrule(w-2, m.bd)...))
 	if len(m.st.Clusters) == 0 {
-		out = append(out, Line{})
-		switch {
-		case m.st.Sweep.Error != "":
-			// No region answered: say why, not "no clusters".
-			for i, para := range strings.Split(m.st.Sweep.Error, "\n") {
-				r := view.RoleDim
-				if i == 0 {
-					r = view.RoleFail
-				}
-				for _, l := range wrap(para, w-4) {
-					out = append(out, Line{sp(2), role(r, l)})
-				}
-			}
-		case m.st.Sweep.EndedAt.IsZero():
-			// The first sweep has not ended: nothing is known yet.
-			out = append(out, Line{sp(2), m.tok(view.Progress, "Sweeping the regions for EKS clusters")},
-				Line{sp(2), dim("A large fleet, or many regions, takes a few seconds.")})
-		default:
-			out = append(out, Line{sp(2), tx("No EKS clusters in the regions swept.")},
-				Line{sp(2), dim("The header counts the regions swept; pick others with -r, or all with -A.")})
-		}
-		return out.fit(w, h)
+		return append(out, m.fleetEmpty(w)...).fit(w, h)
 	}
 	// The rows that fit above the selected cluster's card; the window
 	// keeps the selection in view. A pane too short for five rows and the
@@ -120,21 +99,7 @@ func (m Model) fleetTable(w, h int) Block {
 		last = first + window
 	}
 	for i := first; i < last; i++ {
-		c := m.st.Clusters[i]
-		row := Line{sp(1)}
-		for j, fc := range cols {
-			cell := m.fleetCell(fc.name, c)
-			if j > 0 && j < len(cols)-1 {
-				row = append(row, append(cell.Fit(fc.w-1), sp(1))...)
-				continue
-			}
-			row = append(row, cell.Fit(fc.w)...)
-		}
-		if i == m.sel {
-			row[1] = role(view.RoleAccent, m.bd.Marker+" ")
-			row = row.Fit(w).WithBG(view.RoleSurface)
-		}
-		out = append(out, row)
+		out = append(out, m.fleetRow(cols, m.st.Clusters[i], i == m.sel, w))
 	}
 	if first > 0 || last < len(m.st.Clusters) {
 		var more []string
@@ -153,6 +118,54 @@ func (m Model) fleetTable(w, h int) Block {
 	return out.fit(w, h)
 }
 
+// fleetEmpty is the body of the fleet table with no cluster to list: why
+// the sweep failed, that it still runs, or that it found none.
+func (m Model) fleetEmpty(w int) Block {
+	out := Block{{}}
+	switch {
+	case m.st.Sweep.Error != "":
+		// No region answered: say why, not "no clusters".
+		for i, para := range strings.Split(m.st.Sweep.Error, "\n") {
+			r := view.RoleDim
+			if i == 0 {
+				r = view.RoleFail
+			}
+			for _, l := range wrap(para, w-4) {
+				out = append(out, Line{sp(2), role(r, l)})
+			}
+		}
+	case m.st.Sweep.EndedAt.IsZero():
+		// The first sweep has not ended: nothing is known yet.
+		out = append(out, Line{sp(2), m.tok(view.Progress, "Sweeping the regions for EKS clusters")},
+			Line{sp(2), dim("A large fleet, or many regions, takes a few seconds.")})
+	default:
+		out = append(out, Line{sp(2), tx("No EKS clusters in the regions swept.")},
+			Line{sp(2), dim("The header counts the regions swept; pick others with -r, or all with -A.")})
+	}
+	return out
+}
+
+// fleetRow is the row of one cluster in the fleet table. The row of the
+// selected cluster has the marker and fills the width of the pane.
+func (m Model) fleetRow(cols []fleetCol, c state.Cluster, selected bool, w int) Line {
+	row := Line{sp(1)}
+	for j, fc := range cols {
+		cell := m.fleetCell(fc.name, c)
+		if j > 0 && j < len(cols)-1 {
+			row = append(row, append(cell.Fit(fc.w-1), sp(1))...)
+			continue
+		}
+		row = append(row, cell.Fit(fc.w)...)
+	}
+	if selected {
+		row[1] = role(view.RoleAccent, m.bd.Marker+" ")
+		row = row.Fit(w).WithBG(view.RoleSurface)
+	}
+	return row
+}
+
+// fleetCell is the cell of one cluster in the named column of the fleet
+// table.
 func (m Model) fleetCell(column string, c state.Cluster) Line {
 	switch column {
 	case "":
@@ -162,47 +175,68 @@ func (m Model) fleetCell(column string, c state.Cluster) Line {
 	case "REGION":
 		return Line{sub(c.Region)}
 	case "VERSION":
-		if c.Snapshot == nil || c.Snapshot.Have.Cluster != fleet.Collected {
-			return Line{dim("?")}
-		}
-		l := Line{tx(c.Version.String())}
-		switch {
-		case c.Support == apidoc.SupportExtended:
-			return append(l, sp(1), statusSeg(view.Fail, "ext"))
-		case c.Support == apidoc.SupportUnsupported:
-			return append(l, sp(1), statusSeg(view.Fail, "eol"))
-		case c.ChangingKind(apidoc.StepControlPlane):
-			return append(l, sp(1), m.mark(view.Progress))
-		}
-		return l
+		return m.versionCell(c)
 	case "NODEGROUPS":
-		if c.Snapshot == nil {
-			return Line{dim("?")}
-		}
-		l := Line{tx(strconv.Itoa(len(c.Snapshot.Nodegroups))), sp(1)}
-		switch {
-		case c.ChangingKind(apidoc.StepNodegroup):
-			return append(l, m.mark(view.Progress))
-		case c.Findings.StaleAMIs+c.Findings.BehindNodegroups > 0:
-			return append(l, m.tok(view.Warn, fmt.Sprintf("%d stale", c.Findings.StaleAMIs+c.Findings.BehindNodegroups)))
-		case c.Findings.UnreadAMIs+c.Findings.UnreadAddons > 0:
-			// An AMI that could not be read is not current: say so.
-			return append(l, dim(fmt.Sprintf("? %d unknown", c.Findings.UnreadAMIs+c.Findings.UnreadAddons)))
-		}
-		return append(l, m.mark(view.Healthy))
+		return m.nodegroupsCell(c)
 	case "ADD-ONS":
-		switch {
-		case c.Snapshot == nil:
-			return Line{dim("?")}
-		case c.ChangingKind(apidoc.StepAddon):
-			return Line{m.tok(view.Progress, "updating")}
-		case len(c.Findings.BehindAddons) > 0:
-			return Line{m.tok(view.Warn, fmt.Sprintf("%d stale", len(c.Findings.BehindAddons)))}
-		}
-		return Line{m.tok(view.Healthy, "current")}
+		return m.addonsCell(c)
 	default:
 		return Line{m.tok(c.Status, statusText(c))}
 	}
+}
+
+// versionCell is the VERSION cell: the version of the control plane, with
+// its support tier when that is past standard, or the mark of an upgrade
+// in flight.
+func (m Model) versionCell(c state.Cluster) Line {
+	if c.Snapshot == nil || c.Snapshot.Have.Cluster != fleet.Collected {
+		return Line{dim("?")}
+	}
+	l := Line{tx(c.Version.String())}
+	switch {
+	case c.Support == apidoc.SupportExtended:
+		return append(l, sp(1), statusSeg(view.Fail, "ext"))
+	case c.Support == apidoc.SupportUnsupported:
+		return append(l, sp(1), statusSeg(view.Fail, "eol"))
+	case c.ChangingKind(apidoc.StepControlPlane):
+		return append(l, sp(1), m.mark(view.Progress))
+	}
+	return l
+}
+
+// nodegroupsCell is the NODEGROUPS cell: how many there are, and whether
+// one rolls, is stale, or could not be read.
+func (m Model) nodegroupsCell(c state.Cluster) Line {
+	if c.Snapshot == nil {
+		return Line{dim("?")}
+	}
+	l := Line{tx(strconv.Itoa(len(c.Snapshot.Nodegroups))), sp(1)}
+	stale := c.Findings.StaleAMIs + c.Findings.BehindNodegroups
+	unread := c.Findings.UnreadAMIs + c.Findings.UnreadAddons
+	switch {
+	case c.ChangingKind(apidoc.StepNodegroup):
+		return append(l, m.mark(view.Progress))
+	case stale > 0:
+		return append(l, m.tok(view.Warn, fmt.Sprintf("%d stale", stale)))
+	case unread > 0:
+		// An AMI that could not be read is not current: say so.
+		return append(l, dim(fmt.Sprintf("? %d unknown", unread)))
+	}
+	return append(l, m.mark(view.Healthy))
+}
+
+// addonsCell is the ADD-ONS cell: whether an add-on updates, how many are
+// stale, or that all are current.
+func (m Model) addonsCell(c state.Cluster) Line {
+	switch {
+	case c.Snapshot == nil:
+		return Line{dim("?")}
+	case c.ChangingKind(apidoc.StepAddon):
+		return Line{m.tok(view.Progress, "updating")}
+	case len(c.Findings.BehindAddons) > 0:
+		return Line{m.tok(view.Warn, fmt.Sprintf("%d stale", len(c.Findings.BehindAddons)))}
+	}
+	return Line{m.tok(view.Healthy, "current")}
 }
 
 // statusText is the one phrase of the STATUS column.
@@ -255,47 +289,67 @@ func (m Model) clusterCard(w int) Block {
 	line = append(line, sp(3), sub("support "))
 	line = append(line, m.supportSeg(c)...)
 	body = append(body, line)
-	// One stale item per line, names aligned: wrapping them as one line
-	// split a name from its version.
-	type staleItem struct{ name, what string }
-	var items []staleItem
-	if snap != nil {
-		for _, n := range snap.Nodegroups {
-			switch status, _ := n.AMIStatus(); {
-			case n.State != fleet.Collected:
-				continue
-			case behindCP(snap, n):
-				items = append(items, staleItem{n.Name, "on " + n.Version.String()})
-			case status == apidoc.AMIOutdated:
-				items = append(items, staleItem{n.Name, "AMI " + orDash(n.AMI.Latest)})
-			}
-		}
-		for _, a := range snap.Addons {
-			if behind, _ := a.Behind(); behind {
-				items = append(items, staleItem{a.Name, a.Version + " → " + a.Latest})
-			}
-		}
-	}
-	if len(items) == 0 && !c.Incomplete {
+	stale := staleItems(snap)
+	if len(stale) == 0 && !c.Incomplete {
 		body = append(body, Line{m.tok(view.Healthy, "every nodegroup and add-on is current")})
 	}
-	nameW := 0
-	for _, it := range items {
-		nameW = max(nameW, width(it.name))
-	}
-	const staleRows = 8
-	for i, it := range items {
-		if i == staleRows && len(items) > staleRows+1 {
-			body = append(body, Line{dim(fmt.Sprintf("and %d more · enter for the cluster", len(items)-staleRows))})
-			break
-		}
-		body = append(body, Line{sub(padRight(it.name, nameW) + "  "), m.tok(view.Warn, it.what)}.Fit(w-4))
-	}
+	body = append(body, m.staleRows(stale, w-4)...)
 	for _, f := range c.InFlight {
 		body = append(body, Line{m.tok(view.Progress, f.String())})
 	}
 	body = append(body, Line{chip("r"), sp(1), sub("readiness"), sp(2), chip("enter"), sp(1), sub("open the cluster")})
 	return box(Line{bold(view.RoleAccent, c.Name)}, body, w, m.bd)
+}
+
+// staleItem is one nodegroup or add-on that is out of date, and what is
+// out of date about it.
+type staleItem struct{ name, what string }
+
+// staleItems lists what the snapshot shows out of date: the nodegroups
+// behind the control plane or on an outdated AMI, then the add-ons that
+// are behind. A nil snapshot has none.
+func staleItems(snap *fleet.Snapshot) []staleItem {
+	if snap == nil {
+		return nil
+	}
+	var items []staleItem
+	for _, n := range snap.Nodegroups {
+		switch status, _ := n.AMIStatus(); {
+		case n.State != fleet.Collected:
+			continue
+		case behindCP(snap, n):
+			items = append(items, staleItem{n.Name, "on " + n.Version.String()})
+		case status == apidoc.AMIOutdated:
+			items = append(items, staleItem{n.Name, "AMI " + orDash(n.AMI.Latest)})
+		}
+	}
+	for _, a := range snap.Addons {
+		if behind, _ := a.Behind(); behind {
+			items = append(items, staleItem{a.Name, a.Version + " → " + a.Latest})
+		}
+	}
+	return items
+}
+
+// staleRows is the stale items of the cluster card, each w cells wide.
+// One stale item per line, names aligned: wrapping them as one line
+// split a name from its version. A long list ends in a count of the
+// rest.
+func (m Model) staleRows(items []staleItem, w int) Block {
+	nameW := 0
+	for _, it := range items {
+		nameW = max(nameW, width(it.name))
+	}
+	const shown = 8
+	var out Block
+	for i, it := range items {
+		if i == shown && len(items) > shown+1 {
+			out = append(out, Line{dim(fmt.Sprintf("and %d more · enter for the cluster", len(items)-shown))})
+			break
+		}
+		out = append(out, Line{sub(padRight(it.name, nameW) + "  "), m.tok(view.Warn, it.what)}.Fit(w))
+	}
+	return out
 }
 
 // nextMinor is the version one minor above v: the next hop of an upgrade.

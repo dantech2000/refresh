@@ -136,6 +136,26 @@ func (cp *ClusterPlan) Nodegroup(name string) (fleet.Nodegroup, bool) {
 	return fleet.Nodegroup{}, false
 }
 
+// nodegroupNames returns the names of the nodegroups of snap, in the
+// order of the snapshot.
+func nodegroupNames(snap *fleet.Snapshot) []string {
+	names := make([]string, len(snap.Nodegroups))
+	for i, n := range snap.Nodegroups {
+		names[i] = n.Name
+	}
+	return names
+}
+
+// installedAddons returns the names of the add-ons of snap, in the order
+// of the snapshot.
+func installedAddons(snap *fleet.Snapshot) []string {
+	names := make([]string, len(snap.Addons))
+	for i, a := range snap.Addons {
+		names[i] = a.Name
+	}
+	return names
+}
+
 // BlockerKind is why a plan cannot run. The values are the ones of the
 // documents.
 type BlockerKind = apidoc.BlockerKind

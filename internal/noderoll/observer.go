@@ -44,6 +44,11 @@ type Observer struct {
 	// inf serves the nodes and the Warning events from the caches of two
 	// watches. It is nil when the observer lists on each snapshot.
 	inf *informerSet
+	// proved is when the API last showed that it answers the node watch:
+	// see proveNodes. cached says that the last node list came from the
+	// cache of the watch.
+	proved time.Time
+	cached bool
 
 	drains   drainCache
 	warnings warningCache
@@ -54,9 +59,12 @@ type Observer struct {
 //
 // It starts a watch of the nodes and one of the Warning events, and
 // serves the snapshots from their caches. When the caches do not sync
-// within SyncLimit, as with credentials that may list and not watch, it
-// lists on each snapshot: the watch makes the observer faster, and nothing
-// depends on it. Attach fails only when its first list of the nodes fails.
+// within SyncLimit, it lists on each snapshot: the watch makes the
+// observer faster, and nothing depends on it. With credentials that may
+// list and not watch, the caches do fill, from the list of each watch,
+// and the watch that is refused marks them as broken: the snapshots then
+// come from lists too (test/kwok has the real case). Attach fails only
+// when its first list of the nodes fails.
 //
 // Attach chooses once how a node counts as new, from that first list. The
 // first row that matches decides.
@@ -136,11 +144,53 @@ func (o *Observer) Close() {
 // listNodes returns the nodes of the nodegroup: from the cache of the
 // watch, which holds only them, or with a list by the nodegroup label. It
 // lists while the watch is broken: then a list that fails is an error of
-// the snapshot, as when the observer does not watch.
+// the snapshot, as when the observer does not watch. It also lists when
+// the cache has to be proved: see proveNodes.
 func (o *Observer) listNodes(ctx context.Context) ([]*corev1.Node, error) {
-	if o.inf != nil && o.inf.nodesWatch.ok() {
-		return o.inf.nodes.List(labels.Everything())
+	o.cached = false
+	if o.inf == nil || !o.inf.nodesWatch.ok() {
+		return o.listNodesLive(ctx)
 	}
+	cached, err := o.inf.nodes.List(labels.Everything())
+	if err != nil {
+		return nil, err
+	}
+	now := o.now()
+	if o.inf.nodesWatch.heard() || o.proved.IsZero() {
+		o.proved = now
+	}
+	if now.Sub(o.proved) < watchProofLimit {
+		o.cached = true
+		return cached, nil
+	}
+	return o.proveNodes(ctx, cached)
+}
+
+// proveNodes lists the nodes because the watch delivered nothing for
+// watchProofLimit. A quiet nodegroup and a dead connection look the same
+// from the cache, and only a request tells them apart: a list that fails
+// is the error of the snapshot. A list that the cache does not match
+// marks the watch as broken, so the snapshots list until it delivers
+// again. The watch of the Warning events is marked with it: the two
+// watches share a connection, and the events have no cheap list to prove
+// their cache with.
+func (o *Observer) proveNodes(ctx context.Context, cached []*corev1.Node) ([]*corev1.Node, error) {
+	ctx, cancel := context.WithTimeout(ctx, watchProofTimeout)
+	defer cancel()
+	live, err := o.listNodesLive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	o.proved = o.now()
+	if !sameNodes(cached, live) {
+		o.inf.nodesWatch.lags()
+		o.inf.eventsWatch.lags()
+	}
+	return live, nil
+}
+
+// listNodesLive lists the nodes of the nodegroup by its label.
+func (o *Observer) listNodesLive(ctx context.Context) ([]*corev1.Node, error) {
 	list, err := o.client.CoreV1().Nodes().List(ctx, metav1.ListOptions{LabelSelector: LabelNodegroup + "=" + o.nodegroup})
 	if err != nil {
 		return nil, err
@@ -150,6 +200,24 @@ func (o *Observer) listNodes(ctx context.Context) ([]*corev1.Node, error) {
 		nodes[i] = &list.Items[i]
 	}
 	return nodes, nil
+}
+
+// sameNodes reports whether a and b hold the same nodes at the same
+// resource versions.
+func sameNodes(a, b []*corev1.Node) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	versions := make(map[string]string, len(a))
+	for _, n := range a {
+		versions[nodeKey(n)] = n.ResourceVersion
+	}
+	for _, n := range b {
+		if v, ok := versions[nodeKey(n)]; !ok || v != n.ResourceVersion {
+			return false
+		}
+	}
+	return true
 }
 
 // Snapshot returns the nodes of the nodegroup as they are now. The error
@@ -183,8 +251,13 @@ func (o *Observer) Snapshot(ctx context.Context) (Snapshot, error) {
 			}
 		}
 	}
-	if snap.Draining > 0 {
-		o.fillPodEviction(ctx, &snap)
+	// A pod list that got no answer says that the connection may be dead,
+	// and it took its time. Nodes from the cache are then proved at once:
+	// a snapshot must not show what the cache held that long ago.
+	if snap.Draining > 0 && !o.fillPodEviction(ctx, &snap) && o.cached {
+		if _, err := o.proveNodes(ctx, nodes); err != nil {
+			return Snapshot{}, fmt.Errorf("listing the nodes of nodegroup %s: %w", o.nodegroup, err)
+		}
 	}
 	o.fillWarnings(ctx, &snap, names)
 	slices.SortFunc(snap.Nodes, func(a, b NodeView) int { return strings.Compare(a.Name, b.Name) })

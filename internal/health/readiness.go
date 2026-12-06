@@ -1,6 +1,7 @@
 package health
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -27,9 +28,7 @@ const CategoryUpgradeReadiness = string(ekstypes.CategoryUpgradeReadiness)
 // ListInsights reads the insights of one category of a cluster, every
 // status included. "" is UPGRADE_READINESS.
 func ListInsights(ctx context.Context, c *awsx.Clients, cluster, category string) ([]apidoc.Insight, error) {
-	if category == "" {
-		category = CategoryUpgradeReadiness
-	}
+	category = cmp.Or(category, CategoryUpgradeReadiness)
 	raw, err := awsx.ListAll(ctx,
 		func(ctx context.Context, token *string) (*eks.ListInsightsOutput, error) {
 			return c.EKS.ListInsights(ctx, &eks.ListInsightsInput{
@@ -116,10 +115,7 @@ func runInsights(in insightsInput, cluster string) Result {
 	if len(unknown) > 0 {
 		parts = append(parts, plural(len(unknown), "UNKNOWN insight")+" that EKS could not evaluate ("+strings.Join(unknown, ", ")+")")
 	}
-	category := in.Category
-	if category == "" {
-		category = CategoryUpgradeReadiness
-	}
+	category := cmp.Or(in.Category, CategoryUpgradeReadiness)
 	switch {
 	case len(parts) > 0:
 		r.Outcome, r.Message = Fail, strings.Join(parts, "; ")
@@ -146,31 +142,9 @@ func runVersionSkew(_ context.Context, in *Input) Result {
 	if snap.Have.Cluster != fleet.Collected || snap.Cluster.Version.IsZero() {
 		return Result{Outcome: Unreadable, Message: "the version of the control plane is not known"}
 	}
-	var (
-		atLimit, behind, addonsBehind []finding
-		unread                        []string
-	)
-	for _, n := range snap.Nodegroups {
-		if n.State != fleet.Collected {
-			unread = append(unread, "nodegroup "+n.Name)
-			continue
-		}
-		switch minors := minorsBehind(snap.Cluster.Version, n.Version); {
-		case minors >= kubeletSkewLimit:
-			atLimit = append(atLimit, finding{name: n.Name, text: fmt.Sprintf("%s (%s, %d behind)", n.Name, n.Version, minors)})
-		case minors > 0:
-			behind = append(behind, finding{name: n.Name, text: fmt.Sprintf("%s (%s)", n.Name, n.Version)})
-		}
-	}
-	for _, a := range snap.Addons {
-		if a.State != fleet.Collected || a.LatestState != fleet.Collected {
-			unread = append(unread, "add-on "+a.Name)
-			continue
-		}
-		if b, _ := a.Behind(); b {
-			addonsBehind = append(addonsBehind, finding{name: a.Name, text: fmt.Sprintf("%s (%s, latest %s)", a.Name, a.Version, a.Latest)})
-		}
-	}
+	atLimit, behind, unreadNodegroups := nodegroupSkew(snap)
+	addonsBehind, unreadAddons := addonSkew(snap)
+	unread := slices.Concat(unreadNodegroups, unreadAddons)
 	r := Result{Findings: findingNames(slices.Concat(atLimit, behind, addonsBehind))}
 	var parts []string
 	if len(behind) > 0 {
@@ -197,6 +171,41 @@ func runVersionSkew(_ context.Context, in *Input) Result {
 		r.Message += "; not read: " + strings.Join(unread, ", ")
 	}
 	return r
+}
+
+// nodegroupSkew returns the nodegroups of snap at the kubelet skew limit,
+// the others behind the control plane, and the ones that were not read,
+// each as the message names it.
+func nodegroupSkew(snap *fleet.Snapshot) (atLimit, behind []finding, unread []string) {
+	for _, n := range snap.Nodegroups {
+		if n.State != fleet.Collected {
+			unread = append(unread, "nodegroup "+n.Name)
+			continue
+		}
+		switch minors := minorsBehind(snap.Cluster.Version, n.Version); {
+		case minors >= kubeletSkewLimit:
+			atLimit = append(atLimit, finding{name: n.Name, text: fmt.Sprintf("%s (%s, %d behind)", n.Name, n.Version, minors)})
+		case minors > 0:
+			behind = append(behind, finding{name: n.Name, text: fmt.Sprintf("%s (%s)", n.Name, n.Version)})
+		}
+	}
+	return atLimit, behind, unread
+}
+
+// addonSkew returns the add-ons of snap behind their latest compatible
+// version, and the ones whose version or latest version was not read, each
+// as the message names it.
+func addonSkew(snap *fleet.Snapshot) (behind []finding, unread []string) {
+	for _, a := range snap.Addons {
+		if a.State != fleet.Collected || a.LatestState != fleet.Collected {
+			unread = append(unread, "add-on "+a.Name)
+			continue
+		}
+		if b, _ := a.Behind(); b {
+			behind = append(behind, finding{name: a.Name, text: fmt.Sprintf("%s (%s, latest %s)", a.Name, a.Version, a.Latest)})
+		}
+	}
+	return behind, unread
 }
 
 // minorsBehind returns how many minor versions v trails cp, or 0 when it

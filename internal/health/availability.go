@@ -43,7 +43,32 @@ func InstanceTypeNotices(ctx context.Context, c *awsx.Clients, snap *fleet.Snaps
 	if len(targets) == 0 {
 		return nil, nil
 	}
-	subnetIDs, types = sortedSet(subnetIDs), sortedSet(types)
+	zoneOf, err := subnetZones(ctx, c, sortedSet(subnetIDs))
+	if err != nil {
+		return nil, err
+	}
+	offered, err := typeOfferings(ctx, c, sortedSet(types))
+	if err != nil {
+		return nil, err
+	}
+	var notices []string
+	for _, n := range targets {
+		missing := missingOfferings(n, zoneOf, offered)
+		if len(missing) == 0 {
+			continue
+		}
+		notices = append(notices, "EC2 does not offer every instance type of nodegroup "+n.Name+" in each of its availability zones ("+
+			strings.Join(missing, ", ")+"); new nodes may fail to launch there. This checks the offering, and not the capacity that is free now")
+	}
+	return notices, nil
+}
+
+// offering is an instance type in an availability zone.
+type offering struct{ instanceType, zone string }
+
+// subnetZones returns the availability zone of each of the subnets, by
+// subnet ID.
+func subnetZones(ctx context.Context, c *awsx.Clients, subnetIDs []string) (map[string]string, error) {
 	subnets, err := awsx.ListAll(ctx,
 		func(ctx context.Context, token *string) (*ec2.DescribeSubnetsOutput, error) {
 			return c.EC2.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{SubnetIds: subnetIDs, NextToken: token})
@@ -53,10 +78,16 @@ func InstanceTypeNotices(ctx context.Context, c *awsx.Clients, snap *fleet.Snaps
 	if err != nil {
 		return nil, err
 	}
-	zoneOf := map[string]string{}
+	zoneOf := make(map[string]string, len(subnets))
 	for _, s := range subnets {
 		zoneOf[aws.ToString(s.SubnetId)] = aws.ToString(s.AvailabilityZone)
 	}
+	return zoneOf, nil
+}
+
+// typeOfferings returns the availability zones in which EC2 offers each of
+// the instance types, as a set of offerings.
+func typeOfferings(ctx context.Context, c *awsx.Clients, types []string) (map[offering]bool, error) {
 	offerings, err := awsx.ListAll(ctx,
 		func(ctx context.Context, token *string) (*ec2.DescribeInstanceTypeOfferingsOutput, error) {
 			return c.EC2.DescribeInstanceTypeOfferings(ctx, &ec2.DescribeInstanceTypeOfferingsInput{
@@ -72,33 +103,33 @@ func InstanceTypeNotices(ctx context.Context, c *awsx.Clients, snap *fleet.Snaps
 	if err != nil {
 		return nil, err
 	}
-	offered := map[string]bool{}
+	offered := make(map[offering]bool, len(offerings))
 	for _, o := range offerings {
-		offered[string(o.InstanceType)+"\x00"+aws.ToString(o.Location)] = true
+		offered[offering{string(o.InstanceType), aws.ToString(o.Location)}] = true
 	}
-	var notices []string
-	for _, n := range targets {
-		var zones []string
-		for _, id := range n.Subnets {
-			if az := zoneOf[id]; az != "" {
-				zones = append(zones, az)
+	return offered, nil
+}
+
+// missingOfferings names each instance type of a nodegroup that EC2 does
+// not offer in a zone of its subnets, as "type in zone", by type and then
+// by zone. A subnet whose zone is not in zoneOf does not count.
+func missingOfferings(n fleet.Nodegroup, zoneOf map[string]string, offered map[offering]bool) []string {
+	var zones []string
+	for _, id := range n.Subnets {
+		if zone := zoneOf[id]; zone != "" {
+			zones = append(zones, zone)
+		}
+	}
+	zones = sortedSet(zones)
+	var missing []string
+	for _, instanceType := range sortedSet(n.InstanceTypes) {
+		for _, zone := range zones {
+			if !offered[offering{instanceType, zone}] {
+				missing = append(missing, instanceType+" in "+zone)
 			}
 		}
-		var missing []string
-		for _, t := range sortedSet(n.InstanceTypes) {
-			for _, az := range sortedSet(zones) {
-				if !offered[t+"\x00"+az] {
-					missing = append(missing, t+" in "+az)
-				}
-			}
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		notices = append(notices, "EC2 does not offer every instance type of nodegroup "+n.Name+" in each of its availability zones ("+
-			strings.Join(missing, ", ")+"); new nodes may fail to launch there. This checks the offering, and not the capacity that is free now")
 	}
-	return notices, nil
+	return missing
 }
 
 // sortedSet returns the distinct values of in, sorted.

@@ -38,12 +38,24 @@ func DefaultWait(k Kind) time.Duration {
 
 // The causes of a context that a budget ended. context.Cause returns one
 // of them, so a caller can tell a deadline from an interrupt.
+//
+// Each is a deadline: errors.Is(err, context.DeadlineExceeded) holds for
+// it, so a read that such a context ended is classified as a timeout and
+// not as an interrupt.
 var (
 	// ErrReadTimeout: the Read budget ran out.
-	ErrReadTimeout = errors.New("the --timeout budget ran out")
+	ErrReadTimeout error = timeoutError("the --timeout budget ran out")
 	// ErrWaitTimeout: the Wait budget ran out.
-	ErrWaitTimeout = errors.New("--wait-timeout passed")
+	ErrWaitTimeout error = timeoutError("--wait-timeout passed")
 )
+
+// timeoutError is the cause of a context that a budget ended.
+type timeoutError string
+
+func (e timeoutError) Error() string { return string(e) }
+
+// Is reports that a budget that ran out is a deadline that passed.
+func (e timeoutError) Is(target error) bool { return target == context.DeadlineExceeded }
 
 // finalPollGrace is how long after the deadline of a wait budget its
 // timer ends a call that hangs. The last poll of a wait is due at the
