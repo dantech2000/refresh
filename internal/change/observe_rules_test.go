@@ -115,8 +115,36 @@ func TestRoll_NodeObserverRecoversFromFailedReads(t *testing.T) {
 	}
 }
 
-// maxSnapshotErrors failed node reads in a row end the node view, with
-// one notice. The roll goes on.
+// After the notice the observer keeps trying, and the view comes back
+// when the node lists answer again.
+func TestRoll_NodeObserverComesBackAfterTheNotice(t *testing.T) {
+	e, _, req := listingObserver(t)
+	var (
+		mu            sync.Mutex
+		failing, lost bool
+	)
+	_, seen := watched(t, e, req, func(ev Event) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case ev.Kind == NodeProgress && lost:
+			return true
+		case ev.Kind == NodeProgress && !failing:
+			failing = true
+			e.world.SetFault(fleettest.KubeListNodes, fleettest.Fault{Deny: true})
+		case ev.Kind == Notice && strings.Contains(ev.Text, "without the node view"):
+			lost = true
+			e.world.SetFault(fleettest.KubeListNodes, fleettest.Fault{})
+		}
+		return false
+	})
+	if len(seen) != 1 {
+		t.Fatalf("notices = %+v, want the one that says the view is lost", seen)
+	}
+}
+
+// maxSnapshotErrors failed node reads in a row give one notice that the
+// node view is lost. The roll goes on.
 func TestRoll_NodeObserverGivesUpAfterFailedReadsInARow(t *testing.T) {
 	e, srv, req := listingObserver(t)
 	var (

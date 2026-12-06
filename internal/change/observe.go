@@ -27,8 +27,12 @@ const (
 	watchedSnapshotInterval = time.Second
 	listedSnapshotInterval  = 3 * time.Second
 	// maxSnapshotErrors is how many snapshots in a row may fail before
-	// the observer of a roll gives up.
+	// the observer of a roll says that the node view is lost.
 	maxSnapshotErrors = 5
+	// lostSnapshotInterval is the pause between two snapshots while the
+	// view is lost. A snapshot against a silent network takes its whole
+	// timeout, so the pause keeps the tries apart.
+	lostSnapshotInterval = 15 * time.Second
 )
 
 // observers returns the function that runs beside the wait of a batch,
@@ -177,9 +181,11 @@ func rollIdentity(s Step, startedAt time.Time) noderoll.Identity {
 }
 
 // observeNodes follows the nodes of one roll and reports each snapshot as
-// a NodeProgress event, until ctx ends. A failed attach, or
-// maxSnapshotErrors failed snapshots in a row, ends it with one notice:
-// the roll goes on without the view.
+// a NodeProgress event, until ctx ends. A failed attach ends it with one
+// notice: the roll goes on without the view. maxSnapshotErrors failed
+// snapshots in a row give the same notice, and the observer then tries
+// again every lostSnapshotInterval: a network that comes back brings the
+// view back.
 //
 // The pause between two snapshots is one second when the observer reads
 // from a watch, which costs no request, and the poll interval, at most
@@ -212,13 +218,16 @@ func observeNodes(ctx context.Context, d Deps, emit func(Event), kube kubernetes
 	failed := 0
 	for {
 		snap, err := obs.Snapshot(ctx)
+		wait := pause
 		switch {
 		case ctx.Err() != nil:
 			return
 		case err != nil:
-			if failed++; failed >= maxSnapshotErrors {
+			if failed++; failed == maxSnapshotErrors {
 				notice("could not read the nodes of nodegroup " + name + " any more; the roll goes on without the node view")
-				return
+			}
+			if failed >= maxSnapshotErrors {
+				wait = lostSnapshotInterval
 			}
 		default:
 			failed = 0
@@ -229,7 +238,7 @@ func observeNodes(ctx context.Context, d Deps, emit func(Event), kube kubernetes
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick(pause):
+		case <-tick(wait):
 		}
 	}
 }

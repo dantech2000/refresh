@@ -1061,7 +1061,7 @@ func TestKwokMidRollVerify(t *testing.T) {
 			// of a daemon set that cannot start on the new AMI. The gate
 			// before a roll counts such a pod (the Workloads check).
 			name:  "a system pod on a new node is not ready",
-			known: "the verification after a roll has no check of the system pods: a system pod that is not ready on a new node ends the run with exit code 0",
+			known: "REF-183: the verification after a roll has no check of the system pods: a system pod that is not ready on a new node ends the run with exit code 0",
 			build: func(c *cluster, m *midroll) func() map[string]midrollWant {
 				m.on.ending = func() {
 					c.addSystemPods("agent", web, 1, true)
@@ -1117,21 +1117,6 @@ func TestKwokMidRollVerify(t *testing.T) {
 func midrollMust(t *testing.T, name string, reproduce func() string) {
 	t.Helper()
 	t.Run(name, func(t *testing.T) {
-		if problem := reproduce(); problem != "" {
-			t.Error(problem)
-		}
-	})
-}
-
-// midrollKnownIssue runs a subtest that reproduces a known problem of
-// refresh. reproduce returns what is wrong, or "". The subtest is skipped
-// unless midrollKnown is set.
-func midrollKnownIssue(t *testing.T, name, known string, reproduce func() string) {
-	t.Helper()
-	t.Run(name, func(t *testing.T) {
-		if os.Getenv(midrollKnown) == "" {
-			t.Skip("known: " + known)
-		}
 		if problem := reproduce(); problem != "" {
 			t.Error(problem)
 		}
@@ -1246,7 +1231,7 @@ func TestKwokMidRollChaosSilence(t *testing.T) {
 		frozen time.Time
 		silent time.Duration
 		// back says that the panel drew a frame after the network came
-		// back. Only the reproduction of the known problem looks.
+		// back.
 		back bool
 	)
 	m.on = midrollHooks{
@@ -1267,9 +1252,6 @@ func TestKwokMidRollChaosSilence(t *testing.T) {
 				}
 			}
 			p.thaw()
-			if os.Getenv(midrollKnown) == "" {
-				return
-			}
 			// The network is back, and the roll is not over: one more
 			// node joins. A panel that came back would draw it.
 			m.c.addNodes(web, "web-5")
@@ -1318,13 +1300,12 @@ func TestKwokMidRollChaosSilence(t *testing.T) {
 	if last.replaced == last.desired {
 		t.Errorf("the last frame before the notice says that the roll ended, and the panel could not see it: %s", last)
 	}
-	midrollKnownIssue(t, "the node view comes back with the network",
-		"the observer of a roll stops for good after five failed snapshots: the panel stays down when the network is back", func() string {
-			if !back {
-				return "a node joined after the network came back, and stderr has no frame after the notice:\n" + res.stderr
-			}
-			return ""
-		})
+	midrollMust(t, "the node view comes back with the network", func() string {
+		if !back {
+			return "a node joined after the network came back, and stderr has no frame after the notice:\n" + res.stderr
+		}
+		return ""
+	})
 }
 
 // TestKwokMidRollChaosSilentVerification makes the network silent when the
