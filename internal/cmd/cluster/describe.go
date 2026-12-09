@@ -165,12 +165,12 @@ func describeView(doc apidoc.ClusterDescription) view.Description {
 	d := view.Description{
 		Title:    c.Name,
 		Status:   view.StatusOf(c.Status),
-		Label:    c.Status,
+		Label:    string(c.Status),
 		Subtitle: c.Region,
 		Failures: doc.Failures,
 	}
 	d.Sections = append(d.Sections, view.Section{Title: "OVERVIEW", Fields: []view.Field{
-		{Name: "status", Value: c.Status, Status: view.StatusOf(c.Status)},
+		{Name: "status", Value: string(c.Status), Status: view.StatusOf(c.Status)},
 		{Name: "version", Value: c.Version},
 		{Name: "platform version", Value: c.PlatformVersion},
 		{Name: "support", Value: supportLine(c.Support), Status: supportMark(c.Support)},
@@ -214,8 +214,8 @@ func networkSection(n *apidoc.Network) view.Section {
 func securitySection(s *apidoc.Security) view.Section {
 	return view.Section{Title: "SECURITY", Fields: []view.Field{
 		{Name: "role", Value: s.RoleARN},
-		{Name: "secrets encryption", Value: orText(s.KMSKeyARN, "no KMS key")},
-		{Name: "logging", Value: orText(strings.Join(s.LogTypes, ", "), "disabled")},
+		{Name: "secrets encryption", Value: cmp.Or(s.KMSKeyARN, "no KMS key")},
+		{Name: "logging", Value: cmp.Or(strings.Join(s.LogTypes, ", "), "disabled")},
 		{Name: "deletion protection", Value: enabled(s.DeletionProtection)},
 	}}
 }
@@ -339,9 +339,4 @@ func enabled(on bool) string {
 		return "enabled"
 	}
 	return "disabled"
-}
-
-// orText returns value, or other when value is empty.
-func orText(value, other string) string {
-	return cmp.Or(value, other)
 }

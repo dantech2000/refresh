@@ -41,15 +41,15 @@ func runAddons(snap *fleet.Snapshot, targets []string) Result {
 		switch a.Health() {
 		case apidoc.AddonHealthy:
 		case apidoc.AddonFailed:
-			state := a.Status
-			if state == "ACTIVE" {
+			state := string(a.Status)
+			if a.Status == apidoc.AddonStatusActive {
 				state += " with health issues"
 			}
 			warned = append(warned, name)
 			details = append(details, name+" is "+state+issueCodes(a.Issues)+"; the update will try to repair it")
 		default:
 			failed = append(failed, name)
-			details = append(details, name+" is "+a.Status+" and cannot be updated")
+			details = append(details, name+" is "+string(a.Status)+" and cannot be updated")
 		}
 	}
 	switch {

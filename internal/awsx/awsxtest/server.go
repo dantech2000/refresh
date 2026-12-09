@@ -395,7 +395,8 @@ func NewServer(w *fleettest.World) *Server {
 	// of them.
 	s := &Server{Handler: NewHandler(w), client: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: maxIdleConns, DialContext: dialNoLinger}}}
 	// The server speaks HTTP/1.1 and HTTP/2 without TLS. A program that
-	// reaches it by its URL, such as the old binary, gets HTTP/1.1.
+	// reaches it by its URL alone, such as a refresh binary that a test
+	// runs, gets HTTP/1.1.
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)

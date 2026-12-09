@@ -69,7 +69,7 @@ const (
 	// VerifyReport: Checks. The checks after a change.
 	VerifyReport EventKind = "VerifyReport"
 	// UpdatePolled: Step, Update. One for each poll of a wait.
-	UpdatePolled EventKind = "UpdateProgress"
+	UpdatePolled EventKind = "UpdatePolled"
 	// NodeProgress: Step, Nodes. The nodes of a roll, from the observer
 	// beside its wait.
 	NodeProgress EventKind = "NodeProgress"

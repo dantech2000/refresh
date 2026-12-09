@@ -30,8 +30,9 @@ func accessDenied() error {
 type planNodegroup struct {
 	name, version string
 	// status is ACTIVE when empty, and amiType AL2023 when empty.
-	status, amiType string
-	unread          bool
+	status  apidoc.NodegroupStatus
+	amiType string
+	unread  bool
 }
 
 // planWorld is a cluster for the planner tests, and the answers to what
@@ -39,10 +40,11 @@ type planNodegroup struct {
 // plans, as a run changes a real cluster, so that the second plan is
 // derived from the new state: that is how a run resumes.
 type planWorld struct {
-	name, version, status string
-	policy                string
-	autoMode              bool
-	nodegroups            []*planNodegroup
+	name, version string
+	status        apidoc.ClusterStatus
+	policy        string
+	autoMode      bool
+	nodegroups    []*planNodegroup
 	// addons has the installed version of each add-on.
 	addons map[string]string
 	// keepsCompat names the add-ons whose catalogue for a version also
@@ -151,13 +153,13 @@ func (w *planWorld) upgradeInsights(hop fleet.Version) insightsRead {
 	read := insightsRead{Insights: slices.Clone(w.insights), Err: w.insightsErr, RefreshErr: w.refreshErr, Refreshed: !w.preview}
 	has := slices.ContainsFunc(w.insights, func(i apidoc.Insight) bool { return i.KubernetesVersion == hop.String() })
 	if !w.strict && !has {
-		read.Insights = append(read.Insights, insightFor("Kubelet version skew", insightPassing, hop.String()))
+		read.Insights = append(read.Insights, insightFor("Kubelet version skew", apidoc.InsightStatusPassing, hop.String()))
 	}
 	return read
 }
 
 // insightFor returns an upgrade insight about a Kubernetes version.
-func insightFor(name, status, k8s string) apidoc.Insight {
+func insightFor(name string, status apidoc.InsightStatus, k8s string) apidoc.Insight {
 	return apidoc.Insight{ID: "id-" + name, Name: name, Category: "UPGRADE_READINESS", Status: status, KubernetesVersion: k8s}
 }
 
@@ -166,7 +168,7 @@ func insightFor(name, status, k8s string) apidoc.Insight {
 func (w *planWorld) snapshot() *fleet.Snapshot {
 	snap := &fleet.Snapshot{
 		Cluster: fleet.Cluster{
-			Name: w.name, Region: east, Status: cmp.Or(w.status, "ACTIVE"), Version: ver(w.version),
+			Name: w.name, Region: east, Status: cmp.Or(w.status, apidoc.ClusterStatusActive), Version: ver(w.version),
 			UpgradePolicy: w.policy, AutoMode: w.autoMode,
 		},
 		Have:      fleet.Have{Cluster: fleet.Collected, Nodegroups: fleet.Collected, Addons: fleet.Collected, Updates: fleet.Collected},
@@ -204,10 +206,11 @@ func (w *planWorld) upgradeInputs() upgradeReads {
 func (w *planWorld) upgrade(t *testing.T, to string, req UpgradeRequest) *ClusterPlan {
 	t.Helper()
 	req.Target, req.To = Target{Region: east, Cluster: w.name}, ver(to)
-	p, err := upgradePlan(w.snapshot(), req, w.upgradeInputs())
+	planner, err := newUpgradePlanner(w.snapshot(), req, w.upgradeInputs())
 	if err != nil {
-		t.Fatalf("upgradePlan to %s: %v", to, err)
+		t.Fatalf("newUpgradePlanner to %s: %v", to, err)
 	}
+	p := planner.finish()
 	if p.Kind != ClusterUpgrade || len(p.Clusters) != 1 || !p.At.Equal(w.now) {
 		t.Fatalf("plan = kind %s, %d clusters, at %s", p.Kind, len(p.Clusters), p.At)
 	}
@@ -250,9 +253,9 @@ func checkRefs(t *testing.T, cp *ClusterPlan) {
 func (w *planWorld) upgradeErr(t *testing.T, to string, req UpgradeRequest) error {
 	t.Helper()
 	req.Target, req.To = Target{Region: east, Cluster: w.name}, ver(to)
-	p, err := upgradePlan(w.snapshot(), req, w.upgradeInputs())
+	planner, err := newUpgradePlanner(w.snapshot(), req, w.upgradeInputs())
 	if err == nil {
-		t.Fatalf("upgradePlan to %s returned a plan: %v", to, stepLines(&p.Clusters[0]))
+		t.Fatalf("newUpgradePlanner to %s returned a plan: %v", to, stepLines(&planner.finish().Clusters[0]))
 	}
 	return err
 }

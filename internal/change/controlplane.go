@@ -43,12 +43,12 @@ func (r *runner) runControlPlane(cp *ClusterPlan, s Step, snap *fleet.Snapshot) 
 	if err != nil {
 		return r.unsent(cp, res, err)
 	}
-	if versionDone(kind, fresh.Version, s.To) && fresh.Status == clusterActive {
+	if versionDone(kind, fresh.Version, s.To) && apidoc.ClusterStatus(fresh.Status) == apidoc.ClusterStatusActive {
 		r.notice(fmt.Sprintf("the control plane of %s is at %s already; nothing was sent", cp.Cluster, fresh.Version))
 		res.Status = StepSkipped
 		return res
 	}
-	if fresh.Status == clusterUpdating {
+	if apidoc.ClusterStatus(fresh.Status) == apidoc.ClusterStatusUpdating {
 		// The gate of the phase decides whether the run waits for an
 		// update that it did not start.
 		insights, _ := r.gateInsights(cp, s, snap)
@@ -75,7 +75,7 @@ func (r *runner) runControlPlane(cp *ClusterPlan, s Step, snap *fleet.Snapshot) 
 		return r.unanswered(cp, res, err)
 	case id == "":
 		res.Status = StepInProgress
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonNotMonitored, "EKS accepted the update of the control plane of "+cp.Cluster+" and returned no update ID; it cannot be followed, and it may still be running")
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonNotMonitored, "EKS accepted the update of the control plane of "+cp.Cluster+" and returned no update ID; it cannot be followed, and it may still be running")
 		return res
 	}
 	// The update is accepted, and from here it is always followed: the
@@ -93,7 +93,7 @@ func (r *runner) runControlPlane(cp *ClusterPlan, s Step, snap *fleet.Snapshot) 
 		return r.waitFailed(ctx, cp, res, err)
 	case !versionDone(kind, settled.Version, s.To):
 		res.Status, res.FinishedAt = StepFailed, r.d.now()
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonUpdateFailed,
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUpdateFailed,
 			fmt.Sprintf("update %s reported Successful, but the control plane of %s reports version %s, not %s", id, cp.Cluster, orUnknown(settled.Version), s.To))
 		return res
 	}
@@ -145,7 +145,7 @@ func (r *runner) controlPlaneGate(cp *ClusterPlan, res StepResult, s Step, snap 
 		return res, true
 	}
 	res.Status = StepBlocked
-	res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown, blockerMessages(blockers)+"; the control plane of "+cp.Cluster+" was not changed")
+	res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, blockerMessages(blockers)+"; the control plane of "+cp.Cluster+" was not changed")
 	return res, false
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/kube/kubetest"
 )
@@ -106,7 +107,7 @@ func TestDescribe_CheckReadinessForbidden(t *testing.T) {
 	withKube(t, e)
 	e.World.SetScopedFault(fleettest.Scope{Service: "kube"}, fleettest.Fault{Deny: true})
 	err := e.Run(cmdutiltest.Context(t), "cluster", "describe", "prod", "--check-readiness", "-o", "json")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
 		t.Errorf("exit code = %d (%v), want 4", got, err)
 	}
 	if !strings.Contains(e.Out.String(), `"outcome": "Unreadable"`) || !strings.Contains(e.Err.String(), "listing nodes") {

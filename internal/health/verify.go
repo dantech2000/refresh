@@ -36,16 +36,6 @@ type Baseline struct {
 	Taken bool
 }
 
-// nodeKey is the identity of a node: its UID, which the API server gives
-// each node object once. A node without one, as some fakes make it, is
-// known by its name.
-func nodeKey(n *corev1.Node) string {
-	if n.UID != "" {
-		return "uid:" + string(n.UID)
-	}
-	return "name:" + n.Name
-}
-
 // TakeBaseline lists the nodes, with no selector, and the Pending pods, in
 // one wave. With a nil client it returns a baseline that is not taken.
 func TakeBaseline(ctx context.Context, kube kubernetes.Interface, cluster string) Baseline {
@@ -73,7 +63,7 @@ func TakeBaseline(ctx context.Context, kube kubernetes.Interface, cluster string
 	} else {
 		names = make(map[string]struct{}, len(nodes.Items))
 		for i := range nodes.Items {
-			b.Nodes[nodeKey(&nodes.Items[i])] = struct{}{}
+			b.Nodes[fleet.NodeKey(&nodes.Items[i])] = struct{}{}
 			names[nodes.Items[i].Name] = struct{}{}
 		}
 	}
@@ -190,7 +180,7 @@ func runNodegroupActive(in *Input, nodegroups []string) Result {
 		switch {
 		case !ok:
 			unread = append(unread, name)
-		case n.Status != "ACTIVE":
+		case n.Status != apidoc.NodegroupStatusActive:
 			issues = append(issues, finding{name: name, text: fmt.Sprintf("%s is %s", name, n.Status)})
 		default:
 			active = append(active, name)
@@ -274,11 +264,11 @@ func nodesUnreadAfterRoll(cluster string, err error) Result {
 func newNodeState(list *corev1.NodeList, nodegroups []string, base Baseline) (newNodes int, notReady []string) {
 	for i := range list.Items {
 		node := &list.Items[i]
-		if _, old := base.Nodes[nodeKey(node)]; old || !slices.Contains(nodegroups, node.Labels[labelNodegroup]) {
+		if _, old := base.Nodes[fleet.NodeKey(node)]; old || !slices.Contains(nodegroups, node.Labels[labelNodegroup]) {
 			continue
 		}
 		newNodes++
-		if !nodeReady(node) {
+		if !fleet.NodeReady(node) {
 			notReady = append(notReady, node.Name)
 		}
 	}

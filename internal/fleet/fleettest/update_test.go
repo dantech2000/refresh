@@ -764,7 +764,7 @@ func TestControlPlaneUpdateBlocksTheRest(t *testing.T) {
 
 func TestInsightsRefresh(t *testing.T) {
 	w := newWorld()
-	w.Edit(func(s *fleettest.State) { s.InsightsRefresh = time.Minute })
+	w.Edit(func(s *fleettest.State) { s.InsightsRefreshTime = time.Minute })
 	refresh := func() fleettest.RefreshStatus {
 		var out fleettest.RefreshStatus
 		w.View(func(s *fleettest.State) { out = s.Cluster(region, "prod").InsightsRefresh.Status })

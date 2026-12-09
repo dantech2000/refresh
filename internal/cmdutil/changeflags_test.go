@@ -59,7 +59,7 @@ func TestAddChangeFlags(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var f cmdutil.ChangeFlags
 			cmd := &cobra.Command{Use: "x"}
-			cmdutil.AddChangeFlags(cmd, &f, cmdutil.ChangeFlagOptions{Wait: 5 * time.Minute, WaitFor: "the change", NoWait: tt.noWait, Force: tt.force})
+			cmdutil.AddChangeFlags(cmd, &f, cmdutil.ChangeFlagOptions{Wait: 5 * time.Minute, WaitFor: "the change", Poll: 15 * time.Second, NoWait: tt.noWait, Force: tt.force})
 			for _, name := range shared {
 				if cmd.Flags().Lookup(name) == nil {
 					t.Errorf("no --%s", name)
@@ -71,7 +71,7 @@ func TestAddChangeFlags(t *testing.T) {
 			if got := cmd.Flags().Lookup("force") != nil; got != tt.force {
 				t.Errorf("--force registered = %v, want %v", got, tt.force)
 			}
-			if f.WaitTimeout != 5*time.Minute || f.PollInterval != cmdutil.DefaultPollInterval {
+			if f.WaitTimeout != 5*time.Minute || f.PollInterval != 15*time.Second {
 				t.Errorf("defaults = %s, %s; want 5m0s, 15s", f.WaitTimeout, f.PollInterval)
 			}
 		})

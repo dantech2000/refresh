@@ -18,6 +18,7 @@ import (
 	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/cmd/fleetcmd"
 	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
 	"github.com/dantech2000/refresh/internal/view"
@@ -26,7 +27,7 @@ import (
 // The insight categories and statuses that the flags accept.
 var (
 	categories      = []string{health.CategoryUpgradeReadiness, string(ekstypes.CategoryMisconfiguration), string(ekstypes.CategoryRollbackReadiness)}
-	insightStatuses = []string{"PASSING", "WARNING", "ERROR", "UNKNOWN"}
+	insightStatuses = []string{string(apidoc.InsightStatusPassing), string(apidoc.InsightStatusWarning), string(apidoc.InsightStatusError), string(apidoc.InsightStatusUnknown)}
 )
 
 // shortInsightID is how many characters of an insight ID the table shows,
@@ -124,7 +125,7 @@ func (o *upgradeCheckOptions) complete(args []string) error {
 	for i, s := range o.statuses {
 		o.statuses[i] = strings.ToUpper(strings.TrimSpace(s))
 	}
-	if slices.Contains(o.statuses, "PASSING") {
+	if slices.Contains(o.statuses, string(apidoc.InsightStatusPassing)) {
 		o.showPassing = true
 	}
 	o.insight = strings.TrimSpace(o.insight)
@@ -177,7 +178,7 @@ func rollbackDoc(report health.ReadinessReport) *apidoc.Rollback {
 	}
 	rollback := &apidoc.Rollback{PreviousVersion: window.PreviousVersion.String(), UpgradedAt: window.UpgradedAt, AvailableUntil: window.AvailableUntil}
 	if report.RollbackInsights != nil {
-		rollback.Insights = countInsights(report.RollbackInsights)
+		rollback.Insights = new(apidoc.CountInsights(report.RollbackInsights))
 	}
 	return rollback
 }
@@ -199,10 +200,10 @@ func (o *upgradeCheckOptions) document(report health.ReadinessReport, rollback *
 		doc.InsightsEvaluated = new(len(report.Insights) > 0)
 	}
 	for _, in := range report.Insights {
-		if len(o.statuses) > 0 && !slices.Contains(o.statuses, in.Status) {
+		if len(o.statuses) > 0 && !slices.Contains(o.statuses, string(in.Status)) {
 			continue
 		}
-		if !o.showPassing && in.Status == string(ekstypes.InsightStatusValuePassing) {
+		if !o.showPassing && in.Status == apidoc.InsightStatusPassing {
 			continue
 		}
 		doc.Insights = append(doc.Insights, in)
@@ -223,7 +224,7 @@ func skewOf(snap *fleet.Snapshot) *apidoc.Skew {
 			row.Version = n.Version.String()
 			if minors := snap.Cluster.Version.Minor - n.Version.Minor; !n.Version.IsZero() && minors > 0 {
 				row.MinorsBehind = minors
-				row.AtSkewLimit = minors >= 3
+				row.AtSkewLimit = minors >= fleet.KubeletSkew
 			}
 		}
 		skew.Nodegroups = append(skew.Nodegroups, row)
@@ -242,25 +243,6 @@ func skewOf(snap *fleet.Snapshot) *apidoc.Skew {
 	return skew
 }
 
-// countInsights counts insights by status. A status this build does not
-// know counts as unknown, as EKS treats it.
-func countInsights(insights []apidoc.Insight) *apidoc.InsightCounts {
-	c := &apidoc.InsightCounts{}
-	for _, in := range insights {
-		switch in.Status {
-		case "PASSING":
-			c.Passing++
-		case "WARNING":
-			c.Warning++
-		case "ERROR":
-			c.Error++
-		default:
-			c.Unknown++
-		}
-	}
-	return c
-}
-
 // exit returns the exit error of the report: the verdict, or 4 for a
 // document with failures, whichever is higher. The message names the
 // verdict and the failures both. --exit-zero drops it.
@@ -270,23 +252,23 @@ func (o *upgradeCheckOptions) exit(doc apidoc.UpgradeCheck) error {
 	}
 	reasons := strings.Join(doc.Reasons, "; ")
 	var verdict string
-	code := cmdutil.ExitOK
+	code := exitcode.OK
 	switch doc.Readiness {
 	case apidoc.ReadinessBlocked:
-		verdict, code = "upgrade blocked: "+reasons, cmdutil.ExitBlocked
+		verdict, code = "upgrade blocked: "+reasons, exitcode.Blocked
 	case apidoc.ReadinessReview:
-		verdict, code = "upgrade needs review: "+reasons, cmdutil.ExitNeedsAttention
+		verdict, code = "upgrade needs review: "+reasons, exitcode.NeedsAttention
 	case apidoc.ReadinessIncomplete:
-		verdict, code = "upgrade check incomplete: "+reasons, cmdutil.ExitIncomplete
+		verdict, code = "upgrade check incomplete: "+reasons, exitcode.Incomplete
 	}
 	if incomplete := cmdutil.IncompleteError(doc.Failures); incomplete != nil {
 		msg := incomplete.Error()
 		if verdict != "" {
 			msg = verdict + "; " + msg
 		}
-		return &cmdutil.ExitError{Code: cmdutil.ExitIncomplete, Err: errors.New(msg)}
+		return &cmdutil.ExitError{Code: exitcode.Incomplete, Err: errors.New(msg)}
 	}
-	if code == cmdutil.ExitOK {
+	if code == exitcode.OK {
 		return nil
 	}
 	return &cmdutil.ExitError{Code: code, Err: errors.New(verdict + " (pass --exit-zero to report only)")}
@@ -316,12 +298,12 @@ func (o *upgradeCheckOptions) describeInsight(ctx context.Context, clients *awsx
 		return nil
 	}
 	switch doc.Insight.Status {
-	case "PASSING":
+	case apidoc.InsightStatusPassing:
 		return nil
-	case "WARNING":
-		return &cmdutil.ExitError{Code: cmdutil.ExitNeedsAttention, Err: fmt.Errorf("insight %q is WARNING (pass --exit-zero to report only)", doc.Insight.Name)}
+	case apidoc.InsightStatusWarning:
+		return &cmdutil.ExitError{Code: exitcode.NeedsAttention, Err: fmt.Errorf("insight %q is WARNING (pass --exit-zero to report only)", doc.Insight.Name)}
 	}
-	return &cmdutil.ExitError{Code: cmdutil.ExitBlocked, Err: fmt.Errorf("insight %q is %s, which blocks the upgrade (pass --exit-zero to report only)", doc.Insight.Name, doc.Insight.Status)}
+	return &cmdutil.ExitError{Code: exitcode.Blocked, Err: fmt.Errorf("insight %q is %s, which blocks the upgrade (pass --exit-zero to report only)", doc.Insight.Name, doc.Insight.Status)}
 }
 
 // resolveInsightID returns the full ID for --insight: the value itself
@@ -459,7 +441,7 @@ func insightsSection(doc apidoc.UpgradeCheck) view.Section {
 	for _, in := range doc.Insights {
 		s.Items = append(s.Items, view.Item{Name: shortID(in.ID), Fields: []view.Field{
 			{Name: "insight", Value: in.Name},
-			{Name: "status", Value: in.Status, Status: view.InsightStatus(in.Status)},
+			{Name: "status", Value: string(in.Status), Status: view.InsightStatus(in.Status)},
 			{Name: "version", Value: in.KubernetesVersion},
 		}})
 	}
@@ -507,7 +489,7 @@ func skewSections(skew *apidoc.Skew) (nodegroups, addons view.Section) {
 		}
 		addons.Items = append(addons.Items, view.Item{Name: a.Name, Fields: []view.Field{
 			{Name: "installed", Value: view.OrUnknown(a.Incomplete, a.Version)},
-			{Name: "latest", Value: orText(a.Latest, "none published")},
+			{Name: "latest", Value: cmp.Or(a.Latest, "none published")},
 			{Name: "state", Value: state, Status: st},
 		}})
 	}
@@ -543,7 +525,7 @@ func shortID(id string) string {
 // insightView returns the table and plain form of one insight.
 func insightView(doc apidoc.InsightDescription) view.Description {
 	in := doc.Insight
-	d := view.Description{Title: in.Name, Status: view.InsightStatus(in.Status), Label: in.Status, Subtitle: doc.Cluster + " in " + doc.Region, Failures: doc.Failures}
+	d := view.Description{Title: in.Name, Status: view.InsightStatus(in.Status), Label: string(in.Status), Subtitle: doc.Cluster + " in " + doc.Region, Failures: doc.Failures}
 	d.Sections = append(d.Sections, view.Section{Title: "INSIGHT", Fields: []view.Field{
 		{Name: "id", Value: in.ID},
 		{Name: "category", Value: in.Category},

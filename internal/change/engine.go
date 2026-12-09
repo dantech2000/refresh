@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
-
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet"
@@ -249,7 +247,7 @@ func (r *runner) phaseBusy(cp *ClusterPlan, res StepResult, snap *fleet.Snapshot
 		}
 	}
 	res.Status = StepBlocked
-	res.Failure = r.stepFailure(cp, res, reason, strings.Join(parts, "; "))
+	res.Failure = stepFailure(cp.Target, res, reason, strings.Join(parts, "; "))
 	return res, true
 }
 
@@ -297,7 +295,7 @@ func rederiveControlPlane(kind Kind, s *Step, snap *fleet.Snapshot) {
 	switch {
 	case versionDone(kind, snap.Cluster.Version.String(), s.To):
 		s.Action, s.Reason = Skip, AlreadyAtTarget
-	case snap.Cluster.Status == clusterUpdating:
+	case snap.Cluster.Status == apidoc.ClusterStatusUpdating:
 		s.Action, s.Reason = Attach, InFlight
 	default:
 		s.Action = Submit
@@ -318,7 +316,7 @@ func rederiveAddon(kind Kind, s *Step, snap *fleet.Snapshot) {
 	switch {
 	case addon.State != fleet.Collected:
 		// The fresh read of the step decides.
-	case addon.Status == "CREATING" || addon.Status == "UPDATING":
+	case addon.Status == apidoc.AddonStatusCreating || addon.Status == apidoc.AddonStatusUpdating:
 		s.Action, s.Reason = Attach, InFlight
 	case bad != nil:
 		// A version that does not parse: the fresh read of the
@@ -354,7 +352,7 @@ func rederiveNodegroup(kind Kind, s *Step, snap *fleet.Snapshot) {
 		s.Action, s.Reason = Verify, Unsettled
 	case atGoal:
 		s.Action, s.Reason = Skip, AlreadyAtTarget
-	case nodegroup.Status == nodegroupUpdating:
+	case nodegroup.Status == apidoc.NodegroupStatusUpdating:
 		s.Action, s.Reason = Attach, InFlight
 	default:
 		s.Action = Submit
@@ -373,7 +371,7 @@ func (r *runner) runEngineStep(cp *ClusterPlan, ph Phase, s Step, snap *fleet.Sn
 		return r.runEngineNodegroup(cp, ph, s)
 	}
 	res = StepResult{Ref: s.Ref, Status: StepFailed}
-	res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown, "this build cannot run a "+string(s.Ref.Kind)+" step")
+	res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, "this build cannot run a "+string(s.Ref.Kind)+" step")
 	return res, false
 }
 
@@ -611,10 +609,10 @@ func (r *runner) resumeHint(res Result) string {
 // ACTIVE is done, and a cluster that is FAILED or DELETING never becomes
 // ACTIVE.
 func clusterSettled(s settledResource) (bool, error) {
-	switch s.Status {
-	case string(ekstypes.ClusterStatusActive):
+	switch apidoc.ClusterStatus(s.Status) {
+	case apidoc.ClusterStatusActive:
 		return true, nil
-	case string(ekstypes.ClusterStatusFailed), string(ekstypes.ClusterStatusDeleting):
+	case apidoc.ClusterStatusFailed, apidoc.ClusterStatusDeleting:
 		return false, fmt.Errorf("the cluster is %s; it will not become ACTIVE", s.Status)
 	}
 	return false, nil
@@ -624,5 +622,6 @@ func clusterSettled(s settledResource) (bool, error) {
 // changing: any status but UPDATING and CREATING ends it, and the caller
 // judges the version first and the status second.
 func nodegroupSettled(s settledResource) (bool, error) {
-	return s.Status != string(ekstypes.NodegroupStatusUpdating) && s.Status != string(ekstypes.NodegroupStatusCreating), nil
+	status := apidoc.NodegroupStatus(s.Status)
+	return status != apidoc.NodegroupStatusUpdating && status != apidoc.NodegroupStatusCreating, nil
 }

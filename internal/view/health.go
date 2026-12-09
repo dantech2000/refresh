@@ -37,13 +37,13 @@ func ReadinessStatus(r apidoc.Readiness) Status {
 
 // InsightStatus returns the status that draws the status of an EKS
 // insight: PASSING, WARNING, ERROR, or another value, which is unknown.
-func InsightStatus(status string) Status {
+func InsightStatus(status apidoc.InsightStatus) Status {
 	switch status {
-	case "PASSING":
+	case apidoc.InsightStatusPassing:
 		return Healthy
-	case "WARNING":
+	case apidoc.InsightStatusWarning:
 		return Warn
-	case "ERROR":
+	case apidoc.InsightStatusError:
 		return Fail
 	}
 	return Unknown

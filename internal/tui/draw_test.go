@@ -120,3 +120,12 @@ func TestRenderWithoutColorIsPlain(t *testing.T) {
 		t.Errorf("256 colors: %q", got)
 	}
 }
+
+// Plain returns the line's text without styles.
+func (l Line) Plain() string {
+	var b strings.Builder
+	for _, s := range l {
+		b.WriteString(s.Text)
+	}
+	return b.String()
+}

@@ -226,13 +226,14 @@ func TestPlanUpgrade_FollowUpsKeepExclusionsAndTarget(t *testing.T) {
 	w.addons = map[string]string{"vpc-cni": latestFor("1.31"), "kube-proxy": latestFor("1.31")}
 	in := w.upgradeInputs()
 	in.Command = FollowUp{Prefix: "refresh --profile 'prod admin' --region eu-west-1", Suffix: "--kube-context prod-ctx"}
-	p, err := upgradePlan(w.snapshot(), UpgradeRequest{
+	planner, err := newUpgradePlanner(w.snapshot(), UpgradeRequest{
 		Target: Target{Region: east, Cluster: w.name}, To: ver("1.32"),
 		Only: []Part{PartControlPlane}, SkipAddons: []string{"kube-proxy"}, SkipNodegroups: []string{"protected"},
 	}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
+	p := planner.finish()
 	notices := strings.Join(p.Clusters[0].Notices, "\n")
 	for _, want := range []string{
 		"refresh --profile 'prod admin' --region eu-west-1 cluster upgrade prod-east --to 1.32 --only addons --skip-addon kube-proxy --skip-nodegroup protected --kube-context prod-ctx",

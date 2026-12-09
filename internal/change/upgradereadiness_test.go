@@ -21,8 +21,8 @@ func oneHopWorld(insights ...apidoc.Insight) *planWorld {
 // hop after the live version, for a real run and for the preview of a dry
 // run.
 func TestPlanUpgrade_Readiness(t *testing.T) {
-	skew := insightFor("Kubelet version skew", insightPassing, "1.32")
-	apis := func(status string) apidoc.Insight {
+	skew := insightFor("Kubelet version skew", apidoc.InsightStatusPassing, "1.32")
+	apis := func(status apidoc.InsightStatus) apidoc.Insight {
 		return insightFor("Deprecated APIs removed in 1.32", status, "1.32")
 	}
 	tests := []struct {
@@ -38,7 +38,7 @@ func TestPlanUpgrade_Readiness(t *testing.T) {
 		// calls is how often the planner asked for the insights.
 		calls int
 	}{
-		{name: "passing insights", insights: []apidoc.Insight{skew, apis(insightPassing)}, calls: 1},
+		{name: "passing insights", insights: []apidoc.Insight{skew, apis(apidoc.InsightStatusPassing)}, calls: 1},
 		{
 			// EKS evaluates the insights about once a day, so right after
 			// a control-plane hop the next minor version often has none.
@@ -47,7 +47,7 @@ func TestPlanUpgrade_Readiness(t *testing.T) {
 			kind: BlockerNotReady, text: []string{"insights for 1.32 not available yet", "--skip-insights-check"},
 		},
 		{
-			name: "an insight for another version is none for this hop", insights: []apidoc.Insight{insightFor("Old", insightError, "1.31")}, calls: 1,
+			name: "an insight for another version is none for this hop", insights: []apidoc.Insight{insightFor("Old", apidoc.InsightStatusError, "1.31")}, calls: 1,
 			kind: BlockerNotReady, text: []string{"insights for 1.32 not available yet"},
 		},
 		{
@@ -66,11 +66,11 @@ func TestPlanUpgrade_Readiness(t *testing.T) {
 			kind: BlockerUnread, text: []string{"could not read cluster insights for 1.32", "AccessDeniedException"}, failures: 1,
 		},
 		{
-			name: "an UNKNOWN insight", insights: []apidoc.Insight{insightFor("Kubelet version skew", "UNKNOWN", "1.32"), apis(insightPassing)}, calls: 1,
+			name: "an UNKNOWN insight", insights: []apidoc.Insight{insightFor("Kubelet version skew", "UNKNOWN", "1.32"), apis(apidoc.InsightStatusPassing)}, calls: 1,
 			kind: BlockerNotReady, text: []string{"UNKNOWN", "Kubelet version skew", "--skip-insights-check"},
 		},
 		{
-			name: "an ERROR insight and an UNKNOWN one", insights: []apidoc.Insight{insightFor("Kubelet version skew", "UNKNOWN", "1.32"), apis(insightError)}, calls: 1,
+			name: "an ERROR insight and an UNKNOWN one", insights: []apidoc.Insight{insightFor("Kubelet version skew", "UNKNOWN", "1.32"), apis(apidoc.InsightStatusError)}, calls: 1,
 			kind: BlockerNotReady, text: []string{"1 blocking insight(s): Deprecated APIs removed in 1.32; 1 insight(s) with UNKNOWN status"},
 		},
 		{
@@ -90,9 +90,9 @@ func TestPlanUpgrade_Readiness(t *testing.T) {
 			name: "preview: an UNKNOWN insight", insights: []apidoc.Insight{apis("UNKNOWN")}, edit: func(w *planWorld) { w.preview = true }, calls: 1,
 			text: []string{"UNKNOWN", "a real run will refresh them"},
 		},
-		{name: "preview: a passing insight", insights: []apidoc.Insight{apis(insightPassing)}, edit: func(w *planWorld) { w.preview = true }, calls: 1},
+		{name: "preview: a passing insight", insights: []apidoc.Insight{apis(apidoc.InsightStatusPassing)}, edit: func(w *planWorld) { w.preview = true }, calls: 1},
 		{
-			name: "preview: an ERROR insight still blocks", insights: []apidoc.Insight{apis(insightError)}, edit: func(w *planWorld) { w.preview = true }, calls: 1,
+			name: "preview: an ERROR insight still blocks", insights: []apidoc.Insight{apis(apidoc.InsightStatusError)}, edit: func(w *planWorld) { w.preview = true }, calls: 1,
 			kind: BlockerNotReady, text: []string{"1 blocking insight(s): Deprecated APIs removed in 1.32"},
 		},
 		{
@@ -175,7 +175,7 @@ func TestHopReadiness_BlocksLaterHop(t *testing.T) {
 	}
 
 	w.apply(&ClusterPlan{Phases: hopOf(cp, "1.32")}, nil)
-	w.insights = []apidoc.Insight{insightFor("Deprecated APIs removed in 1.33", insightError, "1.33")}
+	w.insights = []apidoc.Insight{insightFor("Deprecated APIs removed in 1.33", apidoc.InsightStatusError, "1.33")}
 	r := readinessForHop(w.snapshot(), ver("1.33"), false, w.upgradeInsights)
 	if r.Blocker == nil || r.Blocker.Kind != BlockerNotReady || !strings.Contains(r.Blocker.Message, "Deprecated APIs removed in 1.33") {
 		t.Fatalf("readiness of 1.33 = %+v, want the blocking insight named", r)
@@ -197,7 +197,7 @@ func TestHopReadiness_LaterHopWithoutInsightsBlocks(t *testing.T) {
 	w := newPlanWorld()
 	w.strict = true
 	// Only 1.32 was ever evaluated.
-	w.insights = []apidoc.Insight{insightFor("Kubelet version skew", insightPassing, "1.32")}
+	w.insights = []apidoc.Insight{insightFor("Kubelet version skew", apidoc.InsightStatusPassing, "1.32")}
 	cp := w.upgrade(t, "1.33", UpgradeRequest{})
 	if len(cp.Blockers) > 0 {
 		t.Fatalf("the plan is blocked: %s", blockerText(cp))

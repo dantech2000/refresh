@@ -46,18 +46,7 @@ func (s *Snapshot) ClusterDoc() apidoc.Cluster {
 	if s.Have.VPC == Collected {
 		doc.Network.VPCCIDR = c.Network.VPCCIDR
 	}
-	if s.Have.Support == Collected {
-		doc.Support = &apidoc.Support{
-			Tier:          c.Support.Tier,
-			StandardUntil: c.Support.StandardEnd,
-			ExtendedUntil: c.Support.ExtendedEnd,
-			DaysRemaining: c.Support.DaysRemaining,
-			AutoUpgrade:   c.Support.AutoUpgrade,
-			BuiltIn:       c.Support.BuiltIn,
-
-			ExtendedSupportPremiumUSDPerHour: c.Support.PremiumUSDPerHour,
-		}
-	}
+	doc.Support = s.SupportDoc()
 	if s.Have.Compute == Collected {
 		doc.Compute = c.Compute
 	}
@@ -68,6 +57,25 @@ func (s *Snapshot) ClusterDoc() apidoc.Cluster {
 		DeletionProtection: c.Security.DeletionProtection,
 	}
 	return doc
+}
+
+// SupportDoc returns the support of the cluster as a document, or nil when
+// it was not read.
+func (s *Snapshot) SupportDoc() *apidoc.Support {
+	if s.Have.Support != Collected {
+		return nil
+	}
+	c := s.Cluster.Support
+	return &apidoc.Support{
+		Tier:          c.Tier,
+		StandardUntil: c.StandardEnd,
+		ExtendedUntil: c.ExtendedEnd,
+		DaysRemaining: c.DaysRemaining,
+		AutoUpgrade:   c.AutoUpgrade,
+		BuiltIn:       c.BuiltIn,
+
+		ExtendedSupportPremiumUSDPerHour: c.PremiumUSDPerHour,
+	}
 }
 
 // list returns s, or an empty list when s is nil. The SDK returns nil for

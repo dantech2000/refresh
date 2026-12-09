@@ -113,7 +113,7 @@ func TestInsightsRefresh_WaitsOutAScheduledRefresh(t *testing.T) {
 // A start that is refused because a refresh runs already follows that
 // refresh, and sends no second start.
 func TestInsightsRefresh_FollowsARefreshAlreadyRunning(t *testing.T) {
-	world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefresh = time.Minute })
+	world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefreshTime = time.Minute })
 	e := newEnv(t, world)
 	if err := world.StartInsightsRefresh(east, "prod"); err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func refreshOnce(ctx context.Context, e *env) error {
 // refusal: when it does not end in time, the error is the timeout and not
 // the refused start.
 func TestInsightsRefresh_AdoptedRefreshClearsTheRefusal(t *testing.T) {
-	world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefresh = time.Hour })
+	world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefreshTime = time.Hour })
 	e := newEnv(t, world)
 	refuseStart(world, codeInvalidRequest)
 	hideRefresh(world)
@@ -194,7 +194,7 @@ func TestInsightsRefresh_ErrorText(t *testing.T) {
 		}
 	})
 	t.Run("the context of the caller ends", func(t *testing.T) {
-		world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefresh = time.Hour })
+		world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefreshTime = time.Hour })
 		e := newEnv(t, world)
 		ctx, cancel := context.WithCancel(testContext(t))
 		defer cancel()
@@ -351,7 +351,7 @@ func TestInsightsRefresh_ContextEndsDuringTheRefresh(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefresh = time.Hour })
+			world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefreshTime = time.Hour })
 			e := newEnv(t, world)
 			ctx, cancel := context.WithCancelCause(testContext(t))
 			defer cancel(nil)
@@ -619,7 +619,7 @@ func TestInsightsRefresh_FirstPollWaitsAndThrottlingIsQuiet(t *testing.T) {
 // poll that fails, and the error says why. The wait does not poll on to
 // its limit.
 func TestInsightsRefresh_CredentialsFail(t *testing.T) {
-	world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefresh = time.Hour })
+	world := engineWorld(func(s *fleettest.State, _ *fleettest.Cluster) { s.InsightsRefreshTime = time.Hour })
 	e, creds := newExpiringEnv(t, world)
 	e.onRequest(fleettest.EKSStartInsightsRefresh, func(int) { creds.expired.Store(true) })
 	err := refreshOnce(testContext(t), e)

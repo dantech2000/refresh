@@ -442,7 +442,7 @@ func TestPlanUpgrade_UnsettledNodegroupAtTargetIsVerified(t *testing.T) {
 	for _, status := range []string{"DEGRADED", "UPDATING", "CREATING"} {
 		t.Run(status, func(t *testing.T) {
 			w := resumeWorld()
-			w.nodegroup("workers-a").status = status
+			w.nodegroup("workers-a").status = apidoc.NodegroupStatus(status)
 			cp := w.upgrade(t, "1.32", UpgradeRequest{})
 			a := findStep(t, cp, "1.32", StepNodegroup, "workers-a")
 			if a.Action != Verify || a.Reason != Unsettled || a.From != "1.32" || a.To != "1.32" {

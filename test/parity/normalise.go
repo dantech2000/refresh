@@ -57,7 +57,7 @@ func (n *normaliser) mutation(r awsxtest.Request, target, outcome string) *Mutat
 	for _, key := range targetKeys {
 		delete(m.Payload, key)
 	}
-	if t, ok := m.Payload["clientRequestToken"].(string); ok {
+	if t, ok := m.Payload["clientRequestToken"].(string); ok && t != "" {
 		m.Payload["clientRequestToken"] = n.token(t)
 	}
 	switch {
@@ -77,8 +77,13 @@ var timestamp = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+
 const window = 30 * 24 * time.Hour
 
 func (n *normaliser) text(s string) string {
-	s = strings.ReplaceAll(s, n.url, "http://fake")
-	s = strings.ReplaceAll(s, n.dir, "$DIR")
+	// An empty key would match between every two characters.
+	if n.url != "" {
+		s = strings.ReplaceAll(s, n.url, "http://fake")
+	}
+	if n.dir != "" {
+		s = strings.ReplaceAll(s, n.dir, "$DIR")
+	}
 	// Longest first, so a token that contains another is replaced whole.
 	tokens := slices.SortedFunc(maps.Keys(n.tokens), func(a, b string) int { return len(b) - len(a) })
 	for _, t := range tokens {

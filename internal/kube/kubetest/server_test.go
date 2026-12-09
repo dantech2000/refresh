@@ -256,6 +256,9 @@ func TestErrors(t *testing.T) {
 	if _, err := client.CoreV1().Pods("").List(ctx, metav1.ListOptions{FieldSelector: "spec.hostNetwork=true"}); !apierrors.IsBadRequest(err) {
 		t.Errorf("a field selector the server does not know returned %v, want BadRequest", err)
 	}
+	if _, err := client.CoreV1().Pods("no-such-namespace").List(ctx, metav1.ListOptions{FieldSelector: "spec.hostNetwork=true"}); !apierrors.IsBadRequest(err) {
+		t.Errorf("a field selector the server does not know, on a selection with no item, returned %v, want BadRequest", err)
+	}
 	if _, err := client.CoreV1().ConfigMaps("default").List(ctx, metav1.ListOptions{}); !apierrors.IsNotFound(err) {
 		t.Errorf("a resource the server does not serve returned %v, want NotFound", err)
 	}
@@ -266,6 +269,7 @@ func TestErrors(t *testing.T) {
 	want := []string{
 		"kube:ListPodDisruptionBudgets: Forbidden",
 		"kube:ListNodes: Unauthorized",
+		"kube:ListPods: BadRequest",
 		"kube:ListPods: BadRequest",
 		"kube:ListNamespaces: default kube-node-lease kube-public kube-system",
 	}

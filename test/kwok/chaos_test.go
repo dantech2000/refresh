@@ -19,6 +19,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/noderoll"
 )
@@ -149,7 +150,7 @@ func TestKwokChaosGate(t *testing.T) {
 				if got.rolls != 0 {
 					t.Errorf("the roll started: %d UpdateNodegroupVersion requests while a budget blocks the drain\nstderr:\n%s", got.rolls, got.stderr)
 				}
-				if got.exit == cmdutil.ExitOK {
+				if got.exit == exitcode.OK {
 					t.Errorf("exit code 0 while a budget blocks the drain\nstderr:\n%s", got.stderr)
 				}
 				accepted := tt.closed && command == "dry run with --yes"
@@ -159,8 +160,8 @@ func TestKwokChaosGate(t *testing.T) {
 				case !accepted && got.gate != nil && got.gate.Decision == apidoc.GateGo:
 					t.Errorf("the gate says Go while a budget blocks the drain: %+v", got.gate.Checks)
 				}
-				if tt.exact && got.exit != cmdutil.ExitBlocked {
-					t.Errorf("exit code = %d, want %d: the fault loses no answer\nstderr:\n%s", got.exit, cmdutil.ExitBlocked, got.stderr)
+				if tt.exact && got.exit != exitcode.Blocked {
+					t.Errorf("exit code = %d, want %d: the fault loses no answer\nstderr:\n%s", got.exit, exitcode.Blocked, got.stderr)
 				}
 			})
 		}
@@ -214,8 +215,8 @@ func TestKwokChaosChurn(t *testing.T) {
 			}
 		}
 		switch {
-		case drain.Outcome == apidoc.HealthPass && exit == cmdutil.ExitOK:
-		case drain.Outcome == apidoc.HealthFail && exit == cmdutil.ExitBlocked:
+		case drain.Outcome == apidoc.HealthPass && exit == exitcode.OK:
+		case drain.Outcome == apidoc.HealthFail && exit == exitcode.Blocked:
 		default:
 			t.Errorf("exit code %d with the gate %s %q and DrainBlockers %s %q", exit, got.Gate.Decision, got.Gate.Reasons, drain.Outcome, drain.Message)
 		}

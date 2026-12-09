@@ -32,7 +32,7 @@ func TestAddonHealth(t *testing.T) {
 		{status: "SOMETHING_NEW", issues: issue, want: apidoc.AddonUnknown},
 	}
 	for _, tt := range tests {
-		a := Addon{Name: "coredns", State: Collected, Status: tt.status, Issues: tt.issues}
+		a := Addon{Name: "coredns", State: Collected, Status: apidoc.AddonStatus(tt.status), Issues: tt.issues}
 		if got := a.Health(); got != tt.want {
 			t.Errorf("status %q with %d issue(s): health = %s, want %s", tt.status, len(tt.issues), got, tt.want)
 		}

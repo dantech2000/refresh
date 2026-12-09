@@ -9,8 +9,8 @@ import (
 
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmd/root"
-	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/kube/kubetest"
 )
@@ -91,8 +91,8 @@ func TestUpdate_DowngradeWarningComesOnceBeforeTheQuestion(t *testing.T) {
 		exit    int
 		updates []string
 	}{
-		{"y\n", cmdutil.ExitOK, []string{"vpc-cni"}},
-		{"n\n", cmdutil.ExitFailure, nil},
+		{"y\n", exitcode.OK, []string{"vpc-cni"}},
+		{"n\n", exitcode.Failure, nil},
 	} {
 		t.Run(strings.TrimSpace(tt.answer), func(t *testing.T) {
 			tc := updateCase{

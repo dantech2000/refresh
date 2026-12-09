@@ -22,7 +22,7 @@ const completionTimeout = 3 * time.Second
 // name another way.
 
 // lister returns the names to offer, from one list call.
-type lister func(ctx context.Context, fetcher *fleet.Fetcher, c *awsx.Clients) ([]string, error)
+type lister func(fetcher *fleet.Fetcher, ctx context.Context, c *awsx.Clients) ([]string, error)
 
 // complete returns the completion function for the names that list
 // returns. It offers nothing once the command line has most arguments; a
@@ -48,7 +48,7 @@ func complete(f *cmdutil.Factory, most int, list lister) cobra.CompletionFunc {
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
-		names, err := list(ctx, &fleet.Fetcher{}, clients)
+		names, err := list(&fleet.Fetcher{}, ctx, clients)
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
@@ -57,23 +57,18 @@ func complete(f *cmdutil.Factory, most int, list lister) cobra.CompletionFunc {
 	}
 }
 
-// clusters lists the clusters of the region of the run.
-func clusters(ctx context.Context, fetcher *fleet.Fetcher, c *awsx.Clients) ([]string, error) {
-	return fetcher.Clusters(ctx, c)
-}
-
 // CompleteClusters returns the completion function for a cluster name: the
 // clusters of the region of the run. As the completion of an argument it
 // offers names for the first argument only.
 func CompleteClusters(f *cmdutil.Factory) cobra.CompletionFunc {
-	return complete(f, 1, clusters)
+	return complete(f, 1, (*fleet.Fetcher).Clusters)
 }
 
 // RegisterClusterFlagCompletion completes the value of -c/--cluster with
 // the clusters of the region of the run.
 func RegisterClusterFlagCompletion(cmd *cobra.Command, f *cmdutil.Factory) {
 	// The flag exists: the command added it before this call.
-	_ = cmd.RegisterFlagCompletionFunc("cluster", complete(f, -1, clusters))
+	_ = cmd.RegisterFlagCompletionFunc("cluster", complete(f, -1, (*fleet.Fetcher).Clusters))
 }
 
 // CompleteNodegroups returns the completion function for the nodegroup
@@ -81,7 +76,7 @@ func RegisterClusterFlagCompletion(cmd *cobra.Command, f *cmdutil.Factory) {
 // environment, or the active context names. It offers names for the first
 // most arguments, or for every argument when most is negative.
 func CompleteNodegroups(f *cmdutil.Factory, clusterFlag *string, most int) cobra.CompletionFunc {
-	return complete(f, most, func(ctx context.Context, fetcher *fleet.Fetcher, c *awsx.Clients) ([]string, error) {
+	return complete(f, most, func(fetcher *fleet.Fetcher, ctx context.Context, c *awsx.Clients) ([]string, error) {
 		cluster, err := completionCluster(f, *clusterFlag)
 		if err != nil {
 			return nil, err
@@ -93,7 +88,7 @@ func CompleteNodegroups(f *cmdutil.Factory, clusterFlag *string, most int) cobra
 // CompleteAddons is CompleteNodegroups for the add-on arguments of a
 // command.
 func CompleteAddons(f *cmdutil.Factory, clusterFlag *string, most int) cobra.CompletionFunc {
-	return complete(f, most, func(ctx context.Context, fetcher *fleet.Fetcher, c *awsx.Clients) ([]string, error) {
+	return complete(f, most, func(fetcher *fleet.Fetcher, ctx context.Context, c *awsx.Clients) ([]string, error) {
 		cluster, err := completionCluster(f, *clusterFlag)
 		if err != nil {
 			return nil, err

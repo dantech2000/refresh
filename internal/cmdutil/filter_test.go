@@ -9,6 +9,7 @@ import (
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/exitcode"
 )
 
 func TestFilterFlag(t *testing.T) {
@@ -178,8 +179,8 @@ func TestIncompleteError(t *testing.T) {
 	err := cmdutil.IncompleteError([]apidoc.Failure{
 		{Kind: apidoc.FailureRegion}, {Kind: apidoc.FailureCluster}, {Kind: apidoc.FailureRegion},
 	})
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-		t.Errorf("exit code = %d, want %d", got, cmdutil.ExitIncomplete)
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+		t.Errorf("exit code = %d, want %d", got, exitcode.Incomplete)
 	}
 	if want := "incomplete data: 3 failure(s) (1 cluster, 2 regions)"; err.Error() != want {
 		t.Errorf("error = %q, want %q", err.Error(), want)

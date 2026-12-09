@@ -102,7 +102,7 @@ var situations = []situation{
 	}},
 	{name: "rollback-window", what: "the control plane was upgraded two days ago: a rollback is possible", apply: func(g *generator, c *fleettest.Cluster) {
 		c.Updates = []*fleettest.Update{{
-			ID: "00000000-0000-4000-8000-seed" + fmt.Sprintf("%08d", len(c.Name)), Type: fleettest.TypeVersionUpdate, Status: fleettest.UpdateSuccessful,
+			ID: g.seededUpdateID(), Type: fleettest.TypeVersionUpdate, Status: fleettest.UpdateSuccessful,
 			Params: []fleettest.UpdateParam{{Type: "Version", Value: c.Version}}, CreatedAt: g.now.Add(-48 * time.Hour),
 		}}
 	}},
@@ -174,6 +174,17 @@ type generator struct {
 	// vcpus counts the vCPUs in use in each region, for the usage metric
 	// of the quota check.
 	vcpus map[string]int
+	// seededUpdates counts the updates that the generator wrote into the
+	// history of a cluster.
+	seededUpdates int
+}
+
+// seededUpdateID returns a new ID for an update in the history of a
+// cluster. It is a valid UUID, and "5eed" keeps it apart from the IDs of
+// the updates that the world starts.
+func (g *generator) seededUpdateID() string {
+	g.seededUpdates++
+	return fmt.Sprintf("%s5eed%08d", fleettest.UpdateIDPrefix, g.seededUpdates)
 }
 
 // generate makes n clusters spread over regions: a mix of versions (some
@@ -193,7 +204,7 @@ func generate(rng *rand.Rand, n int, regions []string, now time.Time, d duration
 	s.DefaultUpdate = fleettest.UpdateScript{After: d.upgrade}
 	s.DefaultNodegroupUpdate = &fleettest.UpdateScript{After: d.roll}
 	s.DefaultAddonUpdate = &fleettest.UpdateScript{After: d.addon}
-	s.InsightsRefresh = 20 * time.Second
+	s.InsightsRefreshTime = 20 * time.Second
 	g.catalog(addons)
 	var placements []placement
 	for i := range n {
@@ -244,6 +255,10 @@ func generate(rng *rand.Rand, n int, regions []string, now time.Time, d duration
 	return *s, placements
 }
 
+// oldestMinor and newestMinor bound the Kubernetes minor versions of the
+// catalog.
+const oldestMinor, newestMinor = 31, 36
+
 // minorVersion is the Kubernetes version with the minor number.
 func minorVersion(minor int) string { return fmt.Sprintf("1.%d", minor) }
 
@@ -251,12 +266,11 @@ func minorVersion(minor int) string { return fmt.Sprintf("1.%d", minor) }
 // the version itself (the two oldest in extended support), two builds of
 // each add-on, and two AMIs.
 func (g *generator) catalog(addons []string) {
-	const oldest, newest = 31, 36
 	s := g.s
-	for minor := oldest; minor <= newest; minor++ {
+	for minor := oldestMinor; minor <= newestMinor; minor++ {
 		version := minorVersion(minor)
 		cv := fleettest.ClusterVersion{Version: version}
-		if minor <= oldest+1 {
+		if minor <= oldestMinor+1 {
 			cv.Status = fleettest.ExtendedSupport
 		}
 		s.ClusterVersions = append(s.ClusterVersions, cv)
@@ -287,7 +301,8 @@ func (g *generator) nodegroups(c *fleettest.Cluster, minor int, situated bool) {
 	for j := range 1 + g.rng.IntN(4) {
 		ngMinor := minor
 		if !situated && g.rng.IntN(4) == 0 {
-			ngMinor-- // a nodegroup left behind
+			// A nodegroup left behind, on a version that the catalog has.
+			ngMinor = max(ngMinor-1, oldestMinor)
 		}
 		ami := amiTypes[g.rng.IntN(len(amiTypes))]
 		if ami == "AL2_x86_64" && ngMinor > 32 {

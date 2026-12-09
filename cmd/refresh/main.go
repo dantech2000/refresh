@@ -22,6 +22,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/root"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/contexts"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/updatecheck"
 )
 
@@ -114,7 +115,7 @@ func execute(ctx context.Context, args []string, f *cmdutil.Factory) int {
 func exitCode(ctx context.Context, errOut io.Writer, err error) int {
 	// A watch that the user stopped ended the normal way.
 	if errors.Is(err, cmdutil.ErrStopped) {
-		return cmdutil.ExitOK
+		return exitcode.OK
 	}
 	interrupted := ctx.Err() != nil
 	msg := ""
@@ -127,10 +128,10 @@ func exitCode(ctx context.Context, errOut io.Writer, err error) int {
 	}
 	code := cmdutil.ExitCode(err)
 	if interrupted {
-		code = cmdutil.ExitFailure
+		code = exitcode.Failure
 	}
 	if msg != "" {
-		if code != cmdutil.ExitNeedsAttention && code != cmdutil.ExitBlocked {
+		if code != exitcode.NeedsAttention && code != exitcode.Blocked {
 			msg = "Error: " + msg
 		}
 		// Nothing can report a failed write to stderr.

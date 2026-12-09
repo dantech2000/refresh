@@ -80,7 +80,7 @@ func (s *Snapshot) Findings() Findings {
 		f.Support = s.Cluster.Support.Tier
 	}
 	if s.Have.Cluster == Collected {
-		f.HealthIssues = issuesOf(len(s.Cluster.HealthIssues), s.Cluster.Status == "FAILED")
+		f.HealthIssues = issuesOf(len(s.Cluster.HealthIssues), s.Cluster.Status == apidoc.ClusterStatusFailed)
 	}
 	if s.Have.Nodegroups.Listed() {
 		for _, n := range s.Nodegroups {
@@ -101,7 +101,7 @@ func (f *Findings) nodegroup(s *Snapshot, n Nodegroup) {
 		f.UnreadAMIs++
 		return
 	}
-	broken := n.Status == "DEGRADED" || n.Status == "CREATE_FAILED" || n.Status == "DELETE_FAILED"
+	broken := n.Status == apidoc.NodegroupStatusDegraded || n.Status == apidoc.NodegroupStatusCreateFailed || n.Status == apidoc.NodegroupStatusDeleteFailed
 	f.HealthIssues += issuesOf(len(n.HealthIssues), broken)
 	if behind, known := s.VersionBehind(n); known && behind {
 		f.BehindNodegroups++

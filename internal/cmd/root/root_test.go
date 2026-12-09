@@ -17,6 +17,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/root"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 )
 
 // clearEnv gives a test a known environment: no variable that refresh reads
@@ -80,7 +81,7 @@ buildDate: "2026-01-02T03:04:05Z"
 
 			err := execute(f, tt.args...)
 
-			if code := cmdutil.ExitCode(err); code != cmdutil.ExitOK {
+			if code := cmdutil.ExitCode(err); code != exitcode.OK {
 				t.Errorf("exit code = %d (error: %v), want 0", code, err)
 			}
 			if diff := cmp.Diff(tt.want, out.String()); diff != "" {
@@ -135,7 +136,7 @@ func TestVersionFlag(t *testing.T) {
 
 			err := execute(f, tt.args...)
 
-			if code := cmdutil.ExitCode(err); code != cmdutil.ExitOK {
+			if code := cmdutil.ExitCode(err); code != exitcode.OK {
 				t.Errorf("exit code = %d (error: %v), want 0", code, err)
 			}
 			if diff := cmp.Diff(tt.want, out.String()); diff != "" {
@@ -339,7 +340,7 @@ func TestUsageErrors(t *testing.T) {
 
 			err := execute(f, tt.args...)
 
-			if code := cmdutil.ExitCode(err); code != cmdutil.ExitFailure {
+			if code := cmdutil.ExitCode(err); code != exitcode.Failure {
 				t.Errorf("exit code = %d, want 1", code)
 			}
 			if err == nil || err.Error() != tt.wantErr {
@@ -404,7 +405,7 @@ func TestHelp(t *testing.T) {
 
 			err := execute(f, tt.args...)
 
-			if code := cmdutil.ExitCode(err); code != cmdutil.ExitOK {
+			if code := cmdutil.ExitCode(err); code != exitcode.OK {
 				t.Errorf("exit code = %d (error: %v), want 0", code, err)
 			}
 			for _, want := range tt.want {

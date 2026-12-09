@@ -8,6 +8,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -25,7 +26,7 @@ func TestUpdate_PodsLeftPending(t *testing.T) {
 	e.UseWorldClock()
 	withKube(t, e)
 	err := e.Run(cmdutiltest.Context(t), "nodegroup", "update", "web", "-c", "prod", "--yes")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitVerifyFailed {
+	if got := cmdutil.ExitCode(err); got != exitcode.VerifyFailed {
 		t.Errorf("exit code = %d (%v), want 5", got, err)
 	}
 	out := e.Out.String() + e.Err.String()

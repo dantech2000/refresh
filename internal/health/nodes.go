@@ -48,15 +48,15 @@ func runNodes(_ context.Context, in *Input) Result {
 	for _, n := range snap.Nodegroups {
 		target := slices.Contains(in.Targets, n.Name)
 		switch n.Status {
-		case "ACTIVE":
+		case apidoc.NodegroupStatusActive:
 			total += int(n.Desired)
 			ready += int(n.Desired)
-		case "CREATING", "UPDATING":
-			inProgress = append(inProgress, n.Name+" ("+n.Status+")")
+		case apidoc.NodegroupStatusCreating, apidoc.NodegroupStatusUpdating:
+			inProgress = append(inProgress, n.Name+" ("+string(n.Status)+")")
 			targetFail = targetFail || target
 		default:
 			total += int(n.Desired)
-			problems = append(problems, n.Name+" ("+n.Status+")")
+			problems = append(problems, n.Name+" ("+string(n.Status)+")")
 			targetFail = targetFail || target
 		}
 	}
@@ -82,7 +82,7 @@ func nodeReadiness(nodes []corev1.Node, now time.Time) (ready int, joining, notR
 	for i := range nodes {
 		node := &nodes[i]
 		switch {
-		case nodeReady(node):
+		case fleet.NodeReady(node):
 			ready++
 		case nodeJoining(node, now):
 			joining = append(joining, node.Name)
@@ -151,25 +151,14 @@ func estimateNodes(total, ready int, problems, inProgress []string, targetFail b
 	return r
 }
 
-// collectedNodegroup returns the nodegroup name of the snapshot, and false
-// when the snapshot does not have it or could not read it.
+// collectedNodegroup returns the nodegroup of the snapshot named name, and
+// false when the snapshot does not have it or could not read it.
 func collectedNodegroup(snap *fleet.Snapshot, name string) (fleet.Nodegroup, bool) {
 	i := slices.IndexFunc(snap.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == name })
 	if i < 0 || snap.Nodegroups[i].State != fleet.Collected {
 		return fleet.Nodegroup{}, false
 	}
 	return snap.Nodegroups[i], true
-}
-
-// nodeReady reports whether the Ready condition of a node is True. False
-// and Unknown both count as not ready.
-func nodeReady(node *corev1.Node) bool {
-	for _, c := range node.Status.Conditions {
-		if c.Type == corev1.NodeReady {
-			return c.Status == corev1.ConditionTrue
-		}
-	}
-	return false
 }
 
 // nodeJoining reports whether a NotReady node is still joining: created

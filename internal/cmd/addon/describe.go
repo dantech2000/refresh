@@ -132,12 +132,12 @@ func describeView(doc apidoc.AddonDescription) view.Description {
 	return view.Description{
 		Title:    a.Name,
 		Status:   view.StatusOf(a.Status),
-		Label:    a.Status,
+		Label:    string(a.Status),
 		Subtitle: doc.Cluster + " in " + doc.Region,
 		Sections: []view.Section{
 			{Title: "OVERVIEW", Fields: []view.Field{
 				{Name: "version", Value: a.Version},
-				{Name: "status", Value: a.Status, Status: view.StatusOf(a.Status)},
+				{Name: "status", Value: string(a.Status), Status: view.StatusOf(a.Status)},
 				{Name: "health", Value: string(a.Health), Status: view.AddonHealthStatus(a.Health)},
 				{Name: "arn", Value: a.ARN},
 				{Name: "service account role", Value: a.ServiceAccountRoleARN},

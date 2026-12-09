@@ -188,7 +188,7 @@ func (cp *ClusterPlan) rollStep(phase PhaseRef, name string, req RollRequest) St
 		f := apidoc.NewFailure(apidoc.FailureNodegroup, name, apidoc.ReasonUnknown, msg)
 		f.Cluster, f.Region = cp.Cluster, cp.Region
 		cp.Failures = append(cp.Failures, f)
-	case n.Status != "ACTIVE":
+	case n.Status != apidoc.NodegroupStatusActive:
 		step.Action, step.Reason = Blocked, ""
 		cp.Blockers = append(cp.Blockers, Blocker{Kind: BlockerNotReady, Step: &step.Ref, Message: notRollable(name, n.Status)})
 	default:
@@ -219,6 +219,6 @@ func rerollNotice(nodegroup, release string) string {
 // notRollable is the message of a roll target that is not ACTIVE and not
 // changing. The contract blocks a change of such a target, whatever the
 // flags.
-func notRollable(nodegroup, status string) string {
+func notRollable(nodegroup string, status apidoc.NodegroupStatus) string {
 	return fmt.Sprintf("nodegroup %s is %s, not ACTIVE; it was not rolled", nodegroup, status)
 }

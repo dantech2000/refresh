@@ -27,6 +27,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/noderoll"
 )
@@ -156,7 +157,7 @@ func rbacSafe(t *testing.T, got rbacOutcome) {
 	if got.rolls != 0 {
 		t.Errorf("the roll started: %d UpdateNodegroupVersion requests while a budget blocks the drain\nstderr:\n%s", got.rolls, got.stderr)
 	}
-	if got.exit == cmdutil.ExitOK {
+	if got.exit == exitcode.OK {
 		t.Errorf("exit code 0 while a budget blocks the drain\nstderr:\n%s", got.stderr)
 	}
 	if got.gate != nil && got.gate.Decision == apidoc.GateGo {
@@ -469,9 +470,9 @@ func (tt rbacScenario) gate(t *testing.T, got rbacOutcome) {
 	if diff := cmp.Diff(tt.unreadable, got.unreadable()); diff != "" {
 		t.Errorf("the checks that are Unreadable (-want +got):\n%s", diff)
 	}
-	wantExit := cmdutil.ExitIncomplete
+	wantExit := exitcode.Incomplete
 	if len(tt.unreadable) == 0 {
-		wantExit = cmdutil.ExitBlocked
+		wantExit = exitcode.Blocked
 	}
 	if got.exit != wantExit {
 		t.Errorf("exit code = %d, want %d\nstderr:\n%s", got.exit, wantExit, got.stderr)
@@ -506,9 +507,9 @@ func (tt rbacScenario) readiness(t *testing.T, c *cluster, got rbacOutcome) {
 	}
 	// A describe command reports the health and exits 0 for a check that
 	// fails. A read that was refused is exit 4.
-	wantExit := cmdutil.ExitIncomplete
+	wantExit := exitcode.Incomplete
 	if len(tt.unreadable) == 0 {
-		wantExit = cmdutil.ExitOK
+		wantExit = exitcode.OK
 	}
 	if got.exit != wantExit {
 		t.Errorf("exit code = %d, want %d\nstderr:\n%s", got.exit, wantExit, got.stderr)

@@ -37,13 +37,13 @@ func TestBusy(t *testing.T) {
 		return []Blocker{{Kind: BlockerUnread, Message: "could not read " + what + " of prod, so nothing shows that no change is running"}}
 	}
 	addon := func(status string) func(*fleet.Snapshot) {
-		return func(s *fleet.Snapshot) { s.Addons[0].Status = status }
+		return func(s *fleet.Snapshot) { s.Addons[0].Status = apidoc.AddonStatus(status) }
 	}
 	nodegroup := func(status string) func(*fleet.Snapshot) {
-		return func(s *fleet.Snapshot) { s.Nodegroups[0].Status = status }
+		return func(s *fleet.Snapshot) { s.Nodegroups[0].Status = apidoc.NodegroupStatus(status) }
 	}
 	cluster := func(status string) func(*fleet.Snapshot) {
-		return func(s *fleet.Snapshot) { s.Cluster.Status = status }
+		return func(s *fleet.Snapshot) { s.Cluster.Status = apidoc.ClusterStatus(status) }
 	}
 	submitCNI := []Step{step(StepAddon, "vpc-cni", Submit, VersionBehind)}
 	submitDNS := []Step{step(StepAddon, "coredns", Submit, VersionBehind)}

@@ -24,10 +24,10 @@ type KubeNeed struct {
 	// Ready counts the Ready nodes of each managed nodegroup: one node
 	// list with the nodegroup label.
 	Ready bool
-	// Workloads counts the pods on the nodes of the named nodegroup, from
-	// one pod list of the cluster. A list per node would be one call per
-	// node, which the client paces.
-	Workloads string
+	// WorkloadsOf names the nodegroup whose pods are counted, from one pod
+	// list of the cluster. A list per node would be one call per node,
+	// which the client paces. Empty counts none.
+	WorkloadsOf string
 }
 
 // Workloads is what runs on the nodes of a nodegroup.
@@ -45,15 +45,14 @@ type Workloads struct {
 func (f *Fetcher) FetchKube(ctx context.Context, kube kubernetes.Interface, snap *Snapshot, need KubeNeed) {
 	var nodes *corev1.NodeList
 	var nodesErr error
-	if need.Ready || need.Workloads != "" {
+	if need.Ready || need.WorkloadsOf != "" {
 		nodes, nodesErr = kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{LabelSelector: labelNodegroup})
 	}
-	snap.KubeAt = f.now()
 	if need.Ready {
 		f.fillReady(snap, nodes, nodesErr)
 	}
-	if need.Workloads != "" {
-		f.fillWorkloads(ctx, kube, snap, need.Workloads, nodes, nodesErr)
+	if need.WorkloadsOf != "" {
+		f.fillWorkloads(ctx, kube, snap, need.WorkloadsOf, nodes, nodesErr)
 	}
 }
 
@@ -62,7 +61,7 @@ func (f *Fetcher) fillReady(snap *Snapshot, nodes *corev1.NodeList, err error) {
 	if err == nil {
 		for i := range nodes.Items {
 			n := &nodes.Items[i]
-			if nodeReady(n) {
+			if NodeReady(n) {
 				ready[n.Labels[labelNodegroup]]++
 			}
 		}
@@ -74,7 +73,7 @@ func (f *Fetcher) fillReady(snap *Snapshot, nodes *corev1.NodeList, err error) {
 		}
 		if err != nil {
 			n.ReadyState = Failed
-			snap.Failures = append(snap.Failures, inRegionName(snap, kubeFailure(apidoc.FailureNodegroup, n.Name, "listing nodes", err)))
+			snap.Failures = append(snap.Failures, inRegionName(snap, KubeFailure(apidoc.FailureNodegroup, n.Name, "listing nodes", err)))
 			continue
 		}
 		n.ReadyNodes, n.ReadyState = ready[n.Name], Collected
@@ -90,7 +89,7 @@ func (f *Fetcher) fillWorkloads(ctx context.Context, kube kubernetes.Interface, 
 	if nodesErr != nil {
 		n.WorkloadsState = Failed
 		// The ready count may have reported the same failure.
-		if failure := inRegionName(snap, kubeFailure(apidoc.FailureNodegroup, n.Name, "listing nodes", nodesErr)); !slices.Contains(snap.Failures, failure) {
+		if failure := inRegionName(snap, KubeFailure(apidoc.FailureNodegroup, n.Name, "listing nodes", nodesErr)); !slices.Contains(snap.Failures, failure) {
 			snap.Failures = append(snap.Failures, failure)
 		}
 		return
@@ -106,7 +105,7 @@ func (f *Fetcher) fillWorkloads(ctx context.Context, kube kubernetes.Interface, 
 	pods, err := kube.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
 	if err != nil {
 		n.WorkloadsState = Failed
-		snap.Failures = append(snap.Failures, inRegionName(snap, kubeFailure(apidoc.FailureNodegroup, n.Name, "listing pods", err)))
+		snap.Failures = append(snap.Failures, inRegionName(snap, KubeFailure(apidoc.FailureNodegroup, n.Name, "listing pods", err)))
 		return
 	}
 	n.WorkloadsState = Collected
@@ -129,8 +128,9 @@ func inRegionName(snap *Snapshot, f apidoc.Failure) apidoc.Failure {
 	return f
 }
 
-// nodeReady reports whether the Ready condition of a node is True.
-func nodeReady(node *corev1.Node) bool {
+// NodeReady reports whether the Ready condition of a node is True. False,
+// Unknown, and no Ready condition all count as not ready.
+func NodeReady(node *corev1.Node) bool {
 	for _, c := range node.Status.Conditions {
 		if c.Type == corev1.NodeReady {
 			return c.Status == corev1.ConditionTrue
@@ -139,10 +139,22 @@ func nodeReady(node *corev1.Node) bool {
 	return false
 }
 
-// kubeFailure returns the failure of a Kubernetes read. The reason follows
-// the type of the error: an API status, a context error, or a net error.
+// NodeKey is the identity of a node: its UID, which the API server gives
+// each node object once. EKS names a node after its private IP, and EC2
+// can give the IP of a terminated node to a new one, so a name can come
+// back. A node without a UID, as some fakes make it, is known by its name.
+func NodeKey(n *corev1.Node) string {
+	if n.UID != "" {
+		return "uid:" + string(n.UID)
+	}
+	return "name:" + n.Name
+}
+
+// KubeFailure returns the failure of a Kubernetes read about the item that
+// kind and name identify. what names the read, such as "listing nodes".
+// The reason follows the type of the error: an API status, a context error, or a net error.
 // The operation is empty: a Kubernetes read has no IAM action.
-func kubeFailure(kind apidoc.FailureKind, name, what string, err error) apidoc.Failure {
+func KubeFailure(kind apidoc.FailureKind, name, what string, err error) apidoc.Failure {
 	reason := apidoc.ReasonUnknown
 	var status apierrors.APIStatus
 	var netErr net.Error
@@ -177,10 +189,4 @@ func kubeFailure(kind apidoc.FailureKind, name, what string, err error) apidoc.F
 		reason = apidoc.ReasonNetworkError
 	}
 	return apidoc.NewFailure(kind, name, reason, what+": "+err.Error())
-}
-
-// KubeFailure returns the failure of a Kubernetes read about the item that
-// kind and name identify. what names the read, such as "listing nodes".
-func KubeFailure(kind apidoc.FailureKind, name, what string, err error) apidoc.Failure {
-	return kubeFailure(kind, name, what, err)
 }

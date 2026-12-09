@@ -30,6 +30,9 @@ type collection struct {
 	kind, apiVersion string
 	// items builds the items of the cluster, in a stable order.
 	items func(c *fleettest.Cluster) []item
+	// fields are the field names that a field selector can ask for: the
+	// keys of item.fields of every item.
+	fields []string
 }
 
 // item is one object of a list, with what the server needs to select it and
@@ -48,13 +51,20 @@ type item struct {
 // routes maps the path of a collection, without a namespace, to its
 // collection.
 var routes = map[string]collection{
-	"/api/v1/namespaces":                   {list: fleettest.KubeListNamespaces, kind: "Namespace", apiVersion: "v1", items: namespaces},
-	"/api/v1/nodes":                        {list: fleettest.KubeListNodes, watch: fleettest.KubeWatchNodes, kind: "Node", apiVersion: "v1", items: nodes},
-	"/api/v1/pods":                         {list: fleettest.KubeListPods, kind: "Pod", apiVersion: "v1", items: pods},
-	"/api/v1/events":                       {list: fleettest.KubeListEvents, watch: fleettest.KubeWatchEvents, kind: "Event", apiVersion: "v1", items: events},
-	"/apis/policy/v1/poddisruptionbudgets": {list: fleettest.KubeListPDBs, kind: "PodDisruptionBudget", apiVersion: "policy/v1", items: pdbs},
-	"/apis/apps/v1/deployments":            {list: fleettest.KubeListDeployments, kind: "Deployment", apiVersion: "apps/v1", items: deployments},
-	"/apis/metrics.k8s.io/v1beta1/nodes":   {list: fleettest.KubeListNodeMetrics, kind: "NodeMetrics", apiVersion: "metrics.k8s.io/v1beta1", items: nodeMetrics},
+	"/api/v1/namespaces": {list: fleettest.KubeListNamespaces, kind: "Namespace", apiVersion: "v1", items: namespaces,
+		fields: []string{"metadata.name"}},
+	"/api/v1/nodes": {list: fleettest.KubeListNodes, watch: fleettest.KubeWatchNodes, kind: "Node", apiVersion: "v1", items: nodes,
+		fields: []string{"metadata.name", "spec.unschedulable"}},
+	"/api/v1/pods": {list: fleettest.KubeListPods, kind: "Pod", apiVersion: "v1", items: pods,
+		fields: []string{"metadata.name", "metadata.namespace", "spec.nodeName", "status.phase"}},
+	"/api/v1/events": {list: fleettest.KubeListEvents, watch: fleettest.KubeWatchEvents, kind: "Event", apiVersion: "v1", items: events,
+		fields: []string{"metadata.name", "metadata.namespace", "type", "reason", "involvedObject.kind", "involvedObject.name"}},
+	"/apis/policy/v1/poddisruptionbudgets": {list: fleettest.KubeListPDBs, kind: "PodDisruptionBudget", apiVersion: "policy/v1", items: pdbs,
+		fields: []string{"metadata.name", "metadata.namespace"}},
+	"/apis/apps/v1/deployments": {list: fleettest.KubeListDeployments, kind: "Deployment", apiVersion: "apps/v1", items: deployments,
+		fields: []string{"metadata.name", "metadata.namespace"}},
+	"/apis/metrics.k8s.io/v1beta1/nodes": {list: fleettest.KubeListNodeMetrics, kind: "NodeMetrics", apiVersion: "metrics.k8s.io/v1beta1", items: nodeMetrics,
+		fields: []string{"metadata.name"}},
 }
 
 // route finds the collection of a path, and the namespace of a namespaced
@@ -293,6 +303,13 @@ func (h *Handler) snapshot(res collection, sel selection) ([]item, int64, error)
 	if noMetrics && res.list == fleettest.KubeListNodeMetrics {
 		return nil, 0, errNoMetricsServer
 	}
+	// A field the collection does not know is refused whatever the
+	// selection keeps, as the API server refuses it.
+	for _, req := range sel.fields.Requirements() {
+		if !slices.Contains(res.fields, req.Field) {
+			return nil, 0, fmt.Errorf("field label not supported: %s (kubetest knows %v)", req.Field, slices.Sorted(slices.Values(res.fields)))
+		}
+	}
 	var out []item
 	for _, it := range all {
 		if sel.namespace != "" && it.namespace != sel.namespace {
@@ -300,11 +317,6 @@ func (h *Handler) snapshot(res collection, sel selection) ([]item, int64, error)
 		}
 		if !sel.labels.Matches(labels.Set(it.labels)) {
 			continue
-		}
-		for _, req := range sel.fields.Requirements() {
-			if _, known := it.fields[req.Field]; !known {
-				return nil, 0, fmt.Errorf("field label not supported: %s (kubetest knows %v)", req.Field, slices.Sorted(maps.Keys(it.fields)))
-			}
 		}
 		if !sel.fields.Matches(fields.Set(it.fields)) {
 			continue

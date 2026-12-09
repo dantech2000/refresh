@@ -1,10 +1,9 @@
 package change
 
-import "github.com/dantech2000/refresh/internal/fleet"
-
-// amiTypeCustom is the AMI type of a nodegroup whose launch template
-// names the AMI. EKS cannot pick a recommended AMI for it.
-const amiTypeCustom = "CUSTOM"
+import (
+	"github.com/dantech2000/refresh/internal/apidoc"
+	"github.com/dantech2000/refresh/internal/fleet"
+)
 
 // rollDecision is what a roll does with one nodegroup, and why.
 type rollDecision struct {
@@ -41,11 +40,11 @@ func decideAMIUpdate(ng fleet.Nodegroup, reroll bool) rollDecision {
 		current, latest = ng.AMI.Current, ng.AMI.Latest
 	}
 	switch {
-	case ng.AMIType == amiTypeCustom:
+	case ng.AMIType == apidoc.AMITypeCustom:
 		return rollDecision{Action: Manual, Reason: CustomAMI}
 	case nodegroupInFlight(ng.Status):
 		return rollDecision{Action: Skip, Reason: InFlight}
-	case !fleet.KnownAMIType(ng.AMIType):
+	case !ng.KnownAMIType():
 		return rollDecision{Action: Skip, Reason: AMITypeUnknown}
 	case current == "" || latest == "":
 		return rollDecision{Action: Submit, Reason: AMIUnknown}
@@ -79,7 +78,7 @@ func decideAMIUpdate(ng fleet.Nodegroup, reroll bool) rollDecision {
 // that has another Kubernetes version before it asks: see submitRoll.
 func redecideRoll(fromRelease string, fresh settledResource) (d rollDecision, changed bool) {
 	switch {
-	case fresh.AMIType == amiTypeCustom:
+	case fresh.AMIType == apidoc.AMITypeCustom:
 		return rollDecision{Action: Manual, Reason: CustomAMI}, true
 	case fresh.Release != fromRelease:
 		return rollDecision{Action: Skip, Reason: AlreadyLatest}, true

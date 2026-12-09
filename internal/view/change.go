@@ -168,19 +168,27 @@ func blockerItems(cluster string, blockers []apidoc.Blocker) []Item {
 	return items
 }
 
+// GateStatus returns the status that draws the decision of a health
+// gate. A decision this build does not know is Unknown.
+func GateStatus(d apidoc.GateDecision) Status {
+	switch d {
+	case apidoc.GateGo:
+		return Healthy
+	case apidoc.GateAsk:
+		return Warn
+	case apidoc.GateBlock:
+		return Fail
+	}
+	return Unknown
+}
+
 // gateSections returns the sections of a health gate: the verdict and
 // the checks. It returns none for a plan with no gate.
 func gateSections(g *apidoc.Gate, suffix string) []Section {
 	if g == nil {
 		return nil
 	}
-	status := Healthy
-	switch g.Decision {
-	case apidoc.GateAsk:
-		status = Warn
-	case apidoc.GateBlock:
-		status = Fail
-	}
+	status := GateStatus(g.Decision)
 	return []Section{
 		{Title: "HEALTH GATE" + suffix, Fields: []Field{
 			{Name: "decision", Value: string(g.Decision), Status: status},

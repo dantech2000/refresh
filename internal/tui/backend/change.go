@@ -9,8 +9,7 @@ import (
 	"strings"
 	"time"
 
-	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
-
+	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/change"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
@@ -390,12 +389,12 @@ func (b *Live) adopt() {
 		}
 		target := change.Target{Region: c.Region, Cluster: c.Name}
 		var resources []change.Resource
-		if snap.Cluster.Status == string(ekstypes.ClusterStatusUpdating) {
+		if snap.Cluster.Status == apidoc.ClusterStatusUpdating {
 			resources = append(resources, change.Resource{Target: target, Kind: change.StepControlPlane})
 		}
 		rolling := 0
 		for _, n := range snap.Nodegroups {
-			if n.State == fleet.Collected && n.Status == string(ekstypes.NodegroupStatusUpdating) {
+			if n.State == fleet.Collected && n.Status == apidoc.NodegroupStatusUpdating {
 				resources = append(resources, change.Resource{Target: target, Kind: change.StepNodegroup, Name: n.Name})
 				rolling++
 			}

@@ -137,7 +137,7 @@ func TestFetch_Updates(t *testing.T) {
 		}
 		var got []string
 		for _, u := range snap.Updates {
-			got = append(got, u.ID+" "+u.Type+" "+u.Status+" "+u.Version.String())
+			got = append(got, u.ID+" "+u.Type+" "+string(u.Status)+" "+u.Version.String())
 		}
 		// EKS promises no order.
 		slices.Sort(got)

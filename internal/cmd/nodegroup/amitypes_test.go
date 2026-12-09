@@ -12,6 +12,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -153,8 +154,8 @@ func TestUpdate_AMITypeNewerThanRefresh(t *testing.T) {
 	e := cmdtest.NewFake(t, world(), east)
 	e.UseWorldClock()
 	err := e.Run(cmdutiltest.Context(t), "nodegroup", "update", "-c", "prod", "--dry-run", "-o", "json", "--skip-health-check")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitOK {
-		t.Errorf("dry run: exit code = %d (%v), want %d", got, err, cmdutil.ExitOK)
+	if got := cmdutil.ExitCode(err); got != exitcode.OK {
+		t.Errorf("dry run: exit code = %d (%v), want %d", got, err, exitcode.OK)
 	}
 	var plan struct {
 		Clusters []struct {
@@ -183,8 +184,8 @@ func TestUpdate_AMITypeNewerThanRefresh(t *testing.T) {
 	for i := range 2 {
 		run.Out.Reset()
 		err := run.Run(cmdutiltest.Context(t), "nodegroup", "update", "-c", "prod", "--yes", "--skip-health-check", "-o", "json")
-		if got := cmdutil.ExitCode(err); got != cmdutil.ExitOK {
-			t.Errorf("run %d: exit code = %d (%v), want %d", i+1, got, err, cmdutil.ExitOK)
+		if got := cmdutil.ExitCode(err); got != exitcode.OK {
+			t.Errorf("run %d: exit code = %d (%v), want %d", i+1, got, err, exitcode.OK)
 		}
 	}
 	var rolled []string

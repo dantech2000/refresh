@@ -151,8 +151,8 @@ func scaleLaunches(in *Input, nodegroup string, add int32) launches {
 	return out
 }
 
-// targetNodegroup returns the nodegroup name of the snapshot when the
-// quota counts its nodes, and adds a note to out when it does not.
+// targetNodegroup returns the nodegroup of the snapshot named name when
+// the quota counts its nodes, and adds a note to out when it does not.
 func targetNodegroup(in *Input, name string, out *launches) (fleet.Nodegroup, bool) {
 	n, read := collectedNodegroup(in.Snapshot, name)
 	var note string

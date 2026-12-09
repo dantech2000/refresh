@@ -19,6 +19,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/kube/kubetest"
 )
@@ -282,34 +283,34 @@ func upgradeCases() []engineCase {
 		{name: "yes", args: []string{"--yes"}, sent: whole},
 		{name: "quiet", args: []string{"--yes", "--quiet"}, sent: whole},
 		{name: "dry-run", args: []string{"--dry-run"}},
-		{name: "dry-run-ask", noKube: true, args: []string{"--dry-run"}, exit: cmdutil.ExitNeedsAttention},
-		{name: "dry-run-blocked", args: []string{"--dry-run"}, exit: cmdutil.ExitBlocked, seed: tight},
-		{name: "quota-surge", args: []string{"--dry-run"}, exit: cmdutil.ExitBlocked, seed: smallQuota(8)},
+		{name: "dry-run-ask", noKube: true, args: []string{"--dry-run"}, exit: exitcode.NeedsAttention},
+		{name: "dry-run-blocked", args: []string{"--dry-run"}, exit: exitcode.Blocked, seed: tight},
+		{name: "quota-surge", args: []string{"--dry-run"}, exit: exitcode.Blocked, seed: smallQuota(8)},
 		{name: "quota-surge-forced", args: []string{"--yes", "--force"}, seed: smallQuota(8), sent: []string{refresh, cp33, cniTo33, api33 + " force", web33 + " force", proxyTo3}},
-		{name: "quota-surge-require-healthy", args: []string{"--yes", "--require-healthy"}, exit: cmdutil.ExitBlocked, seed: smallQuota(8), sent: []string{refresh}},
+		{name: "quota-surge-require-healthy", args: []string{"--yes", "--require-healthy"}, exit: exitcode.Blocked, seed: smallQuota(8), sent: []string{refresh}},
 		// The engine rolls one nodegroup after another: the 3 to 6 nodes of
 		// one roll count, not the 6 to 12 of two, so the likely surge fits a
 		// quota of 14 with 4 in use and the most does not.
-		{name: "quota-one-at-a-time", args: []string{"--dry-run"}, exit: cmdutil.ExitNeedsAttention, seed: smallQuota(14)},
-		{name: "pdb-blocked", args: []string{"--yes"}, exit: cmdutil.ExitBlocked, seed: tight, sent: []string{refresh}},
+		{name: "quota-one-at-a-time", args: []string{"--dry-run"}, exit: exitcode.NeedsAttention, seed: smallQuota(14)},
+		{name: "pdb-blocked", args: []string{"--yes"}, exit: exitcode.Blocked, seed: tight, sent: []string{refresh}},
 		{name: "pdb-forced", args: []string{"--yes", "--force"}, seed: tight, sent: []string{refresh, cp33, cniTo33, api33 + " force", web33 + " force", proxyTo3}},
-		{name: "insight-blocked", args: []string{"--yes"}, exit: cmdutil.ExitBlocked, sent: []string{refresh},
+		{name: "insight-blocked", args: []string{"--yes"}, exit: exitcode.Blocked, sent: []string{refresh},
 			seed: func(_ *fleettest.State, c *fleettest.Cluster) {
 				c.Insights = []fleettest.Insight{{ID: "in-1", Name: "Deprecated APIs removed in Kubernetes v1.33", Status: fleettest.InsightError, KubernetesVersion: "1.33"}}
 			}},
 		{name: "prompt-yes", answer: "y\ny\ny\ny\n", sent: whole},
-		{name: "prompt-no", answer: "n\n", exit: cmdutil.ExitFailure, sent: []string{refresh}},
-		{name: "addon-failed", args: []string{"--yes"}, exit: cmdutil.ExitFailure, sent: []string{refresh, cp33, cniTo33},
+		{name: "prompt-no", answer: "n\n", exit: exitcode.Failure, sent: []string{refresh}},
+		{name: "addon-failed", args: []string{"--yes"}, exit: exitcode.Failure, sent: []string{refresh, cp33, cniTo33},
 			seed: func(_ *fleettest.State, c *fleettest.Cluster) {
 				c.Addon("vpc-cni").UpdateScripts = []fleettest.UpdateScript{failing}
 			}},
-		{name: "deadline", args: []string{"--yes", "--wait-timeout", "2m"}, exit: cmdutil.ExitIncomplete, sent: []string{refresh, cp33},
+		{name: "deadline", args: []string{"--yes", "--wait-timeout", "2m"}, exit: exitcode.Incomplete, sent: []string{refresh, cp33},
 			seed: func(s *fleettest.State, _ *fleettest.Cluster) { s.DefaultUpdate = fleettest.UpdateScript{Never: true} }},
 		{name: "only-control-plane", args: []string{"--yes", "--only", "control-plane"}, sent: []string{refresh, cp33}},
 		{name: "one-nodegroup", args: []string{"--yes", "-n", "web", "--skip-addon", "kube-proxy"}, sent: []string{refresh, cp33, cniTo33, web33}},
 		// A rollback rolls web back to 1.32, so EKS still reports it
 		// UPDATING at 1.33, and the upgrade to 1.33 starts meanwhile.
-		{name: "unsettled-rolling-elsewhere", args: []string{"--yes"}, exit: cmdutil.ExitBlocked, seed: atTheGoal, prepare: rollWebBack},
+		{name: "unsettled-rolling-elsewhere", args: []string{"--yes"}, exit: exitcode.Blocked, seed: atTheGoal, prepare: rollWebBack},
 		// The roll in flight is the one of an earlier upgrade to 1.33:
 		// the run attaches to it.
 		{name: "unsettled-resume", args: []string{"--yes"}, seed: atTheGoal, prepare: rollWebTo("1.33")},
@@ -439,7 +440,7 @@ func TestEngineCommands_UsageErrors(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want %q", err, tt.want)
 			}
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
+			if got := cmdutil.ExitCode(err); got != exitcode.Failure {
 				t.Errorf("exit code = %d, want 1", got)
 			}
 			if n := len(e.Server.Requests()); n != 0 {
@@ -456,9 +457,9 @@ func rollbackCases() []engineCase {
 		{name: "yes", args: []string{"--yes"}, sent: whole},
 		{name: "dry-run", args: []string{"--dry-run"}},
 		{name: "prompt-yes", answer: "y\n", sent: whole},
-		{name: "prompt-no", answer: "n\n", exit: cmdutil.ExitFailure},
+		{name: "prompt-no", answer: "n\n", exit: exitcode.Failure},
 		{name: "force-and-timeout", args: []string{"--yes", "--skip-insights-check", "--rollback-timeout", "3h"}, sent: forced},
-		{name: "control-plane-failed", args: []string{"--yes"}, exit: cmdutil.ExitFailure, sent: whole,
+		{name: "control-plane-failed", args: []string{"--yes"}, exit: exitcode.Failure, sent: whole,
 			seed: func(_ *fleettest.State, c *fleettest.Cluster) {
 				c.UpdateScripts = []fleettest.UpdateScript{{After: 30 * time.Second, Result: fleettest.UpdateFailed}}
 			}},
@@ -475,7 +476,7 @@ func TestRollback(t *testing.T) {
 		})
 	}
 	t.Run("no upgrade to roll back", func(t *testing.T) {
-		tc := engineCase{args: []string{"--yes"}, exit: cmdutil.ExitBlocked}
+		tc := engineCase{args: []string{"--yes"}, exit: exitcode.Blocked}
 		_, got := runEngine(t, []string{"cluster", "rollback", "prod"}, engineWorld("1.33", false, nil), tc)
 		cmdutiltest.Golden(t, "rollback-blocked.txt", got, *update)
 	})

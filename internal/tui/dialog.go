@@ -327,7 +327,7 @@ func (m Model) planSteps(cp apidoc.ClusterPlan, inner int) Block {
 func (m Model) planGate(cp apidoc.ClusterPlan, inner int) Block {
 	var out Block
 	if cp.Gate != nil {
-		gate := gateDocStatus(cp.Gate.Decision)
+		gate := view.GateStatus(cp.Gate.Decision)
 		out = append(out, Line{}, Line{bold(view.RoleDim, "HEALTH GATE"), sp(2), m.tok(gate, strings.ToLower(string(cp.Gate.Decision)))})
 		for _, r := range cp.Gate.Reasons {
 			out = append(out, m.markedRows(gate, r, inner-4)...)
@@ -397,16 +397,4 @@ func actionStatus(a apidoc.StepAction) view.Status {
 		return view.Warn
 	}
 	return view.Neutral
-}
-
-func gateDocStatus(d apidoc.GateDecision) view.Status {
-	switch d {
-	case apidoc.GateGo:
-		return view.Healthy
-	case apidoc.GateAsk:
-		return view.Warn
-	case apidoc.GateBlock:
-		return view.Fail
-	}
-	return view.Unknown
 }

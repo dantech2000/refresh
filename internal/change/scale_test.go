@@ -140,7 +140,7 @@ func TestDecideScale(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := decideScale(fleet.Nodegroup{Name: "web", Status: tt.status, Desired: 2, Min: 1, Max: 3}, tt.req)
+			got := decideScale(fleet.Nodegroup{Name: "web", Status: apidoc.NodegroupStatus(tt.status), Desired: 2, Min: 1, Max: 3}, tt.req)
 			if errText(got.Err) != tt.wantErr {
 				t.Fatalf("error = %q, want %q", errText(got.Err), tt.wantErr)
 			}
@@ -589,9 +589,9 @@ func TestRunScale_EventsAndRequest(t *testing.T) {
 				"GateReport Go",
 				"PhaseStarted prod/Scale",
 				"StepChanged web Started",
-				"UpdateProgress web InProgress",
-				"UpdateProgress web Successful",
-				"UpdateProgress web ACTIVE",
+				"UpdatePolled web InProgress",
+				"UpdatePolled web Successful",
+				"UpdatePolled web ACTIVE",
 				"StepChanged web Succeeded",
 				"PhaseEnded prod/Scale",
 			}
@@ -697,7 +697,7 @@ func TestRunScale_Confirm(t *testing.T) {
 		if err != nil || res.Status != Succeeded {
 			t.Fatalf("result = %s, %v (%v)", res.Status, err, res.Err)
 		}
-		want := []string{"UpdateProgress web Successful", "UpdateProgress web UPDATING", "UpdateProgress web UPDATING", "UpdateProgress web ACTIVE", "StepChanged web Succeeded"}
+		want := []string{"UpdatePolled web Successful", "UpdatePolled web UPDATING", "UpdatePolled web UPDATING", "UpdatePolled web ACTIVE", "StepChanged web Succeeded"}
 		if got := s.events[len(s.events)-6 : len(s.events)-1]; !slices.Equal(got, want) {
 			t.Errorf("the end of the events = %q, want %q", got, want)
 		}

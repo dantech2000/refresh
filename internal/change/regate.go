@@ -46,7 +46,7 @@ func (r *runner) regate(cp *ClusterPlan, res StepResult, checks []health.Result,
 	r.addFailures(verdict.Failures)
 	if verdict.Decision == health.Block {
 		res.Status = StepBlocked
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown, verdict.Summary()+"; "+name+" was not changed")
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, verdict.Summary()+"; "+name+" was not changed")
 		return res, false, false
 	}
 	worse := health.Worse(r.accepted, checks)
@@ -60,12 +60,12 @@ func (r *runner) regate(cp *ClusterPlan, res StepResult, checks []health.Result,
 		r.notice(text + "; going on with --yes")
 	case r.hooks.Ask == nil:
 		res.Status, res.FinishedAt = StepFailed, r.d.now()
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown,
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown,
 			text+", which needs an answer, and nobody can be asked; pass --yes or --require-healthy. "+name+" was not changed")
 		return res, false, false
 	case !mayAsk:
 		res.Status, res.FinishedAt = StepFailed, r.d.now()
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown, name+" keeps changing ("+strings.Join(reasons, "; ")+"); it was not changed. Run the command again")
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, name+" keeps changing ("+strings.Join(reasons, "; ")+"); it was not changed. Run the command again")
 		return res, false, false
 	default:
 		q := Question{Kind: GateWarnings, Step: res.Ref, Text: capitalize(text) + ". Continue with " + name + "?", Reasons: reasons}
@@ -180,7 +180,7 @@ func (r *runner) remainingAddons(snap *fleet.Snapshot) []health.Check {
 // from the fresh read before its submit.
 func (r *runner) freshAddonHealth(cp *ClusterPlan, name string, fresh settledResource) []health.Result {
 	// The health of an add-on reads its issues too: fleet.Addon.Health.
-	addon := fleet.Addon{Name: name, State: fleet.Collected, Version: fresh.Version, Status: fresh.Status, Issues: fresh.Issues}
+	addon := fleet.Addon{Name: name, State: fleet.Collected, Version: fresh.Version, Status: apidoc.AddonStatus(fresh.Status), Issues: fresh.Issues}
 	snap := &fleet.Snapshot{Cluster: cp.snapshot.Cluster, Addons: []fleet.Addon{addon}}
 	return health.Run(r.readCtx, []health.Check{health.Addons([]string{name})}, &health.Input{
 		Snapshot: snap, Clients: r.d.AWS.Clients(cp.Region), Now: r.d.now(),

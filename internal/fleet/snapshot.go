@@ -70,9 +70,6 @@ type Snapshot struct {
 	// Failures are the reads that failed, for this cluster.
 	Failures  []apidoc.Failure
 	FetchedAt time.Time
-	// KubeAt is when FetchKube read the Kubernetes groups. Zero when it
-	// did not run.
-	KubeAt time.Time
 }
 
 // Have holds the state of each cluster-level field group.
@@ -110,7 +107,7 @@ type Cluster struct {
 
 	ARN string
 	// Status is the EKS status, such as ACTIVE.
-	Status          string
+	Status          apidoc.ClusterStatus
 	Version         Version
 	PlatformVersion string
 	Endpoint        string
@@ -168,7 +165,7 @@ type Addon struct {
 
 	Version string
 	// Status is the EKS status, such as ACTIVE.
-	Status                     string
+	Status                     apidoc.AddonStatus
 	ARN, ServiceAccountRoleARN string
 	// Configuration is the configuration values, as EKS returns them.
 	Configuration         string
@@ -206,14 +203,14 @@ func (a Addon) Behind() (behind, known bool) {
 //  5. Any other status: Unknown.
 func (a Addon) Health() apidoc.AddonHealth {
 	switch a.Status {
-	case "ACTIVE":
+	case apidoc.AddonStatusActive:
 		if len(a.Issues) > 0 {
 			return apidoc.AddonFailed
 		}
 		return apidoc.AddonHealthy
-	case "DEGRADED", "CREATE_FAILED", "UPDATE_FAILED", "DELETE_FAILED":
+	case apidoc.AddonStatusDegraded, apidoc.AddonStatusCreateFailed, apidoc.AddonStatusUpdateFailed, apidoc.AddonStatusDeleteFailed:
 		return apidoc.AddonFailed
-	case "CREATING", "UPDATING", "DELETING":
+	case apidoc.AddonStatusCreating, apidoc.AddonStatusUpdating, apidoc.AddonStatusDeleting:
 		return apidoc.AddonInProgress
 	}
 	return apidoc.AddonUnknown
@@ -227,7 +224,8 @@ type Nodegroup struct {
 	State State
 
 	// Status, AMIType, and CapacityType are the EKS values.
-	Status, AMIType, CapacityType string
+	Status                apidoc.NodegroupStatus
+	AMIType, CapacityType string
 	// ReleaseVersion is the AMI release version, such as 1.33.0-20260101.
 	ReleaseVersion string
 	Version        Version
@@ -305,10 +303,11 @@ type Instance struct {
 }
 
 // KnownAMIType reports whether refresh knows where the recommended AMI of
-// an AMI type is published. CUSTOM has none. A type that EKS added after
-// this version of refresh has none either, so its AMI status is Unknown.
-func KnownAMIType(amiType string) bool {
-	return fleetdata.KnownAMIType(amiType)
+// the AMI type of the nodegroup is published. CUSTOM has none. A type
+// that EKS added after this version of refresh has none either, so its
+// AMI status is Unknown.
+func (n Nodegroup) KnownAMIType() bool {
+	return fleetdata.KnownAMIType(n.AMIType)
 }
 
 // AMIStatus compares the AMI that the nodes run with the latest
@@ -323,9 +322,9 @@ func (n Nodegroup) AMIStatus() (status apidoc.AMIStatus, known bool) {
 	switch {
 	case n.State != Collected:
 		return apidoc.AMIUnknown, false
-	case n.Status == "UPDATING":
+	case n.Status == apidoc.NodegroupStatusUpdating:
 		return apidoc.AMIUpdating, true
-	case n.AMIType == "CUSTOM":
+	case n.AMIType == apidoc.AMITypeCustom:
 		return apidoc.AMICustom, true
 	case n.AMI.State != Collected:
 		return apidoc.AMIUnknown, false

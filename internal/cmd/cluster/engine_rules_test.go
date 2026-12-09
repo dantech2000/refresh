@@ -10,6 +10,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/kube/kubetest"
 )
@@ -34,8 +35,8 @@ func TestEngineCommands_PostRollVerification(t *testing.T) {
 		tc      engineCase
 		want    string
 	}{
-		{upgrade, "1.32", engineCase{name: "upgrade", args: []string{"--yes"}, exit: cmdutil.ExitVerifyFailed, sent: []string{refresh, cp33, cniTo33, api33}}, "api is DEGRADED"},
-		{rollback, "1.33", engineCase{name: "rollback", args: []string{"--yes"}, exit: cmdutil.ExitVerifyFailed, sent: []string{api32}}, "api is DEGRADED"},
+		{upgrade, "1.32", engineCase{name: "upgrade", args: []string{"--yes"}, exit: exitcode.VerifyFailed, sent: []string{refresh, cp33, cniTo33, api33}}, "api is DEGRADED"},
+		{rollback, "1.33", engineCase{name: "rollback", args: []string{"--yes"}, exit: exitcode.VerifyFailed, sent: []string{api32}}, "api is DEGRADED"},
 		{upgrade, "1.32", engineCase{name: "upgrade with --skip-verify", args: []string{"--yes", "--skip-verify"},
 			sent: []string{refresh, cp33, cniTo33, api33, web33, proxyTo3}}, ""},
 		{rollback, "1.33", engineCase{name: "rollback with --skip-verify", args: []string{"--yes", "--skip-verify"},
@@ -73,7 +74,7 @@ func TestUpgrade_InsightsRefreshRefused(t *testing.T) {
 			e.UseWorldClock()
 			e.World.SetFault(tt.op, tt.fault)
 			err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade", "prod", "--to", "1.33", "--yes")
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
+			if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
 				t.Errorf("exit code = %d (%v), want 4", got, err)
 			}
 			// The refresh is the one request that a blocked run sends.
@@ -214,7 +215,7 @@ func TestUpgradeCheck_InsightUsesTheCategory(t *testing.T) {
 	t.Run("listed", func(t *testing.T) {
 		e := newCheckFake(t, misconfigured)
 		err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade-check", "prod", "--category", "misconfiguration", "-o", "plain")
-		if got := cmdutil.ExitCode(err); got != cmdutil.ExitNeedsAttention && got != cmdutil.ExitBlocked {
+		if got := cmdutil.ExitCode(err); got != exitcode.NeedsAttention && got != exitcode.Blocked {
 			t.Errorf("exit code = %d (%v)", got, err)
 		}
 		if !strings.Contains(e.Out.String(), "c0ffee00") || strings.Contains(e.Out.String(), "bc8b2f86") {
@@ -225,7 +226,7 @@ func TestUpgradeCheck_InsightUsesTheCategory(t *testing.T) {
 		for _, id := range []string{"c0ffee00", "c0ffee00-4444-4a4a-8b8b-000000000004"} {
 			e := newCheckFake(t, misconfigured)
 			err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade-check", "prod", "--category", "MISCONFIGURATION", "--insight", id, "-o", "plain")
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitNeedsAttention {
+			if got := cmdutil.ExitCode(err); got != exitcode.NeedsAttention {
 				t.Errorf("--insight %s: exit code = %d (%v), want 2", id, got, err)
 			}
 			if !strings.Contains(e.Out.String(), "c0ffee00-4444") || !strings.Contains(e.Out.String(), "MISCONFIGURATION") {

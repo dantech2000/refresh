@@ -366,7 +366,7 @@ func TestFetch_Addons(t *testing.T) {
 	}
 	var got []row
 	for _, a := range snap.Addons {
-		got = append(got, row{a.Name, a.Version, a.Status, a.Health()})
+		got = append(got, row{a.Name, a.Version, string(a.Status), a.Health()})
 	}
 	want := []row{
 		{"coredns", "v1.11.3-eksbuild.2", "DEGRADED", apidoc.AddonFailed},

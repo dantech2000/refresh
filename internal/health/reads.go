@@ -110,7 +110,7 @@ func together(reads ...func()) {
 func once[T any](r *reads, read func() (T, error)) func() (T, error) {
 	return sync.OnceValues(func() (T, error) {
 		v, err := read()
-		err = r.withCause(err)
+		err = withCause(r.ctx, err)
 		r.attempted.Add(1)
 		switch {
 		case err == nil || isAPIAnswer(err):
@@ -126,14 +126,10 @@ func once[T any](r *reads, read func() (T, error)) func() (T, error) {
 	})
 }
 
-// withCause returns the cause of the end of the run's context in place of
-// a "context canceled" error. A run ends its context with a cause when a
-// time limit runs out, and a read that this ended would otherwise look
-// like an interrupt.
-func (r *reads) withCause(err error) error { return withCause(r.ctx, err) }
-
-// withCause is reads.withCause for a read that a check makes itself, under
-// ctx.
+// withCause returns the cause of the end of ctx in place of a "context
+// canceled" error. A run ends its context with a cause when a time limit
+// runs out, and a read that this ended would otherwise look like an
+// interrupt.
 func withCause(ctx context.Context, err error) error {
 	if err == nil || !errors.Is(err, context.Canceled) {
 		return err

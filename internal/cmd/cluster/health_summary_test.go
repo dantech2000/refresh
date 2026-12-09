@@ -6,6 +6,7 @@ import (
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -36,7 +37,7 @@ func TestHealthSummary_ListAndDescribeAgree(t *testing.T) {
 	for _, c := range list.Clusters {
 		d := newEnv(t, world)
 		// A partial read exits 4 and still prints the document.
-		if err := d.Run(testContext(t), "cluster", "describe", c.Name, "-o", "json"); err != nil && cmdutil.ExitCode(err) != cmdutil.ExitIncomplete {
+		if err := d.Run(testContext(t), "cluster", "describe", c.Name, "-o", "json"); err != nil && cmdutil.ExitCode(err) != exitcode.Incomplete {
 			t.Fatalf("cluster describe %s: %v", c.Name, err)
 		}
 		var desc apidoc.ClusterDescription

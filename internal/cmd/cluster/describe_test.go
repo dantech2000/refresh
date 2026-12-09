@@ -14,6 +14,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -121,8 +122,8 @@ func TestDescribe_Partial(t *testing.T) {
 			e.World.SetFault(fleettest.EKSListAddons, fleettest.Fault{Deny: true})
 			e.World.SetScopedFault(fleettest.Scope{Operation: fleettest.EKSDescribeNodegroup, Nodegroup: "old"}, fleettest.Fault{Deny: true})
 			err := e.Run(cmdutiltest.Context(t), "cluster", "describe", "prod", "-o", tt.format)
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-				t.Errorf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+			if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+				t.Errorf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 			}
 			cmdutiltest.Golden(t, tt.file, e.Out.String(), *update)
 			if tt.format == "json" {
@@ -205,8 +206,8 @@ func TestDescribe_Deadline(t *testing.T) {
 		}
 	}
 	err := e.Run(ctx, "cluster", "describe", "prod", "-o", "json")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-		t.Fatalf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+		t.Fatalf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindClusterDescription, e.Out.Bytes())
 }

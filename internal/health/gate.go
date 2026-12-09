@@ -80,9 +80,10 @@ const (
 // Unreadable counts as a warning, and keeps its failures. Then every
 // result gets a rank: a blocking Fail, then an Unreadable of a check that
 // fails closed, then every other Fail, Unreadable, or Warn. A Skipped
-// result and a Pass have no rank. The worst rank decides: Block, Block,
-// or Ask. An Ask becomes Block with --require-healthy, which wins, and Go
-// with --yes.
+// result and a Pass have no rank. The worst rank decides: a blocking Fail
+// or a fail-closed Unreadable gives Block, and any other rank gives Ask.
+// An Ask becomes Block with --require-healthy, which wins, and Go with
+// --yes.
 func Gate(results []Result, p Policy) Verdict {
 	v := Verdict{Decision: Go, Skipped: p.Skip}
 	if p.Skip {

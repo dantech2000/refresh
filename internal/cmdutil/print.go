@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/view"
 )
 
@@ -115,7 +116,7 @@ func IncompleteError(fs []apidoc.Failure) error {
 		parts[i] = fmt.Sprintf("%d %s", counts[k], noun)
 	}
 	return &ExitError{
-		Code: ExitIncomplete,
+		Code: exitcode.Incomplete,
 		Err:  fmt.Errorf("incomplete data: %d failure(s) (%s)", len(fs), strings.Join(parts, ", ")),
 	}
 }

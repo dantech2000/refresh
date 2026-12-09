@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/fleet"
 )
 
@@ -100,7 +101,7 @@ func TestDecideAddon(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := fleet.Addon{Name: "vpc-cni", State: fleet.Collected, Version: tt.installed, Status: tt.status}
+			a := fleet.Addon{Name: "vpc-cni", State: fleet.Collected, Version: tt.installed, Status: apidoc.AddonStatus(tt.status)}
 			got := decideAddon(a, tt.target, "1.33")
 			if tt.wantErr != "" {
 				if got.Err == nil || got.Err.Error() != tt.wantErr {

@@ -23,6 +23,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/fleetcmd"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -132,8 +133,8 @@ func TestList_Partial(t *testing.T) {
 			e.world.SetScopedFault(fleettest.Scope{Region: eu}, fleettest.Fault{Unauthenticated: true})
 
 			err := e.run(testContext(t), append(threeRegions, "-o", tt.format)...)
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-				t.Errorf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+			if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+				t.Errorf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 			}
 			if want := "incomplete data: 2 failure(s) (1 cluster, 1 region)"; err == nil || err.Error() != want {
 				t.Errorf("error = %v, want %s", err, want)
@@ -334,7 +335,7 @@ func TestList_HealthOfTheSelectedClustersOnly(t *testing.T) {
 	health := func(t *testing.T, filter string) []string {
 		t.Helper()
 		e := newEnv(t, newWorld())
-		if err := e.run(testContext(t), "--show-health", "-f", filter, "-o", "json"); err != nil && cmdutil.ExitCode(err) != cmdutil.ExitIncomplete {
+		if err := e.run(testContext(t), "--show-health", "-f", filter, "-o", "json"); err != nil && cmdutil.ExitCode(err) != exitcode.Incomplete {
 			t.Fatalf("run: %v", err)
 		}
 		var list apidoc.ClusterList
@@ -385,8 +386,8 @@ func TestList_InvalidInput(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want one that contains %q", err, tt.want)
 			}
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-				t.Errorf("exit code = %d, want %d", got, cmdutil.ExitFailure)
+			if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+				t.Errorf("exit code = %d, want %d", got, exitcode.Failure)
 			}
 			if n := len(e.srv.Requests()); n != 0 {
 				t.Errorf("requests = %v, want none", operations(e))
@@ -437,8 +438,8 @@ func TestList_RegionsFromTheEnvironmentAreNamed(t *testing.T) {
 	t.Setenv(fleetcmd.EnvRegions, east+", "+eu)
 	e.world.SetScopedFault(fleettest.Scope{Region: eu}, fleettest.Fault{Unauthenticated: true})
 	err := e.run(testContext(t), "-A", "-o", "plain")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-		t.Errorf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+		t.Errorf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 	}
 	if !strings.Contains(e.err.String(), "warning: region eu-west-1: RegionUnavailable") || strings.Contains(e.err.String(), "Skipped") {
 		t.Errorf("stderr = %q, want the region as a failure and no skip notice", e.err.String())
@@ -501,8 +502,8 @@ func TestList_NoRegionAnswers(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want one that contains %q", err, tt.want)
 			}
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-				t.Errorf("exit code = %d, want %d", got, cmdutil.ExitFailure)
+			if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+				t.Errorf("exit code = %d, want %d", got, exitcode.Failure)
 			}
 			if e.out.Len() != 0 {
 				t.Errorf("stdout = %q, want nothing", e.out.String())
@@ -528,8 +529,8 @@ func TestList_Interrupt(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want the interrupt", err)
 	}
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-		t.Errorf("exit code = %d, want %d", got, cmdutil.ExitFailure)
+	if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+		t.Errorf("exit code = %d, want %d", got, exitcode.Failure)
 	}
 	validate(t, e.out.Bytes())
 	for _, want := range []string{`"name": "dev"`, `"version": "1.9"`, `"reason": "Interrupted"`, `"reason": "NotAttempted"`, `"incomplete": true`} {
@@ -554,8 +555,8 @@ func TestList_Deadline(t *testing.T) {
 	}
 	// One slot: the clusters before prod-search in name order are read.
 	err := e.run(ctx, "--max-concurrency", "1", "-o", "json")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-		t.Fatalf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+		t.Fatalf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 	}
 	validate(t, e.out.Bytes())
 	for _, want := range []string{`"name": "prod-payments"`, `"version": "1.33"`, `"reason": "Timeout"`, `"reason": "NotAttempted"`} {

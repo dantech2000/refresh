@@ -62,12 +62,6 @@ func (e timeoutError) Is(target error) bool { return target == context.DeadlineE
 // deadline, and it needs the time of one request to get its answer.
 const finalPollGrace = 10 * time.Second
 
-// newTimer starts a timer of the real clock. It is a variable so that the
-// tests of this package can fail a test that starts one.
-var newTimer = func(d time.Duration, f func()) (stop func() bool) {
-	return time.AfterFunc(d, f).Stop
-}
-
 // budget is a time limit on the clock of the run that can be stopped
 // while a person answers a question. It ends its context with a cause
 // when it runs out.
@@ -126,7 +120,7 @@ func (b *budget) start() {
 		b.stopTimer = b.afterFunc(b.remaining+b.grace, expire)
 		return
 	}
-	b.stopTimer = newTimer(b.remaining+b.grace, expire)
+	b.stopTimer = time.AfterFunc(b.remaining+b.grace, expire).Stop
 }
 
 // pause stops the clock until the next start.

@@ -298,8 +298,7 @@ func FormatAWSError(err error, operation string) error {
 	// but a longer --timeout does not help an endpoint that cannot be
 	// reached. A DNS failure keeps its own path below (an invalid
 	// region's endpoint does not resolve).
-	var dns *net.DNSError
-	if IsDialFailure(err) && !errors.As(err, &dns) && !errors.Is(err, context.Canceled) {
+	if IsDialFailure(err) && !isDNS(err) && !errors.Is(err, context.Canceled) {
 		return formatNetworkError(err, operation)
 	}
 	if isContextDeadline(err) {

@@ -32,7 +32,7 @@ type Addon struct {
 	Name    string `json:"name"`
 	Version string `json:"version,omitzero"`
 	// Status is the EKS status, such as ACTIVE or DEGRADED.
-	Status string `json:"status,omitzero"`
+	Status AddonStatus `json:"status,omitzero"`
 	// Health is the status and the health issues as one of a closed set of
 	// values. An add-on with a health issue is never Healthy.
 	Health                AddonHealth `json:"health,omitzero"`

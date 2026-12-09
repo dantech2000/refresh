@@ -15,6 +15,7 @@ import (
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/cmd/fleetcmd"
 	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
 	"github.com/dantech2000/refresh/internal/view"
@@ -252,7 +253,7 @@ func exitError(rows []row) error {
 	for i, r := range rows {
 		findings[i] = r.findings
 	}
-	if code := health.FleetExit(findings); code != cmdutil.ExitOK {
+	if code := health.FleetExit(findings); code != exitcode.OK {
 		return &cmdutil.ExitError{Code: code}
 	}
 	return nil

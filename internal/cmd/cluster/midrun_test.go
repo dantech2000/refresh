@@ -18,6 +18,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -107,7 +108,7 @@ func midRuns() []midRun {
 			// refuses the next submit. Nothing after it is sent.
 			name: "credentials expire before a submit", command: upgrade, version: "1.32",
 			prepare: func(e *cmdtest.Fake) { e.Server.OnRequest = onFirst(fleettest.EKSUpdateAddon, expire(e)) },
-			exit:    cmdutil.ExitFailure, sent: []string{refresh, cp33, cniTo33},
+			exit:    exitcode.Failure, sent: []string{refresh, cp33, cniTo33},
 			want: []string{"ExpiredTokenException", "eks:UpdateAddon", "completed: the control plane to 1.33", resumeUpgrade},
 		},
 		{
@@ -115,7 +116,7 @@ func midRuns() []midRun {
 			// plane. The update may still run: the result is incomplete.
 			name: "credentials expire during a wait", command: upgrade, version: "1.32",
 			prepare: func(e *cmdtest.Fake) { e.Server.OnRequest = onPoll(expire(e)) },
-			exit:    cmdutil.ExitIncomplete, sent: []string{refresh, cp33},
+			exit:    exitcode.Incomplete, sent: []string{refresh, cp33},
 			want: []string{"ExpiredTokenException", "no phase completed", resumeUpgrade},
 		},
 		{
@@ -123,7 +124,7 @@ func midRuns() []midRun {
 			prepare: func(e *cmdtest.Fake) {
 				e.World.SetFault(fleettest.EKSUpdateNodegroupVersion, fleettest.Fault{Deny: true})
 			},
-			exit: cmdutil.ExitFailure, sent: []string{refresh, cp33, cniTo33, api33},
+			exit: exitcode.Failure, sent: []string{refresh, cp33, cniTo33, api33},
 			want: []string{
 				"grant eks:UpdateNodegroupVersion",
 				"completed: the control plane to 1.33, the add-ons that 1.33 needs before the nodegroup rolls", resumeUpgrade,
@@ -138,7 +139,7 @@ func midRuns() []midRun {
 					e.World.SetFault(fleettest.EKSListUpdates, fleettest.Fault{Deny: true})
 				})
 			},
-			exit: cmdutil.ExitIncomplete, sent: []string{api32},
+			exit: exitcode.Incomplete, sent: []string{api32},
 			want: []string{"could not read the update history of prod", "nodegroup web was not changed", resumeRollback},
 		},
 	}
@@ -202,7 +203,7 @@ func TestUpgrade_ProviderFailsDuringAWait(t *testing.T) {
 	e.Server.OnRequest = onPoll(func() { creds.expired.Store(true) })
 	start := e.World.Now()
 	err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade", "prod", "--to", "1.33", "--yes")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
 		t.Errorf("exit code = %d (%v), want 4: the change may still be running", got, err)
 	}
 	if waited := e.World.Now().Sub(start); waited > 5*time.Minute {
@@ -238,7 +239,7 @@ func TestRollback_DeniedHistoryNamesTheAction(t *testing.T) {
 				e.Server.OnRequest = onFirst(fleettest.EKSUpdateNodegroupVersion, deny)
 			}
 			err := e.Run(cmdutiltest.Context(t), "cluster", "rollback", "prod", "--yes", "-o", "json")
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
+			if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
 				t.Errorf("exit code = %d (%v), want 4", got, err)
 			}
 			if !strings.Contains(e.Out.String(), `"operation": "eks:ListUpdates"`) || !strings.Contains(e.Out.String(), "AccessDenied") {

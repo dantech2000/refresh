@@ -108,14 +108,18 @@ func (r ScaleRequest) resolve(cur Sizes) (Sizes, error) {
 // status. A nodegroup that is DEGRADED, or whose create or delete failed,
 // is not changing: nothing will settle it, so there is nothing to wait
 // for.
-func nodegroupInFlight(status string) bool {
-	return status == "CREATING" || status == "UPDATING" || status == "DELETING"
+func nodegroupInFlight(status apidoc.NodegroupStatus) bool {
+	switch status {
+	case apidoc.NodegroupStatusCreating, apidoc.NodegroupStatusUpdating, apidoc.NodegroupStatusDeleting:
+		return true
+	}
+	return false
 }
 
 // notActive is the message of a scale target that is not ACTIVE and not
 // changing. The contract blocks a change of such a target, whatever the
 // direction of the scale and whatever the flags.
-func notActive(nodegroup, status string) string {
+func notActive(nodegroup string, status apidoc.NodegroupStatus) string {
 	return fmt.Sprintf("nodegroup %s is %s, not ACTIVE; it was not scaled", nodegroup, status)
 }
 
@@ -149,7 +153,7 @@ func decideScale(n fleet.Nodegroup, req ScaleRequest) scaleDecision {
 	switch {
 	case nodegroupInFlight(n.Status):
 		return scaleDecision{Action: Skip, Reason: InFlight, Sizes: ScaleSizes{Before: cur, After: cur}}
-	case n.Status != "ACTIVE":
+	case n.Status != apidoc.NodegroupStatusActive:
 		return scaleDecision{Action: Blocked, Sizes: ScaleSizes{Before: cur, After: cur}, NotActive: notActive(n.Name, n.Status)}
 	}
 	after, err := req.resolve(cur)
@@ -202,8 +206,8 @@ func planScale(ctx context.Context, d Deps, req ScaleRequest) (*Plan, error) {
 
 // scaleStep returns the step of the nodegroup, and records its blocker in
 // the plan. markBusy completes a step whose nodegroup is already changing.
-// A name that is not a nodegroup of the
-// cluster is an error that lists the close matches.
+// A name that is not a nodegroup of the cluster is an error that lists the
+// close matches.
 func (cp *ClusterPlan) scaleStep(phase PhaseRef, req ScaleRequest) (Step, error) {
 	snap := cp.snapshot
 	step := Step{Ref: StepRef{Phase: phase, Kind: StepScale, Name: req.Nodegroup}}
@@ -309,14 +313,14 @@ func scaleOutsideHint(snap *fleet.Snapshot, req ScaleRequest, step Step, profile
 	if snap.Have.Cluster != fleet.Collected || snap.Have.Nodegroups != fleet.Collected || snap.Have.Addons != fleet.Collected {
 		return ""
 	}
-	if snap.Cluster.Status != "ACTIVE" {
+	if snap.Cluster.Status != apidoc.ClusterStatusActive {
 		return ""
 	}
 	rolling := false
 	for _, n := range snap.Nodegroups {
 		switch {
-		case n.Status == "ACTIVE" || n.Status == "DEGRADED":
-		case n.Name != req.Nodegroup && n.Status == "UPDATING":
+		case n.Status == apidoc.NodegroupStatusActive || n.Status == apidoc.NodegroupStatusDegraded:
+		case n.Name != req.Nodegroup && n.Status == apidoc.NodegroupStatusUpdating:
 			rolling = true
 		default:
 			return ""

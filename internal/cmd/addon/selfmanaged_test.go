@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -47,7 +47,7 @@ func TestUpdate_SelfManagedAddon(t *testing.T) {
 		dns := map[string]string{"k8s-app": "kube-dns"}
 		c.Deployments = append(c.Deployments, fleettest.Deployment{Namespace: "kube-system", Name: "coredns", Replicas: 2, Selector: dns})
 	}
-	_, out := runUpdate(t, updateCase{seed: seed, args: []string{"coredns", "--yes"}, exit: cmdutil.ExitFailure})
+	_, out := runUpdate(t, updateCase{seed: seed, args: []string{"coredns", "--yes"}, exit: exitcode.Failure})
 	if !strings.Contains(out, `add-on "coredns" not found in cluster prod`) || !strings.Contains(out, "refresh addon list -c prod") {
 		t.Errorf("the error does not name the add-on and the list command:\n%s", out)
 	}

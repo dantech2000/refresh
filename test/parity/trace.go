@@ -483,7 +483,7 @@ func resource(kind string) bool { return kind == "cluster" || kind == "nodegroup
 // shortID returns the number of an update the world started, and any other
 // ID unchanged.
 func shortID(id string) string {
-	if rest, ok := strings.CutPrefix(id, "00000000-0000-4000-8000-"); ok {
+	if rest, ok := strings.CutPrefix(id, fleettest.UpdateIDPrefix); ok {
 		return strings.TrimLeft(rest, "0")
 	}
 	return id

@@ -8,9 +8,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// DefaultPollInterval is the default of --poll-interval.
-const DefaultPollInterval = 15 * time.Second
-
 // ChangeFlags are the values of the flags that every changing command
 // has.
 type ChangeFlags struct {
@@ -28,6 +25,8 @@ type ChangeFlagOptions struct {
 	// bounds, such as "each add-on".
 	Wait    time.Duration
 	WaitFor string
+	// Poll is the default of --poll-interval.
+	Poll time.Duration
 	// NoWait adds --no-wait. A command with later steps cannot return
 	// early, and has none.
 	NoWait bool
@@ -42,7 +41,7 @@ func AddChangeFlags(cmd *cobra.Command, f *ChangeFlags, opts ChangeFlagOptions) 
 	fl.BoolVarP(&f.Yes, "yes", "y", false, "Do not prompt; required with -o json|yaml and without a terminal")
 	fl.BoolVarP(&f.Quiet, "quiet", "q", false, "Print no progress; questions, warnings, and the result still show")
 	fl.DurationVar(&f.WaitTimeout, "wait-timeout", opts.Wait, "How long to wait for "+opts.WaitFor+"; 0 means no limit")
-	fl.DurationVar(&f.PollInterval, "poll-interval", DefaultPollInterval, "Time between two status polls")
+	fl.DurationVar(&f.PollInterval, "poll-interval", opts.Poll, "Time between two status polls")
 	fl.BoolVar(&f.SkipHealthCheck, "skip-health-check", false, "Skip the health gate before the change")
 	fl.BoolVar(&f.RequireHealthy, "require-healthy", false, "Stop on any health warning, and do not ask")
 	if opts.NoWait {

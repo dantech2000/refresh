@@ -248,15 +248,15 @@ func summarize(c state.Cluster) summary {
 	if c.Snapshot == nil || c.Snapshot.Have.Cluster != fleet.Collected {
 		return s
 	}
-	s.statuses["control plane"] = c.Snapshot.Cluster.Status
+	s.statuses["control plane"] = string(c.Snapshot.Cluster.Status)
 	for _, n := range c.Snapshot.Nodegroups {
 		if n.State == fleet.Collected {
-			s.statuses["nodegroup "+n.Name] = n.Status
+			s.statuses["nodegroup "+n.Name] = string(n.Status)
 		}
 	}
 	for _, a := range c.Snapshot.Addons {
 		if a.State == fleet.Collected {
-			s.statuses["add-on "+a.Name] = a.Status
+			s.statuses["add-on "+a.Name] = string(a.Status)
 		}
 	}
 	return s

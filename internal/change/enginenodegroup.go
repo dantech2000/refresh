@@ -54,11 +54,11 @@ func (r *runner) runEngineNodegroup(cp *ClusterPlan, ph Phase, s Step) (res Step
 		}
 		atGoal := versionDone(kind, fresh.Version, s.To)
 		switch {
-		case fresh.Status == string(ekstypes.NodegroupStatusDeleting):
+		case apidoc.NodegroupStatus(fresh.Status) == apidoc.NodegroupStatusDeleting:
 			res.Status = StepBlocked
-			res.Failure = r.stepFailure(cp, res, apidoc.ReasonBusy, "nodegroup "+name+" is DELETING; it was not changed")
+			res.Failure = stepFailure(cp.Target, res, apidoc.ReasonBusy, "nodegroup "+name+" is DELETING; it was not changed")
 			return res, false
-		case atGoal && fresh.Status == nodegroupActive && s.Action == Submit && !res.Attached:
+		case atGoal && apidoc.NodegroupStatus(fresh.Status) == apidoc.NodegroupStatusActive && s.Action == Submit && !res.Attached:
 			r.notice(fmt.Sprintf("nodegroup %s is at %s already; nothing was sent", name, fresh.Version))
 			res.Status = StepSkipped
 			return res, false
@@ -69,7 +69,7 @@ func (r *runner) runEngineNodegroup(cp *ClusterPlan, ph Phase, s Step) (res Step
 			}
 			res = out
 			continue
-		case fresh.Status == nodegroupUpdating:
+		case apidoc.NodegroupStatus(fresh.Status) == apidoc.NodegroupStatusUpdating:
 			if round >= maxAttachRounds {
 				res = r.keepsChanging(cp, res)
 				return res, false
@@ -114,14 +114,14 @@ func (r *runner) settleAtGoal(cp *ClusterPlan, ph Phase, s Step, res StepResult,
 	if changing, _ := nodegroupSettled(fresh); changing {
 		return r.verifySettled(r.readCtx, cp, ph, s, res, nil), true
 	}
-	if fresh.Status == nodegroupUpdating {
+	if apidoc.NodegroupStatus(fresh.Status) == apidoc.NodegroupStatusUpdating {
 		u, err := inFlightUpdate(r.readCtx, r.d.AWS.Clients(cp.Region), resource)
 		if r.readCtx.Err() != nil {
 			return r.unsent(cp, res, err), true
 		}
 		if msg := foreignRoll(kind, name, s.To, u, err); msg != "" {
 			res.Status, res.InFlight = StepBlocked, u.Type
-			res.Failure = r.stepFailure(cp, res, apidoc.ReasonBusy, msg+"; it was not changed. Run the command again once that finishes")
+			res.Failure = stepFailure(cp.Target, res, apidoc.ReasonBusy, msg+"; it was not changed. Run the command again once that finishes")
 			return res, true
 		}
 	}
@@ -212,6 +212,6 @@ func foreignRoll(kind Kind, name, goal string, u inFlight, err error) string {
 // maxAttachRounds waits for what someone else started.
 func (r *runner) keepsChanging(cp *ClusterPlan, res StepResult) StepResult {
 	res.Status, res.FinishedAt = StepFailed, r.d.now()
-	res.Failure = r.stepFailure(cp, res, apidoc.ReasonBusy, stepName(res.Ref)+" keeps changing; it was not rolled. Run the command again")
+	res.Failure = stepFailure(cp.Target, res, apidoc.ReasonBusy, stepName(res.Ref)+" keeps changing; it was not rolled. Run the command again")
 	return res
 }

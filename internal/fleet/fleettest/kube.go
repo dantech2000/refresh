@@ -461,7 +461,8 @@ func (r *roll) activity(s *State, now time.Time, kind string, i int, description
 	s.ScalingActivities = slices.Insert(s.ScalingActivities, 0, a)
 }
 
-// applyDefaults fills the Kubernetes fields that have a documented default.
+// applyKubeDefaults fills the Kubernetes fields that have a documented
+// default.
 func (c *Cluster) applyKubeDefaults(now time.Time) {
 	setDefault(&c.Endpoint, "https://"+c.Name+".eks.fake.invalid")
 	for _, n := range c.Nodes {

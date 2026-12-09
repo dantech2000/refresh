@@ -7,8 +7,8 @@ import (
 
 	"github.com/dantech2000/refresh/internal/awsx/awsxtest"
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
-	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -83,10 +83,10 @@ func at(controlPlane, cni, proxy, web, api string) func(s *fleettest.State, c *f
 // roll of the nodegroup api still under way.
 func upgradeEdgeCases() []engineCase {
 	return []engineCase{
-		{name: "interrupt", args: []string{"--yes"}, exit: cmdutil.ExitFailure, seed: never, interruptAt: thirdPoll(), sent: []string{refresh, cp33}},
+		{name: "interrupt", args: []string{"--yes"}, exit: exitcode.Failure, seed: never, interruptAt: thirdPoll(), sent: []string{refresh, cp33}},
 		{name: "lost-response", args: []string{"--yes"}, prepare: lose(fleettest.EKSUpdateClusterVersion),
 			sent: []string{refresh, cp33, cp33, cniTo33, api33, web33, proxyTo3}},
-		{name: "no-update-id", args: []string{"--yes"}, exit: cmdutil.ExitIncomplete, emptyAnswer: "/clusters/prod/updates", sent: []string{refresh}},
+		{name: "no-update-id", args: []string{"--yes"}, exit: exitcode.Incomplete, emptyAnswer: "/clusters/prod/updates", sent: []string{refresh}},
 		// The control plane is at 1.33, and nothing else is.
 		{name: "resume-after-control-plane", args: []string{"--yes"}, seed: at("1.33", "", "", "", ""), prepare: rolling("api", "1.33"),
 			sent: []string{cniTo33, web33, proxyTo3}},
@@ -112,10 +112,10 @@ const (
 // phases are the nodegroups, the add-ons, and then the control plane.
 func rollbackEdgeCases() []engineCase {
 	return []engineCase{
-		{name: "interrupt", args: []string{"--yes"}, exit: cmdutil.ExitFailure, seed: never, interruptAt: thirdPoll(), sent: []string{api32}},
+		{name: "interrupt", args: []string{"--yes"}, exit: exitcode.Failure, seed: never, interruptAt: thirdPoll(), sent: []string{api32}},
 		{name: "lost-response", args: []string{"--yes"}, prepare: lose(fleettest.EKSUpdateClusterVersion),
 			sent: []string{api32, web32, cniTo32, proxyTo32, cp32, cp32}},
-		{name: "no-update-id", args: []string{"--yes"}, exit: cmdutil.ExitIncomplete, emptyAnswer: "/node-groups/api/update-version"},
+		{name: "no-update-id", args: []string{"--yes"}, exit: exitcode.Incomplete, emptyAnswer: "/node-groups/api/update-version"},
 		// The first roll of the first run still runs.
 		{name: "resume-in-nodegroups", args: []string{"--yes"}, prepare: rolling("api", "1.32"), sent: []string{web32, cniTo32, proxyTo32, cp32}},
 		// web is back on 1.32, and the roll of api runs.
@@ -156,7 +156,7 @@ func TestRollback_Edges(t *testing.T) {
 // carried the token of the first request.
 func checkEdge(t *testing.T, e *cmdtest.Fake, tc engineCase, goal string) {
 	t.Helper()
-	if tc.exit == cmdutil.ExitOK {
+	if tc.exit == exitcode.OK {
 		e.World.View(func(s *fleettest.State) {
 			c := s.Cluster(east, "prod")
 			if c.Version != goal || c.Status != fleettest.StatusActive {

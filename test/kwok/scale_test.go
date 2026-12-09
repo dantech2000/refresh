@@ -37,6 +37,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/noderoll"
 )
 
@@ -635,8 +636,8 @@ func TestKwokScale(t *testing.T) {
 			t.Fatalf("the plan has no gate for one cluster (the run: %v)\n%s", err, e.Err)
 		}
 		gate := doc.Clusters[0].Gate
-		if exit := cmdutil.ExitCode(err); exit != cmdutil.ExitBlocked {
-			t.Errorf("exit code = %d, want %d; the gate: %s", exit, cmdutil.ExitBlocked, gate.Decision)
+		if exit := cmdutil.ExitCode(err); exit != exitcode.Blocked {
+			t.Errorf("exit code = %d, want %d; the gate: %s", exit, exitcode.Blocked, gate.Decision)
 		}
 		for _, r := range kubeResults(gate) {
 			if r.Outcome == apidoc.HealthUnreadable {

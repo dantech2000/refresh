@@ -152,14 +152,14 @@ func TestFetchKube(t *testing.T) {
 			// Succeeded pods, pods of other nodes, and pods that are not
 			// scheduled do not count.
 			name: "the workloads of a nodegroup",
-			need: fleet.KubeNeed{Workloads: "ng-a"},
+			need: fleet.KubeNeed{WorkloadsOf: "ng-a"},
 			want: []kubeRow{
 				{Name: "ng-a", WorkloadsState: fleet.Collected, Workloads: fleet.Workloads{Pods: 3, SystemPods: 1}},
 				notRead("ng-b"), notRead("ng-c"),
 			},
 		},
 		{
-			name: "the node list is forbidden", need: fleet.KubeNeed{Ready: true, Workloads: "ng-a"}, forbid: fleettest.KubeListNodes,
+			name: "the node list is forbidden", need: fleet.KubeNeed{Ready: true, WorkloadsOf: "ng-a"}, forbid: fleettest.KubeListNodes,
 			want: []kubeRow{
 				{Name: "ng-a", ReadyState: fleet.Failed, WorkloadsState: fleet.Failed},
 				{Name: "ng-b", ReadyState: fleet.Failed},
@@ -169,7 +169,7 @@ func TestFetchKube(t *testing.T) {
 			failures: []string{"Nodegroup ng-a AccessDenied prod us-east-1", "Nodegroup ng-b AccessDenied prod us-east-1"},
 		},
 		{
-			name: "the pod list is forbidden", need: fleet.KubeNeed{Ready: true, Workloads: "ng-b"}, forbid: fleettest.KubeListPods,
+			name: "the pod list is forbidden", need: fleet.KubeNeed{Ready: true, WorkloadsOf: "ng-b"}, forbid: fleettest.KubeListPods,
 			want: []kubeRow{
 				{Name: "ng-a", ReadyNodes: 1, ReadyState: fleet.Collected},
 				{Name: "ng-b", ReadyNodes: 1, ReadyState: fleet.Collected, WorkloadsState: fleet.Failed},
@@ -203,9 +203,6 @@ func TestFetchKube(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.failures, failures); diff != "" {
 				t.Errorf("failures (-want +got):\n%s", diff)
-			}
-			if !snap.KubeAt.Equal(at) {
-				t.Errorf("KubeAt = %s, want the time of the fetcher %s", snap.KubeAt, at)
 			}
 		})
 	}

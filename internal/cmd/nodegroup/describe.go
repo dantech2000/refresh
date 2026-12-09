@@ -87,8 +87,8 @@ func (o *describeOptions) complete(args []string) error {
 	return err
 }
 
-// validate rejects a --kube-context that the kubeconfig does not have,
-// before any AWS call.
+// validate checks the nodegroup name and, with --show-workloads, rejects
+// a --kube-context that the kubeconfig does not have, before any AWS call.
 func (o *describeOptions) validate() error {
 	if err := awsx.CheckNodegroupName(o.nodegroup); err != nil {
 		return err
@@ -122,7 +122,7 @@ func (o *describeOptions) run(ctx context.Context) error {
 		}
 		fleetcmd.ReportKube(ios, access)
 		if access.Client != nil {
-			read.Fetcher.FetchKube(ctx, access.Client, snap, fleet.KubeNeed{Workloads: o.nodegroup})
+			read.Fetcher.FetchKube(ctx, access.Client, snap, fleet.KubeNeed{WorkloadsOf: o.nodegroup})
 		}
 	}
 	nodegroup := snap.Nodegroups[0]
@@ -165,7 +165,7 @@ func describeView(doc apidoc.NodegroupDescription) view.Description {
 	d := view.Description{
 		Title:    n.Name,
 		Status:   view.StatusOf(n.Status),
-		Label:    n.Status,
+		Label:    string(n.Status),
 		Subtitle: doc.Cluster + " in " + doc.Region,
 		Failures: doc.Failures,
 	}
@@ -174,7 +174,7 @@ func describeView(doc apidoc.NodegroupDescription) view.Description {
 		version = view.Field{Name: "version", Value: n.Version + " (behind the control plane)", Status: view.Warn}
 	}
 	d.Sections = append(d.Sections, view.Section{Title: "OVERVIEW", Fields: []view.Field{
-		{Name: "status", Value: n.Status, Status: view.StatusOf(n.Status)},
+		{Name: "status", Value: string(n.Status), Status: view.StatusOf(n.Status)},
 		version,
 		{Name: "instance types", Value: strings.Join(n.InstanceTypes, ", ")},
 		{Name: "capacity", Value: n.CapacityType},

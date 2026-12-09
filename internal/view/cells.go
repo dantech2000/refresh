@@ -18,11 +18,11 @@ const UnknownCell = "unknown"
 // OrUnknown returns value, or "unknown" when value is empty because the
 // thing it belongs to was not read: an empty value of a thing that was
 // read stays empty.
-func OrUnknown(incomplete bool, value string) string {
+func OrUnknown[S ~string](incomplete bool, value S) string {
 	if value == "" && incomplete {
 		return UnknownCell
 	}
-	return value
+	return string(value)
 }
 
 // dateLayout is how a describe view prints a time.

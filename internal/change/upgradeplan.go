@@ -9,14 +9,14 @@ import (
 	"github.com/dantech2000/refresh/internal/fleet"
 )
 
-// upgradeReads is what upgradePlan reads beside the snapshot. The
+// upgradeReads is what upgradePlanner reads beside the snapshot. The
 // planner makes no call of its own: its caller reads from AWS inside the
-// three functions, and upgradePlan calls each one only for what the plan
+// three functions, and the planner calls each one only for what the plan
 // needs, in the order of the plan.
 //
 // The planner has no context. A read that fails because the context of
 // the caller ended looks like any other failed read here, and blocks a
-// step: the caller checks its context after upgradePlan returns, and an
+// step: the caller checks its context after finish returns, and an
 // interrupted plan is an error, not a blocked upgrade.
 type upgradeReads struct {
 	// Now is the time of the plan.
@@ -40,37 +40,7 @@ type upgradeReads struct {
 	Command FollowUp
 }
 
-// upgradePlan derives the plan of a cluster upgrade from a snapshot with
-// the nodegroups and the add-ons of the cluster. It is also how a run
-// resumes: a step whose goal the live cluster already meets is Skip, so
-// the same request after a stopped run, or after a finished one, plans
-// only what remains. There is no state file.
-//
-// The plan has one hop for each minor version up to the target. A hop is
-// the phases ControlPlane, AddonsBefore, Nodegroups, AddonsAfter, with
-// the hop target in the ref of each: the add-ons that the new control
-// plane cannot run go before the rolls, and the rest after them. A hop at
-// the live version comes first when work at that version must finish
-// before the control plane moves: see catchUp. A request for the version
-// that the control plane runs is that one hop alone.
-//
-// The plan has no busy rule and no health gate applied: the caller runs
-// Busy and the gate over its steps. A blocker here is about the request
-// and the versions: the readiness of a hop, an add-on with no usable
-// version, a nodegroup that cannot roll.
-//
-// The error is a RefusalError for a request that cannot be planned, and
-// a NotFoundError for a nodegroup or an add-on name that the cluster does
-// not have.
-func upgradePlan(snap *fleet.Snapshot, req UpgradeRequest, in upgradeReads) (*Plan, error) {
-	p, err := newUpgradePlanner(snap, req, in)
-	if err != nil {
-		return nil, err
-	}
-	return p.finish(), nil
-}
-
-// newUpgradePlanner starts upgradePlan: the refusals, the target version,
+// newUpgradePlanner starts a plan: the refusals, the target version,
 // the names of the request, and the catch-up hop. It reads no insights,
 // so a request that is refused is refused before an insights refresh.
 // readsInsights then says whether the plan reads the insights, and
@@ -118,10 +88,10 @@ func newUpgradePlanner(snap *fleet.Snapshot, req UpgradeRequest, in upgradeReads
 
 // readsInsights reports whether finish reads the upgrade insights. Only
 // the first hop can be the minor version after the live one, and this is
-// readsInsights on the versions that the plan predicts for that hop: the
+// readsInsightsAt on the versions that the plan predicts for that hop: the
 // rule that hopReadiness applies when finish plans the hop.
 func (p *upgradePlanner) readsInsights() bool {
-	return readsInsights(p.snap, p.hops[0], p.simNodegroups, p.req.SkipInsights)
+	return readsInsightsAt(p.snap, p.hops[0], p.simNodegroups, p.req.SkipInsights)
 }
 
 // finish plans the hops after newUpgradePlanner and returns the plan.
@@ -135,7 +105,28 @@ func (p *upgradePlanner) finish() *Plan {
 	return &Plan{Kind: ClusterUpgrade, Request: p.req, Clusters: []ClusterPlan{*p.cp}, At: p.in.Now}
 }
 
-// upgradePlanner holds one run of upgradePlan.
+// upgradePlanner derives the plan of a cluster upgrade from a snapshot
+// with the nodegroups and the add-ons of the cluster. It is also how a run
+// resumes: a step whose goal the live cluster already meets is Skip, so
+// the same request after a stopped run, or after a finished one, plans
+// only what remains. There is no state file.
+//
+// The plan has one hop for each minor version up to the target. A hop is
+// the phases ControlPlane, AddonsBefore, Nodegroups, AddonsAfter, with
+// the hop target in the ref of each: the add-ons that the new control
+// plane cannot run go before the rolls, and the rest after them. A hop at
+// the live version comes first when work at that version must finish
+// before the control plane moves: see catchUp. A request for the version
+// that the control plane runs is that one hop alone.
+//
+// The plan has no busy rule and no health gate applied: the caller runs
+// Busy and the gate over its steps. A blocker here is about the request
+// and the versions: the readiness of a hop, an add-on with no usable
+// version, a nodegroup that cannot roll.
+//
+// newUpgradePlanner returns a RefusalError for a request that cannot be
+// planned, and a NotFoundError for a nodegroup or an add-on name that the
+// cluster does not have.
 type upgradePlanner struct {
 	snap *fleet.Snapshot
 	req  UpgradeRequest
@@ -265,7 +256,7 @@ func (p *upgradePlanner) skipsAddon(name string) bool {
 // they are.
 func (p *upgradePlanner) advance(nodegroups []fleet.Nodegroup, to fleet.Version) {
 	for _, n := range nodegroups {
-		if n.AMIType != customAMIType && !p.skipsNodegroup(n.Name) && !atLeast(p.simNodegroups[n.Name], to) {
+		if n.AMIType != apidoc.AMITypeCustom && !p.skipsNodegroup(n.Name) && !atLeast(p.simNodegroups[n.Name], to) {
 			p.simNodegroups[n.Name] = to
 		}
 	}

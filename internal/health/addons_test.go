@@ -6,6 +6,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
 )
@@ -15,7 +16,7 @@ import (
 // fails.
 func TestAddons(t *testing.T) {
 	addon := func(name, status string, issues ...fleet.Issue) fleet.Addon {
-		return fleet.Addon{Name: name, State: fleet.Collected, Status: status, Issues: issues}
+		return fleet.Addon{Name: name, State: fleet.Collected, Status: apidoc.AddonStatus(status), Issues: issues}
 	}
 	replicas := fleet.Issue{Code: "InsufficientNumberOfReplicas"}
 	tests := []struct {
