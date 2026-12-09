@@ -680,3 +680,33 @@ func TestWatchedControlPlaneTitle(t *testing.T) {
 	h.contains("Rollback c-000")
 	h.lacks("Roll c-000")
 }
+
+// The mark of a verification report is the worst outcome of its checks: a
+// warning is not drawn as healthy.
+func TestEventText_VerifyReportMark(t *testing.T) {
+	report := func(outcomes ...health.Outcome) change.Event {
+		e := change.Event{Kind: change.VerifyReport}
+		for i, o := range outcomes {
+			e.Checks = append(e.Checks, health.Result{Name: fmt.Sprintf("Check%d", i), Outcome: o})
+		}
+		return e
+	}
+	tests := []struct {
+		name   string
+		report change.Event
+		want   view.Status
+	}{
+		{"every check passed", report(health.Pass, health.Pass), view.Healthy},
+		{"a warning", report(health.Pass, health.Warn), view.Warn},
+		{"a check that could not read", report(health.Warn, health.Unreadable), view.Unknown},
+		{"a failure", report(health.Unreadable, health.Fail, health.Warn), view.Fail},
+		{"nothing ran", report(health.Skipped), view.Neutral},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, _ := eventText(tt.report); got != tt.want {
+				t.Errorf("the mark = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
