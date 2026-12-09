@@ -229,8 +229,30 @@ func (o *Observer) Snapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("listing the nodes of nodegroup %s: %w", o.nodegroup, err)
 	}
+	snap, names := o.classifyNodes(nodes)
+	// A pod list that got no answer says that the connection may be dead,
+	// and it took its time. Nodes from the cache are then proved at once:
+	// a snapshot must not show what the cache held that long ago. When the
+	// live list differs, the snapshot shows it. Its pods are not read
+	// again, so the snapshot takes no longer: the next one reads them.
+	if snap.Draining > 0 && !o.fillPodEviction(ctx, &snap) && o.cached {
+		live, err := o.proveNodes(ctx, nodes)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("listing the nodes of nodegroup %s: %w", o.nodegroup, err)
+		}
+		if !sameNodes(nodes, live) {
+			snap, names = o.classifyNodes(live)
+		}
+	}
+	o.fillWarnings(ctx, &snap, names)
+	slices.SortFunc(snap.Nodes, func(a, b NodeView) int { return strings.Compare(a.Name, b.Name) })
+	return snap, nil
+}
+
+// classifyNodes returns the snapshot of nodes, with no pods and no
+// warnings, and the nodes by name with the time each one was created.
+func (o *Observer) classifyNodes(nodes []*corev1.Node) (Snapshot, map[string]time.Time) {
 	var snap Snapshot
-	// The nodes by name, with the time each one was created.
 	names := make(map[string]time.Time, len(nodes))
 	for _, n := range nodes {
 		names[n.Name] = n.CreationTimestamp.Time
@@ -251,17 +273,7 @@ func (o *Observer) Snapshot(ctx context.Context) (Snapshot, error) {
 			}
 		}
 	}
-	// A pod list that got no answer says that the connection may be dead,
-	// and it took its time. Nodes from the cache are then proved at once:
-	// a snapshot must not show what the cache held that long ago.
-	if snap.Draining > 0 && !o.fillPodEviction(ctx, &snap) && o.cached {
-		if _, err := o.proveNodes(ctx, nodes); err != nil {
-			return Snapshot{}, fmt.Errorf("listing the nodes of nodegroup %s: %w", o.nodegroup, err)
-		}
-	}
-	o.fillWarnings(ctx, &snap, names)
-	slices.SortFunc(snap.Nodes, func(a, b NodeView) int { return strings.Compare(a.Name, b.Name) })
-	return snap, nil
+	return snap, names
 }
 
 // drainingNames returns the names of the Draining nodes, sorted.
