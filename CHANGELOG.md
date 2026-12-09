@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.18.6](https://github.com/dantech2000/refresh/compare/v0.18.5...v0.18.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** bump github.com/aws/aws-sdk-go-v2/feature/ec2/imds ([#708](https://github.com/dantech2000/refresh/issues/708)) ([d11751d](https://github.com/dantech2000/refresh/commit/d11751d6c15a0b251bfcfc64d314c993616af04c))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/internal/v4a ([#717](https://github.com/dantech2000/refresh/issues/717)) ([3b5ab8b](https://github.com/dantech2000/refresh/commit/3b5ab8b480ef948f3327baeed1de0d2935ebe859))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/cloudwatch ([#705](https://github.com/dantech2000/refresh/issues/705)) ([8e38a86](https://github.com/dantech2000/refresh/commit/8e38a86436db344108a5a0534c9fd197b98708eb))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/ec2 ([#716](https://github.com/dantech2000/refresh/issues/716)) ([3449d2c](https://github.com/dantech2000/refresh/commit/3449d2c51fc6956f0309b36b4d5defc2b26290e0))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/signin ([#715](https://github.com/dantech2000/refresh/issues/715)) ([d3469e7](https://github.com/dantech2000/refresh/commit/d3469e739f66a7b1202ba1460f83944bcec9ee5c))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/sso ([#714](https://github.com/dantech2000/refresh/issues/714)) ([0d33bcf](https://github.com/dantech2000/refresh/commit/0d33bcf093552e91d45b733041a468a890c3f093))
+* **deps:** bump github.com/go-openapi/swag from 0.29.2 to 0.29.3 ([#707](https://github.com/dantech2000/refresh/issues/707)) ([a1e9f10](https://github.com/dantech2000/refresh/commit/a1e9f1061b79e1f4a2294b0e6055a4a40142fdc5))
+* **deps:** bump github.com/go-openapi/swag/cmdutils ([#710](https://github.com/dantech2000/refresh/issues/710)) ([a307405](https://github.com/dantech2000/refresh/commit/a307405e680e36f56ba3d9f57e3642483d56189c))
+* **deps:** bump github.com/go-openapi/swag/mangling ([#703](https://github.com/dantech2000/refresh/issues/703)) ([0525379](https://github.com/dantech2000/refresh/commit/052537957c7e889e9efb3577993fd84f6caa240f))
+* **deps:** bump github.com/go-openapi/swag/netutils ([#706](https://github.com/dantech2000/refresh/issues/706)) ([b7c300b](https://github.com/dantech2000/refresh/commit/b7c300bb4cc871c8321d8ac1317349b3411eb4cd))
+* **deps:** bump github.com/go-openapi/swag/yamlutils ([#702](https://github.com/dantech2000/refresh/issues/702)) ([9e4a653](https://github.com/dantech2000/refresh/commit/9e4a65382348af48d77c357bbd8273a32e753e15))
+* **noderoll:** show the live node list when a proof finds the cache behind ([7ee399c](https://github.com/dantech2000/refresh/commit/7ee399c5c51bf2640ca79b82b71d760b6c547698))
+* **tui:** mark a verification with warnings as a warning ([338fec8](https://github.com/dantech2000/refresh/commit/338fec8f18d9e8fd98263d68af3e4d54bdd1f07c))
+
+
+### Code Refactoring
+
+* type the EKS statuses and remove leftover names ([60e05a5](https://github.com/dantech2000/refresh/commit/60e05a50e5ea47e80de3e56fbb58357127608131))
+
 ## [0.18.5](https://github.com/dantech2000/refresh/compare/v0.18.4...v0.18.5) (2026-12-06)
 
 
