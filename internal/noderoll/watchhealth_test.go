@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"syscall"
 	"testing"
@@ -316,5 +317,34 @@ func TestObserver_ProvesTheCacheWhenAPodListGetsNoAnswer(t *testing.T) {
 				t.Errorf("%d lists of the nodes, want %d", got, tt.wantLists)
 			}
 		})
+	}
+}
+
+// A proof that finds the cache behind shows the live list in the same
+// snapshot: a snapshot does not show what the cache held when a pod list
+// got no answer.
+func TestObserver_AProofThatFindsTheCacheBehindShowsTheLiveList(t *testing.T) {
+	client := fake.NewClientset(mkNode("ip-1", oldAMI, true, true)) // cordoned: draining
+	obs := watching(t, client, Identity{}, newClock())
+	lists := countNodeLists(client)
+	missed := mkNode("ip-missed", newAMI, true, false)
+	lists.answerWith(func() (*corev1.NodeList, error) {
+		return &corev1.NodeList{Items: []corev1.Node{*mkNode("ip-1", oldAMI, true, true), *missed}}, nil
+	})
+	silent := fmt.Errorf("read tcp: %w", syscall.ETIMEDOUT)
+	client.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, silent })
+	s, err := obs.Snapshot(testContext(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lists.taken(); got != 1 {
+		t.Fatalf("%d lists of the nodes, want the one of the proof", got)
+	}
+	var names []string
+	for _, n := range s.Nodes {
+		names = append(names, n.Name)
+	}
+	if s.Total != 2 || !slices.Equal(names, []string{"ip-1", "ip-missed"}) {
+		t.Errorf("the snapshot has %d nodes %v, want the live list: ip-1 and ip-missed", s.Total, names)
 	}
 }
