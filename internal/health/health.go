@@ -264,10 +264,15 @@ func Documents(results []Result) []apidoc.HealthResult {
 }
 
 // Doc returns the health part of a describe document: the results and
-// the worst outcome among them, in the order Fail, Unreadable, Warn, Pass.
-// A Skipped check does not count, and a run in which no check ran is
-// Skipped: what was not measured is not healthy.
+// their Summary.
 func Doc(results []Result) apidoc.Health {
+	return apidoc.Health{Summary: apidoc.HealthOutcome(Summary(results)), Checks: Documents(results)}
+}
+
+// Summary returns the worst outcome of results, in the order Fail,
+// Unreadable, Warn, Pass. A Skipped check does not count, and results in
+// which no check ran are Skipped: what was not measured is not healthy.
+func Summary(results []Result) Outcome {
 	worst := Skipped
 	for _, r := range results {
 		if r.Outcome == Skipped {
@@ -277,7 +282,7 @@ func Doc(results []Result) apidoc.Health {
 			worst = r.Outcome
 		}
 	}
-	return apidoc.Health{Summary: apidoc.HealthOutcome(worst), Checks: Documents(results)}
+	return worst
 }
 
 // severity orders the outcomes for a summary. Skipped and Pass are 0.

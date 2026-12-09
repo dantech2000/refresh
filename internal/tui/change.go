@@ -472,15 +472,11 @@ func eventText(e change.Event) (view.Status, string) {
 	case change.Progress:
 		return view.Progress, e.Text
 	case change.VerifyReport:
-		worst := view.Healthy
 		var parts []string
 		for _, r := range e.Checks {
 			parts = append(parts, r.Name+": "+strings.ToLower(string(r.Outcome)))
-			if s := outcomeStatus(r.Outcome); s == view.Fail || (s == view.Unknown && worst != view.Fail) {
-				worst = s
-			}
 		}
-		return worst, "verification: " + strings.Join(parts, ", ")
+		return outcomeStatus(health.Summary(e.Checks)), "verification: " + strings.Join(parts, ", ")
 	}
 	return view.Neutral, ""
 }
