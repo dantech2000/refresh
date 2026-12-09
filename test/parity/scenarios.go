@@ -454,20 +454,9 @@ func clusterUpgrade() []Scenario {
 	}
 	cmd := to("1.33")
 	onTerminal := args("cluster", "upgrade", "prod", "--to", "1.33", "--poll-interval", pollArg)
-	const (
-		control = "UpdateClusterVersion prod"
-		cni     = "UpdateAddon prod/vpc-cni"
-		dns     = "UpdateAddon prod/coredns"
-		a       = "UpdateNodegroupVersion prod/ng-a"
-		b       = "UpdateNodegroupVersion prod/ng-b"
-	)
-	whole := updatesAre(control, cni, dns, a, b)
+	whole := updatesAre(controlUpdate, cniUpdate, dnsUpdate, ngAUpdate, ngBUpdate)
 	inFlight := func(script fleettest.UpdateScript) func(w *fleettest.World) error {
-		return func(w *fleettest.World) error {
-			w.Edit(func(s *fleettest.State) { s.Cluster(Region, "prod").UpdateScripts = []fleettest.UpdateScript{script} })
-			_, err := w.UpdateClusterVersion(Region, "prod", fleettest.ClusterVersionRequest{Version: new("1.33")})
-			return err
-		}
+		return controlPlaneInFlight("1.33", script)
 	}
 	// The wait for a control plane that is already UPDATING polls DescribeCluster.
 	clusterClock := []fleettest.Operation{fleettest.EKSDescribeCluster, fleettest.EKSDescribeUpdate, fleettest.EKSDescribeInsightsRefresh}
@@ -495,18 +484,18 @@ func clusterUpgrade() []Scenario {
 			Name: "cluster-upgrade-skip-insights", Seed: fleet(blockingInsight, scripts(slow)), Args: cmd("--yes", "--skip-insights-check"),
 			Checks: []Check{exits(0), whole},
 		},
-		{Name: "cluster-upgrade-failed", Behaviour: Failed, Seed: fleet(scripts(slow), script("", failing)), Args: cmd("--yes"), Checks: []Check{updatesAre(control)}},
+		{Name: "cluster-upgrade-failed", Behaviour: Failed, Seed: fleet(scripts(slow), script("", failing)), Args: cmd("--yes"), Checks: []Check{updatesAre(controlUpdate)}},
 		{
 			Name: "cluster-upgrade-addon-failed", Seed: fleet(scripts(slow), script("vpc-cni", failing)), Args: cmd("--yes"),
-			Checks: []Check{fails, updatesAre(control, cni), resourceIs("ng-a", "1.32 ")},
+			Checks: []Check{fails, updatesAre(controlUpdate, cniUpdate), resourceIs("ng-a", "1.32 ")},
 		},
 		{
 			Name: "cluster-upgrade-nodegroup-failed", Seed: fleet(scripts(slow), script("ng-a", failing)), Args: cmd("--yes"),
-			Checks: []Check{fails, updatesAre(control, cni, dns, a), resourceIs("ng-b", "1.32 ")},
+			Checks: []Check{fails, updatesAre(controlUpdate, cniUpdate, dnsUpdate, ngAUpdate), resourceIs("ng-b", "1.32 ")},
 		},
 		{
 			// The control plane and the add-ons are done; the nodegroups are not.
-			Name: "cluster-upgrade-resume", Args: cmd("--yes"), Checks: []Check{exits(0), updatesAre(a, b)},
+			Name: "cluster-upgrade-resume", Args: cmd("--yes"), Checks: []Check{exits(0), updatesAre(ngAUpdate, ngBUpdate)},
 			Seed: fleet(scripts(slow), func(_ *fleettest.State, c *fleettest.Cluster) {
 				c.Version = "1.33"
 				c.Addon("vpc-cni").Version, c.Addon("coredns").Version = "v1.20.0-eksbuild.1", "v1.12.0-eksbuild.1"
@@ -533,7 +522,7 @@ func clusterUpgrade() []Scenario {
 		{
 			// The in-flight control-plane update ends, and the run goes on with the rest.
 			Name: "cluster-upgrade-attach-continue", Seed: fleet(scripts(slow)), Prepare: inFlight(long), Clock: clusterClock,
-			Args: cmd("--yes"), Checks: []Check{exits(0), updatesAre(cni, dns, a, b)},
+			Args: cmd("--yes"), Checks: []Check{exits(0), updatesAre(cniUpdate, dnsUpdate, ngAUpdate, ngBUpdate)},
 		},
 		{
 			// The control plane is updating, and ListUpdates does not list
@@ -550,19 +539,19 @@ func clusterUpgrade() []Scenario {
 			Name: "cluster-upgrade-attach-failed", Behaviour: AttachFailed, Seed: fleet(scripts(slow)), Prepare: inFlight(longFailing), Clock: clusterClock,
 			// The command must have seen the attached update fail, and must
 			// say so before it starts its own.
-			Args: cmd("--yes", "--only", "control-plane"), Checks: []Check{exits(0), updatesAre(control), anUpdateFailed, says(updateID(1)), says("failed")},
+			Args: cmd("--yes", "--only", "control-plane"), Checks: []Check{exits(0), updatesAre(controlUpdate), anUpdateFailed, says(updateID(1)), says("failed")},
 			Require: []Fact{{Subject: "update prod 1", Attribute: "status", Value: "Failed"}},
 		},
-		{Name: "cluster-upgrade-deadline", Behaviour: Deadline, Seed: fleet(scripts(never)), Args: cmd("--yes", "--wait-timeout", "300ms"), Checks: []Check{updatesAre(control), worldMoved}},
+		{Name: "cluster-upgrade-deadline", Behaviour: Deadline, Seed: fleet(scripts(never)), Args: cmd("--yes", "--wait-timeout", "300ms"), Checks: []Check{updatesAre(controlUpdate), worldMoved}},
 		{
 			Name: "cluster-upgrade-interrupt", Behaviour: Interrupt, Seed: fleet(scripts(never)), Args: cmd("--yes"),
-			Signal: interruptWait(1, 2), Checks: []Check{updatesAre(control)},
+			Signal: interruptWait(1, 2), Checks: []Check{updatesAre(controlUpdate)},
 		},
 		{
 			// The signal lands in the wait for the first nodegroup roll, the
 			// fourth update of the run.
 			Name: "cluster-upgrade-interrupt-nodegroup", Seed: fleet(scripts(slow), script("ng-a", never)), Args: cmd("--yes"),
-			Signal: interruptWait(4, 2), Checks: []Check{exits(1), updatesAre(control, cni, dns, a), nothingAfterSignal, resourceIs("ng-b", "1.32 ")},
+			Signal: interruptWait(4, 2), Checks: []Check{exits(1), updatesAre(controlUpdate, cniUpdate, dnsUpdate, ngAUpdate), nothingAfterSignal, resourceIs("ng-b", "1.32 ")},
 		},
 		{
 			Name: "cluster-upgrade-lost-response", Behaviour: LostResponse, Seed: fleet(scripts(slow)), Args: cmd("--yes"),
@@ -574,20 +563,20 @@ func clusterUpgrade() []Scenario {
 		},
 		{
 			Name: "cluster-upgrade-two-hops", Seed: fleet(scripts(slow)), Args: to("1.34")("--yes"),
-			Checks: []Check{exits(0), updatesAre(control, cni, dns, a, b, control, cni, dns, a, b), resourceIs("ng-a", "1.34 ")},
+			Checks: []Check{exits(0), updatesAre(controlUpdate, cniUpdate, dnsUpdate, ngAUpdate, ngBUpdate, controlUpdate, cniUpdate, dnsUpdate, ngAUpdate, ngBUpdate), resourceIs("ng-a", "1.34 ")},
 		},
-		{Name: "cluster-upgrade-only-control-plane", Seed: fleet(scripts(slow)), Args: cmd("--yes", "--only", "control-plane"), Checks: []Check{exits(0), updatesAre(control)}},
+		{Name: "cluster-upgrade-only-control-plane", Seed: fleet(scripts(slow)), Args: cmd("--yes", "--only", "control-plane"), Checks: []Check{exits(0), updatesAre(controlUpdate)}},
 		{
 			Name: "cluster-upgrade-skip-addon", Seed: fleet(scripts(slow)), Args: cmd("--yes", "--skip-addon", "coredns"),
-			Checks: []Check{updatesAre(control, cni, a, b)},
+			Checks: []Check{updatesAre(controlUpdate, cniUpdate, ngAUpdate, ngBUpdate)},
 		},
 		{
 			Name: "cluster-upgrade-skip-nodegroup", Seed: fleet(scripts(slow)), Args: cmd("--yes", "--skip-nodegroup", "ng-b"),
-			Checks: []Check{updatesAre(control, cni, dns, a), resourceIs("ng-b", "1.32 ")},
+			Checks: []Check{updatesAre(controlUpdate, cniUpdate, dnsUpdate, ngAUpdate), resourceIs("ng-b", "1.32 ")},
 		},
 		{
 			Name: "cluster-upgrade-one-nodegroup", Seed: fleet(scripts(slow)), Args: cmd("--yes", "-n", "ng-a"),
-			Checks: []Check{updatesAre(control, cni, dns, a), resourceIs("ng-b", "1.32 ")},
+			Checks: []Check{updatesAre(controlUpdate, cniUpdate, dnsUpdate, ngAUpdate), resourceIs("ng-b", "1.32 ")},
 		},
 		{
 			Name: "cluster-upgrade-skip-health-check", Seed: fleet(noMetrics, scripts(slow)), Args: cmd("--yes", "--skip-health-check"),
@@ -599,20 +588,9 @@ func clusterUpgrade() []Scenario {
 func clusterRollback() []Scenario {
 	cmd := args("cluster", "rollback", "prod", "--poll-interval", pollArg, "-o", "json")
 	onTerminal := args("cluster", "rollback", "prod", "--poll-interval", pollArg)
-	const (
-		control = "UpdateClusterVersion prod"
-		cni     = "UpdateAddon prod/vpc-cni"
-		dns     = "UpdateAddon prod/coredns"
-		a       = "UpdateNodegroupVersion prod/ng-a"
-		b       = "UpdateNodegroupVersion prod/ng-b"
-	)
-	whole := updatesAre(a, b, cni, dns, control)
+	whole := updatesAre(ngAUpdate, ngBUpdate, cniUpdate, dnsUpdate, controlUpdate)
 	inFlight := func(script fleettest.UpdateScript) func(w *fleettest.World) error {
-		return func(w *fleettest.World) error {
-			w.Edit(func(s *fleettest.State) { s.Cluster(Region, "prod").UpdateScripts = []fleettest.UpdateScript{script} })
-			_, err := w.UpdateClusterVersion(Region, "prod", fleettest.ClusterVersionRequest{Version: new("1.32")})
-			return err
-		}
+		return controlPlaneInFlight("1.32", script)
 	}
 	clusterClock := []fleettest.Operation{fleettest.EKSDescribeCluster, fleettest.EKSDescribeUpdate, fleettest.EKSDescribeInsightsRefresh}
 	return []Scenario{
@@ -642,12 +620,12 @@ func clusterRollback() []Scenario {
 		},
 		{
 			Name: "cluster-rollback-nodegroup-failed", Seed: fleet(upgraded, scripts(slow), script("ng-a", failing)), Args: cmd("--yes"),
-			Checks: []Check{fails, updatesAre(a)},
+			Checks: []Check{fails, updatesAre(ngAUpdate)},
 		},
 		{
 			// The nodegroups and the add-ons are back; the control plane is not.
 			Name: "cluster-rollback-resume", Seed: fleet(upgraded, rolledBackNodes, scripts(slow)), Args: cmd("--yes"),
-			Checks: []Check{exits(0), updatesAre(control)},
+			Checks: []Check{exits(0), updatesAre(controlUpdate)},
 		},
 		{
 			Name: "cluster-rollback-attach", Behaviour: Attach, Seed: fleet(upgraded, rolledBackNodes), Prepare: inFlight(long), Clock: clusterClock,
@@ -656,9 +634,9 @@ func clusterRollback() []Scenario {
 		{
 			// The in-flight rollback fails. The command then starts its own.
 			Name: "cluster-rollback-attach-failed", Behaviour: AttachFailed, Seed: fleet(upgraded, rolledBackNodes), Prepare: inFlight(longFailing), Clock: clusterClock,
-			Args: cmd("--yes"), Checks: []Check{exits(0), updatesAre(control), anUpdateFailed},
+			Args: cmd("--yes"), Checks: []Check{exits(0), updatesAre(controlUpdate), anUpdateFailed},
 		},
-		{Name: "cluster-rollback-deadline", Behaviour: Deadline, Seed: fleet(upgraded, scripts(never)), Args: cmd("--yes", "--wait-timeout", "300ms"), Checks: []Check{updatesAre(a), worldMoved}},
+		{Name: "cluster-rollback-deadline", Behaviour: Deadline, Seed: fleet(upgraded, scripts(never)), Args: cmd("--yes", "--wait-timeout", "300ms"), Checks: []Check{updatesAre(ngAUpdate), worldMoved}},
 		{
 			// With --yes nobody is asked, and the command still judges
 			// the rollback a second time before the first update: the
@@ -680,7 +658,7 @@ func clusterRollback() []Scenario {
 		},
 		{
 			Name: "cluster-rollback-interrupt", Behaviour: Interrupt, Seed: fleet(upgraded, scripts(never)), Args: cmd("--yes"),
-			Signal: interruptWait(1, 2), Checks: []Check{updatesAre(a)},
+			Signal: interruptWait(1, 2), Checks: []Check{updatesAre(ngAUpdate)},
 		},
 		{
 			Name: "cluster-rollback-lost-response", Behaviour: LostResponse, Seed: fleet(upgraded, scripts(slow)), Args: cmd("--yes"),

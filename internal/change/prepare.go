@@ -74,7 +74,7 @@ func (r *runner) prepare() (*Plan, Result, error) {
 		switch a, err := r.ask(*q); a {
 		case askInterrupted:
 			// An interrupt is a result of the run, not an error of Run.
-			return nil, r.stopped(p, "before anything was changed"), nil
+			return nil, r.stopped(p), nil
 		case askFailed:
 			res := r.unstarted(p, Failed, ending{code: exitcode.Failure})
 			res.Err = fmt.Errorf("could not ask %q: %w; nothing was changed", q.Text, err)
@@ -224,12 +224,12 @@ func (r *runner) unplanned(prev *Plan, err error) (Result, error) {
 
 // stopped returns the result of a run that an interrupt ended before it
 // submitted anything.
-func (r *runner) stopped(p *Plan, when string) Result {
+func (r *runner) stopped(p *Plan) Result {
 	res := r.unstarted(p, Interrupted, ending{interrupted: true})
-	res.Err = interruptError("interrupted " + when)
+	res.Err = interruptError("interrupted before anything was changed")
 	if timedOut(r.ctx) {
 		res.Status, res.ended = Failed, ending{code: exitcode.Failure}
-		res.Err = fmt.Errorf("timed out %s", when)
+		res.Err = errors.New("timed out before anything was changed")
 	}
 	return res
 }

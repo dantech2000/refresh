@@ -100,8 +100,6 @@ func eksError(err error) error {
 	return err
 }
 
-func (c *call) clusterName() string { return c.in.clusterName() }
-
 // inCluster runs f on the request's cluster with the world locked, and
 // encodes what f returns before the lock is released. The answer is then
 // bytes: it shares no map or slice with the world, which a concurrent Edit
@@ -112,9 +110,9 @@ func (c *call) inCluster(f func(s *fleettest.State, cl *fleettest.Cluster) (any,
 	c.world.ViewReads(func(s *fleettest.State, reads *fleettest.Reads) {
 		c.reads = reads
 		defer func() { c.reads = nil }()
-		cl := s.Cluster(c.region, c.clusterName())
+		cl := s.Cluster(c.region, c.in.clusterName())
 		if cl == nil {
-			err = eksError(&fleettest.NotFoundError{Kind: "cluster", Name: c.clusterName()})
+			err = eksError(&fleettest.NotFoundError{Kind: "cluster", Name: c.in.clusterName()})
 			return
 		}
 		var v any
@@ -396,7 +394,7 @@ func eksUpdateNodegroupVersion(c *call) (any, error) {
 	if err := onlyFields(c.in, "UpdateNodegroupVersion", updateNodegroupVersionFields...); err != nil {
 		return nil, err
 	}
-	u, err := c.world.UpdateNodegroupVersion(c.region, c.clusterName(), c.in.str("nodegroupName"), fleettest.NodegroupVersionRequest{
+	u, err := c.world.UpdateNodegroupVersion(c.region, c.in.clusterName(), c.in.str("nodegroupName"), fleettest.NodegroupVersionRequest{
 		Version:        optional[string](c.in, "version"),
 		ReleaseVersion: optional[string](c.in, "releaseVersion"),
 		Force:          optional[bool](c.in, "force"),
@@ -420,7 +418,7 @@ func eksUpdateNodegroupConfig(c *call) (any, error) {
 			Max:     optionalInt32(scaling, "maxSize"),
 		}
 	}
-	u, err := c.world.UpdateNodegroupConfig(c.region, c.clusterName(), c.in.str("nodegroupName"), req)
+	u, err := c.world.UpdateNodegroupConfig(c.region, c.in.clusterName(), c.in.str("nodegroupName"), req)
 	return updateResult(u, err)
 }
 
@@ -461,7 +459,7 @@ func eksUpdateAddon(c *call) (any, error) {
 	if err := onlyFields(c.in, "UpdateAddon", updateAddonFields...); err != nil {
 		return nil, err
 	}
-	u, err := c.world.UpdateAddon(c.region, c.clusterName(), c.in.str("addonName"), fleettest.AddonRequest{
+	u, err := c.world.UpdateAddon(c.region, c.in.clusterName(), c.in.str("addonName"), fleettest.AddonRequest{
 		Version:             optional[string](c.in, "addonVersion"),
 		ConfigurationValues: optional[string](c.in, "configurationValues"),
 		Token:               c.in.str("clientRequestToken"),
@@ -484,7 +482,7 @@ func eksUpdateClusterVersion(c *call) (any, error) {
 		}
 		req.Rollback = &fleettest.RollbackRequest{TimeoutMinutes: optionalInt32(rollback, "timeoutMinutes")}
 	}
-	u, err := c.world.UpdateClusterVersion(c.region, c.clusterName(), req)
+	u, err := c.world.UpdateClusterVersion(c.region, c.in.clusterName(), req)
 	return updateResult(u, err)
 }
 
@@ -649,7 +647,7 @@ func deprecationsJSON(deprecations []fleettest.Deprecation) []object {
 }
 
 func eksStartInsightsRefresh(c *call) (any, error) {
-	if err := c.world.StartInsightsRefresh(c.region, c.clusterName()); err != nil {
+	if err := c.world.StartInsightsRefresh(c.region, c.in.clusterName()); err != nil {
 		return nil, eksError(err)
 	}
 	return object{"status": fleettest.RefreshInProgress, "message": "Insights refresh started"}, nil

@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// UpdateIDPrefix begins the ID of every update that a World starts.
+const UpdateIDPrefix = "00000000-0000-4000-8000-"
+
+// UpdateID returns the ID of the nth update that a World starts.
+func UpdateID(nth int) string { return fmt.Sprintf("%s%012d", UpdateIDPrefix, nth) }
+
 // UpdateStatus is the status of an EKS update.
 type UpdateStatus string
 
@@ -467,7 +473,7 @@ func (w *World) UpdateAddon(region, cluster, addon string, req AddonRequest) (Up
 }
 
 // StartInsightsRefresh starts an insights refresh of the cluster. It stays
-// IN_PROGRESS for State.InsightsRefresh on the world's clock.
+// IN_PROGRESS for State.InsightsRefreshTime on the world's clock.
 func (w *World) StartInsightsRefresh(region, cluster string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -475,7 +481,7 @@ func (w *World) StartInsightsRefresh(region, cluster string) error {
 	if err != nil {
 		return err
 	}
-	c.InsightsRefresh = InsightsRefresh{Status: RefreshInProgress, StartedAt: w.now, EndsAt: w.now.Add(w.state.InsightsRefresh)}
+	c.InsightsRefresh = InsightsRefresh{Status: RefreshInProgress, StartedAt: w.now, EndsAt: w.now.Add(w.state.InsightsRefreshTime)}
 	w.settle()
 	return nil
 }
@@ -555,11 +561,12 @@ func replay(c *Cluster, op Operation, nodegroup, addon, token, request string) (
 // add-on refuses only while EKS changes it (CREATING, UPDATING, DELETING):
 // whether EKS takes an UpdateAddon for an add-on that is CREATE_FAILED or
 // DELETE_FAILED is not documented, and refresh sends one to repair it. Both
-// are listed in COVERAGE.md as not verified against EKS.
+// are listed in internal/awsx/awsxtest/COVERAGE.md as not verified
+// against EKS.
 var accepts = map[string][]ResourceStatus{
 	"cluster":   {StatusActive},
 	"nodegroup": {StatusActive, StatusDegraded},
-	"addon":     {StatusActive, StatusDegraded, StatusCreateFailed, StatusUpdateFailed, StatusFailed, "DELETE_FAILED"},
+	"addon":     {StatusActive, StatusDegraded, StatusCreateFailed, StatusUpdateFailed, StatusFailed, StatusDeleteFailed},
 }
 
 // start records u as an update of t and returns it as InProgress. apply is
@@ -571,7 +578,7 @@ func (w *World) start(c *Cluster, u *Update, t target, apply func()) (Update, er
 	}
 
 	w.lastUpdate++
-	u.ID = fmt.Sprintf("00000000-0000-4000-8000-%012d", w.lastUpdate)
+	u.ID = UpdateID(w.lastUpdate)
 	u.Status, u.CreatedAt = UpdateInProgress, w.now
 	u.script = w.nextScript(u, t)
 	u.scheduled, u.ends = !u.script.Never, w.now.Add(u.script.After)

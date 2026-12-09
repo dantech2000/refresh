@@ -29,6 +29,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -86,7 +87,7 @@ func TestKwokGate(t *testing.T) {
 				c.deploy("shop", web, 4, nil)
 				c.budget("shop", map[string]string{"app": "shop"}, maxUnavailable(intstr.FromInt32(1)), 4)
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			name: "a budget that allows no pod to go",
@@ -94,7 +95,7 @@ func TestKwokGate(t *testing.T) {
 				c.deploy("shop", web, 4, nil)
 				c.budget("shop", map[string]string{"app": "shop"}, maxUnavailable(intstr.FromInt32(0)), 4)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, blocked}},
 		},
 		{
@@ -103,7 +104,7 @@ func TestKwokGate(t *testing.T) {
 				c.deploy("shop", web, 3, nil)
 				c.budget("shop", map[string]string{"app": "shop"}, minAvailable(intstr.FromString("100%")), 3)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, blocked}},
 		},
 		{
@@ -114,7 +115,7 @@ func TestKwokGate(t *testing.T) {
 				c.deploy("ledger", api, 2, nil)
 				c.budget("ledger", map[string]string{"app": "ledger"}, maxUnavailable(intstr.FromInt32(0)), 2)
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			name: "two budgets over the same pods",
@@ -123,7 +124,7 @@ func TestKwokGate(t *testing.T) {
 				c.budget("shop", map[string]string{"app": "shop"}, maxUnavailable(intstr.FromInt32(1)), 2)
 				c.budget("tier", tier, maxUnavailable(intstr.FromInt32(1)), 2)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, "2 pods covered by more than one PDB on the target nodegroups; the roll would stall on eviction"}},
 		},
 		{
@@ -134,7 +135,7 @@ func TestKwokGate(t *testing.T) {
 				c.makeUnready("shop")
 				c.waitBudget("shop", healthy(0))
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, blocked}},
 		},
 		{
@@ -149,7 +150,7 @@ func TestKwokGate(t *testing.T) {
 				c.makeUnready("shop-web")
 				c.waitBudget("shop", healthy(2))
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			// The budget is not met, and its policy lets an unready pod go
@@ -164,14 +165,14 @@ func TestKwokGate(t *testing.T) {
 				c.makeUnready("shop-web")
 				c.waitBudget("shop", healthy(1))
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			name: "a node whose kubelet stopped",
 			build: func(c *cluster) {
 				c.addLostNode(web, "web-lost")
 			},
-			exit: cmdutil.ExitNeedsAttention,
+			exit: exitcode.NeedsAttention,
 			want: map[string]want{"Nodes": {apidoc.HealthWarn, "4/5 nodes ready; issues: web-lost"}},
 		},
 		{
@@ -179,7 +180,7 @@ func TestKwokGate(t *testing.T) {
 			build: func(c *cluster) {
 				c.addSystemPods("stuck", "no-such-nodegroup", 2, false)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"Workloads": {apidoc.HealthFail, "2/4 system pods running; kube-system/stuck-1 (Pending), kube-system/stuck-2 (Pending)"}},
 		},
 		{
@@ -187,7 +188,7 @@ func TestKwokGate(t *testing.T) {
 			build: func(c *cluster) {
 				c.deploy("shop", web, 2, nil)
 			},
-			exit: cmdutil.ExitNeedsAttention,
+			exit: exitcode.NeedsAttention,
 			want: map[string]want{"PDBCoverage": {apidoc.HealthWarn, "1 of 1 deployment without a PodDisruptionBudget: NS/shop"}},
 		},
 		{
@@ -196,7 +197,7 @@ func TestKwokGate(t *testing.T) {
 				c.statefulSet("shop", web, 2)
 				c.budget("shop", shop, maxUnavailable(intstr.FromInt32(0)), 2)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, blocked}},
 		},
 		{
@@ -205,7 +206,7 @@ func TestKwokGate(t *testing.T) {
 				c.barePods("shop", web, 2)
 				c.budget("shop", shop, minAvailable(intstr.FromInt32(2)), 2)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, blocked}},
 		},
 		{
@@ -223,7 +224,7 @@ func TestKwokGate(t *testing.T) {
 					return meta.FindStatusCondition(s.Conditions, policyv1.DisruptionAllowedCondition) != nil
 				})
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, blocked}},
 		},
 		{
@@ -233,7 +234,7 @@ func TestKwokGate(t *testing.T) {
 				c.deploy("shop", web, 2, nil)
 				c.budget("all", map[string]string{}, maxUnavailable(intstr.FromInt32(0)), 2)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, "PDB NS/all allows 0 disruptions" + stall}},
 		},
 		{
@@ -247,7 +248,7 @@ func TestKwokGate(t *testing.T) {
 				c.createBudget("shop", spec)
 				c.waitBudget("shop", func(s policyv1.PodDisruptionBudgetStatus) bool { return s.ExpectedPods == 2 })
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, blocked}},
 		},
 		{
@@ -256,7 +257,7 @@ func TestKwokGate(t *testing.T) {
 				c.deploy("shop", web, 0, nil)
 				c.budget("shop", shop, minAvailable(intstr.FromInt32(1)), 0)
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			// The budget allows nothing, and the only pod it covers on web
@@ -269,7 +270,7 @@ func TestKwokGate(t *testing.T) {
 				c.deletePods("shop")
 				c.waitBudget("shop", synced)
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			// A pod that succeeded is done. The eviction API deletes it
@@ -282,7 +283,7 @@ func TestKwokGate(t *testing.T) {
 				c.createBudget("batch", spec)
 				c.waitBudget("batch", synced)
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			// The budget asks for no pod at all, and still no pod can go:
@@ -295,7 +296,7 @@ func TestKwokGate(t *testing.T) {
 				c.makeUnready("shop")
 				c.waitBudget("shop", healthy(0))
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, blocked}},
 		},
 		{
@@ -307,7 +308,7 @@ func TestKwokGate(t *testing.T) {
 				c.daemonSet("agent", web, 2)
 				c.budget("agent", map[string]string{"app": "agent"}, minAvailable(intstr.FromInt32(2)), 2)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, "PDB NS/agent allows 0 disruptions" + stall}},
 		},
 		{
@@ -321,7 +322,7 @@ func TestKwokGate(t *testing.T) {
 				spec.Selector = &metav1.LabelSelector{MatchLabels: shop}
 				c.createBudget("shop", spec)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, "PDB NS/shop refuses evictions (not processed since its last change)" + stall}},
 		},
 		{
@@ -336,7 +337,7 @@ func TestKwokGate(t *testing.T) {
 				c.pauseControllers()
 				c.evict("shop")
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, blocked}},
 		},
 		{
@@ -349,7 +350,7 @@ func TestKwokGate(t *testing.T) {
 				c.deploy("shop", web, 4, nil)
 				c.budget("shop", map[string]string{"app": "shop"}, maxUnavailable(intstr.FromInt32(1)), 4)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]want{"DrainBlockers": {apidoc.HealthFail, "removing 1 node from web could evict more pods than PDB NS/shop allows"}},
 		},
 	}
@@ -992,7 +993,7 @@ func shapeBare() []gateScenario {
 			c.createBudget("shop", spec)
 			c.shapeWantBudget("shop", shapeCounts{expected: 0, desired: 0, healthy: 2, allowed: 0})
 		},
-		exit: cmdutil.ExitBlocked,
+		exit: exitcode.Blocked,
 		want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, shapeBlocked}},
 	}}
 }
@@ -1019,7 +1020,7 @@ func shapeRounding() []gateScenario {
 					{replicas: 7, percent: "15%", desired: 2, allowed: 5},
 				})
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {fail, "PDBs NS/min-1-50, NS/min-3-67 allow 0 disruptions" + shapeStall}},
 		},
 		{
@@ -1036,7 +1037,7 @@ func shapeRounding() []gateScenario {
 					{replicas: 7, percent: "15%", desired: 5, allowed: 2},
 				})
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 	}
 }
@@ -1056,7 +1057,7 @@ func shapeRollouts() []gateScenario {
 				c.shapeStuckRollout("shop", 3, 2)
 				c.shapeWantBudget("shop", shapeCounts{expected: 4, desired: 3, healthy: 3, allowed: 0})
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, shapeBlocked}},
 		},
 		{
@@ -1067,7 +1068,7 @@ func shapeRollouts() []gateScenario {
 				c.shapeStuckRollout("shop", 3, 2)
 				c.shapeWantBudget("shop", shapeCounts{expected: 4, desired: 2, healthy: 3, allowed: 1})
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 	}
 }
@@ -1088,7 +1089,7 @@ func shapeEndings() []gateScenario {
 				c.shapeDelete("shop-1")
 				c.shapeWantBudget("shop", shapeCounts{expected: 3, desired: 2, healthy: 2, allowed: 0})
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, shapeBlocked}},
 			after: func(t *testing.T, c *cluster) {
 				t.Helper()
@@ -1114,7 +1115,7 @@ func shapeEndings() []gateScenario {
 			build: func(c *cluster) {
 				c.shapeEndingNamespace(2)
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 	}
 }
@@ -1139,7 +1140,7 @@ func shapeUnmanaged() []gateScenario {
 				nodes(c)
 				c.budget("shop", tier, minAvailable(intstr.FromInt32(3)), 3)
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			name: "pods on nodes of no managed nodegroup and on api, under a budget with no room",
@@ -1148,7 +1149,7 @@ func shapeUnmanaged() []gateScenario {
 				c.deploy("shop-api", api, 1, tier)
 				c.budget("shop", tier, minAvailable(intstr.FromInt32(4)), 4)
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			name: "pods on nodes of no managed nodegroup and on web, under a budget with no room",
@@ -1157,7 +1158,7 @@ func shapeUnmanaged() []gateScenario {
 				c.deploy("shop-web", web, 1, tier)
 				c.budget("shop", tier, minAvailable(intstr.FromInt32(4)), 4)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, shapeBlocked}},
 		},
 	}
@@ -1187,7 +1188,7 @@ func shapeReadiness() []gateScenario {
 				})
 				c.shapeWantBudget("shop", shapeCounts{expected: 2, desired: 1, healthy: 1, allowed: 0})
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, shapeBlocked}},
 		},
 		{
@@ -1201,7 +1202,7 @@ func shapeReadiness() []gateScenario {
 				c.shapeStatus(c.namespace, shop, shapeGateDown)
 				c.shapeWantBudget("shop", shapeCounts{expected: 2, desired: 1, healthy: 0, allowed: 0})
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, shapeBlocked}},
 		},
 		{
@@ -1211,7 +1212,7 @@ func shapeReadiness() []gateScenario {
 					pod.Spec.Containers = append(pod.Spec.Containers, corev1.Container{Name: "sidecar", Image: "fake"})
 				}, shapeSidecarDown)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"Workloads": {apidoc.HealthFail, "2/3 system pods running; kube-system/mesh (containers not ready)"}},
 		},
 		{
@@ -1223,7 +1224,7 @@ func shapeReadiness() []gateScenario {
 					pod.Spec.ReadinessGates = []corev1.PodReadinessGate{{ConditionType: shapeGate}}
 				}, shapeGateDown)
 			},
-			exit:   cmdutil.ExitOK,
+			exit:   exitcode.OK,
 			noFake: "a pod of a world has one container and no readiness gate: a pod that is not Ready has a container that is not ready",
 		},
 	}
@@ -1256,7 +1257,7 @@ func shapeOverlaps() []gateScenario {
 				c.budget("tier", tier, maxUnavailable(intstr.FromInt32(1)), 2)
 				c.budget("team", team, maxUnavailable(intstr.FromInt32(1)), 2)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, multi + shapeStall}},
 		},
 		{
@@ -1266,7 +1267,7 @@ func shapeOverlaps() []gateScenario {
 				c.budget("shop", shop, maxUnavailable(intstr.FromInt32(0)), 2)
 				c.budget("tier", tier, maxUnavailable(intstr.FromInt32(1)), 2)
 			},
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, "PDB NS/shop allows 0 disruptions and " + multi + shapeStall}},
 		},
 		{
@@ -1283,7 +1284,7 @@ func shapeOverlaps() []gateScenario {
 				c.budget("shop", tier, maxUnavailable(intstr.FromInt32(1)), 4)
 				c.shapeWantBudget("shop", shapeCounts{expected: 4, desired: 3, healthy: 4, allowed: 1})
 			},
-			exit:  cmdutil.ExitOK,
+			exit:  exitcode.OK,
 			after: shapeSecondEviction,
 		},
 	}
@@ -1316,8 +1317,8 @@ func shapeSecondEviction(t *testing.T, c *cluster) {
 	exit, got := plan(t, c.onKwok(t), "nodegroup", "update", web, "-c", clusterName, "--dry-run", "-o", "json")
 	drain := result(t, got.Gate, "DrainBlockers")
 	t.Logf("the gate after one eviction: exit %d, DrainBlockers %s %q", exit, drain.Outcome, drain.Message)
-	if exit != cmdutil.ExitBlocked || drain.Outcome != apidoc.HealthFail {
-		t.Errorf("after one eviction: exit %d and DrainBlockers %s, want %d and Fail", exit, drain.Outcome, cmdutil.ExitBlocked)
+	if exit != exitcode.Blocked || drain.Outcome != apidoc.HealthFail {
+		t.Errorf("after one eviction: exit %d and DrainBlockers %s, want %d and Fail", exit, drain.Outcome, exitcode.Blocked)
 	}
 }
 
@@ -1345,14 +1346,14 @@ func shapeUpgrades() []gateScenario {
 			name:  "an upgrade, with a budget with no room on api only",
 			args:  shapeUpgrade(),
 			build: build(1), drains: both, edit: shapeOffers133,
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, "PDB NS/ledger allows 0 disruptions" + shapeStall}},
 		},
 		{
 			name:  "an upgrade, with budgets with no room on web and on api",
 			args:  shapeUpgrade(),
 			build: build(0), drains: both, edit: shapeOffers133,
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, "PDBs NS/ledger, NS/shop allow 0 disruptions" + shapeStall}},
 		},
 		{
@@ -1360,13 +1361,13 @@ func shapeUpgrades() []gateScenario {
 			name:  "an upgrade of web only, with a budget with no room on api only",
 			args:  shapeUpgrade("-n", web),
 			build: build(1), drains: []string{web}, edit: shapeOffers133,
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 		},
 		{
 			name:  "an upgrade of api only, with a budget with no room on api only",
 			args:  shapeUpgrade("-n", api),
 			build: build(1), drains: []string{api}, edit: shapeOffers133,
-			exit: cmdutil.ExitBlocked,
+			exit: exitcode.Blocked,
 			want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, "PDB NS/ledger allows 0 disruptions" + shapeStall}},
 		},
 	}
@@ -1387,8 +1388,8 @@ func TestKwokGateRescale(t *testing.T) {
 	c.shapeWantBudget("shop", shapeCounts{expected: 2, desired: 2, healthy: 2, allowed: 0})
 
 	roll := []string{"nodegroup", "update", web, "-c", clusterName, "--dry-run", "-o", "json"}
-	blocked := gateRun{args: roll, drains: []string{web}, exit: cmdutil.ExitBlocked, want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, shapeBlocked}}}
-	open := gateRun{args: roll, drains: []string{web}, exit: cmdutil.ExitOK}
+	blocked := gateRun{args: roll, drains: []string{web}, exit: exitcode.Blocked, want: map[string]gateWant{"DrainBlockers": {apidoc.HealthFail, shapeBlocked}}}
+	open := gateRun{args: roll, drains: []string{web}, exit: exitcode.OK}
 	steps := []struct {
 		name     string
 		replicas int32
@@ -1471,11 +1472,11 @@ func TestKwokGateScaleDown(t *testing.T) {
 		exit    int
 		message string
 	}{
-		{name: "one node", desired: "3", remove: 1, exit: cmdutil.ExitBlocked, message: "removing 1 node from web could evict more pods than PDB NS/dense allows"},
-		{name: "two nodes", desired: "2", remove: 2, exit: cmdutil.ExitBlocked, message: "removing 2 nodes from web could evict more pods than PDBs NS/dense, NS/spread allow"},
-		{name: "three nodes", desired: "1", remove: 3, exit: cmdutil.ExitBlocked, message: "removing 3 nodes from web could evict more pods than PDBs NS/dense, NS/spread allow"},
-		{name: "every node", desired: "0", remove: 4, exit: cmdutil.ExitBlocked, message: "removing 4 nodes from web could evict more pods than PDBs NS/dense, NS/spread allow"},
-		{name: "one node, without the budget that it breaks", desired: "3", remove: 1, without: "dense", exit: cmdutil.ExitOK},
+		{name: "one node", desired: "3", remove: 1, exit: exitcode.Blocked, message: "removing 1 node from web could evict more pods than PDB NS/dense allows"},
+		{name: "two nodes", desired: "2", remove: 2, exit: exitcode.Blocked, message: "removing 2 nodes from web could evict more pods than PDBs NS/dense, NS/spread allow"},
+		{name: "three nodes", desired: "1", remove: 3, exit: exitcode.Blocked, message: "removing 3 nodes from web could evict more pods than PDBs NS/dense, NS/spread allow"},
+		{name: "every node", desired: "0", remove: 4, exit: exitcode.Blocked, message: "removing 4 nodes from web could evict more pods than PDBs NS/dense, NS/spread allow"},
+		{name: "one node, without the budget that it breaks", desired: "3", remove: 1, without: "dense", exit: exitcode.OK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1585,7 +1586,7 @@ func TestKwokGateUpgradeCheck(t *testing.T) {
 	exit, got := plan(t, c.shapeOnKwok(t, shapeOffers133), shapeUpgrade()...)
 	drain := result(t, got.Gate, "DrainBlockers")
 	want := "PDBs " + c.namespace + "/ledger, " + c.namespace + "/shop allow 0 disruptions" + shapeStall
-	if exit != cmdutil.ExitBlocked || drain.Outcome != apidoc.HealthFail || drain.Message != want {
-		t.Errorf("the dry run of the upgrade: exit %d, DrainBlockers %s %q; want %d, Fail %q", exit, drain.Outcome, drain.Message, cmdutil.ExitBlocked, want)
+	if exit != exitcode.Blocked || drain.Outcome != apidoc.HealthFail || drain.Message != want {
+		t.Errorf("the dry run of the upgrade: exit %d, DrainBlockers %s %q; want %d, Fail %q", exit, drain.Outcome, drain.Message, exitcode.Blocked, want)
 	}
 }

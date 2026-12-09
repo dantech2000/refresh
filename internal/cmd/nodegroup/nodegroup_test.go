@@ -18,6 +18,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/kube/kubetest"
 )
@@ -124,8 +125,8 @@ func TestList_AMILookupFails(t *testing.T) {
 			e.World.SetFault(fleettest.SSMGetParameter, fleettest.Fault{Deny: true})
 			e.World.SetScopedFault(fleettest.Scope{Operation: fleettest.EKSDescribeNodegroup, Nodegroup: "api"}, fleettest.Fault{Deny: true})
 			err := e.Run(cmdutiltest.Context(t), "nodegroup", "list", "-c", "prod", "-o", tt.format)
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-				t.Errorf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+			if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+				t.Errorf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 			}
 			cmdutiltest.Golden(t, tt.file, e.Out.String(), *update)
 			validate(t, apidoc.KindNodegroupList, tt.format, e)
@@ -253,7 +254,7 @@ func TestNotFound(t *testing.T) {
 			if diff := cmp.Diff(tt.want, err.Error()); diff != "" {
 				t.Errorf("error (-want +got):\n%s", diff)
 			}
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure || e.Out.Len() != 0 {
+			if got := cmdutil.ExitCode(err); got != exitcode.Failure || e.Out.Len() != 0 {
 				t.Errorf("exit code = %d, stdout = %q, want 1 and nothing", got, e.Out.String())
 			}
 		})
@@ -266,8 +267,8 @@ func TestDescribe_AMILookupFails(t *testing.T) {
 	e := newFake(t)
 	e.World.SetFault(fleettest.SSMGetParameter, fleettest.Fault{Deny: true})
 	err := e.Run(cmdutiltest.Context(t), "nodegroup", "describe", "web", "-c", "prod", "-o", "json")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-		t.Fatalf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+		t.Fatalf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindNodegroupDescription, e.Out.Bytes())
 	for _, want := range []string{`"incomplete": true`, `"operation": "ssm:GetParameter"`, `"status": "ACTIVE"`} {
@@ -347,8 +348,8 @@ func TestList_Deadline(t *testing.T) {
 		}
 	}
 	err := e.Run(ctx, "nodegroup", "list", "-c", "prod", "-o", "json", "--max-concurrency", "2")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-		t.Fatalf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+		t.Fatalf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindNodegroupList, e.Out.Bytes())
 	if !strings.Contains(e.Out.String(), `"name": "web"`) || !strings.Contains(e.Out.String(), `"scaling": {`) {
@@ -552,8 +553,8 @@ func TestKubeReadFails(t *testing.T) {
 				e.World.SetFault(op, fleettest.Fault{Deny: true})
 			}
 			err := e.Run(cmdutiltest.Context(t), tt.args...)
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-				t.Errorf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+			if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+				t.Errorf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 			}
 			validate(t, tt.kind, "json", e)
 			var doc struct {

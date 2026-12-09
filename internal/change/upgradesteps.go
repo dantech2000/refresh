@@ -26,21 +26,14 @@ func (p *upgradePlanner) controlPlaneStep(to fleet.Version) Step {
 	switch {
 	case atLeast(p.live, to):
 		step.Action, step.Reason = Skip, AlreadyAtTarget
-	case p.snap.Cluster.Status == clusterUpdating:
+	case p.snap.Cluster.Status == apidoc.ClusterStatusUpdating:
 		step.Action, step.Reason = Attach, InFlight
 	}
 	return step
 }
 
-// The EKS values that the planners compare with.
-const (
-	clusterActive     = "ACTIVE"
-	clusterUpdating   = "UPDATING"
-	nodegroupActive   = "ACTIVE"
-	nodegroupUpdating = "UPDATING"
-	customAMIType     = "CUSTOM"
-	al2AMIPrefix      = "AL2_"
-)
+// al2AMIPrefix starts the AMI types of Amazon Linux 2.
+const al2AMIPrefix = "AL2_"
 
 // al2LastVersion is the last Kubernetes minor version with EKS-optimized
 // Amazon Linux 2 AMIs.
@@ -53,7 +46,7 @@ var al2LastVersion = fleet.Version{Major: 1, Minor: 32}
 // state is not done: the run waits for it and verifies it. A status that
 // is not known counts as settled.
 func unsettled(n fleet.Nodegroup) bool {
-	return n.Status != "" && n.Status != nodegroupActive
+	return n.Status != "" && n.Status != apidoc.NodegroupStatusActive
 }
 
 // nodegroupSteps derives the step of each nodegroup for a hop. The first
@@ -91,14 +84,14 @@ func (p *upgradePlanner) nodegroupSteps(nodegroups []fleet.Nodegroup, to fleet.V
 			step.Action, step.Reason = Skip, AlreadyAtTarget
 		case skipped:
 			step.Action, step.Reason = Manual, SkippedByFlag
-		case n.AMIType == customAMIType:
+		case n.AMIType == apidoc.AMITypeCustom:
 			step.Action, step.Reason = Manual, CustomAMI
 		case strings.HasPrefix(n.AMIType, al2AMIPrefix) && !atLeast(al2LastVersion, to):
 			step.Action = Blocked
 			p.block(BlockerUnavailable, &ref,
 				"Amazon Linux 2 AMIs end at Kubernetes %s: replace nodegroup %s with an AL2023 or Bottlerocket nodegroup first, or leave it at %s with --skip-nodegroup %s",
 				al2LastVersion, n.Name, n.Version, shellQuote(n.Name))
-		case n.Status == nodegroupUpdating:
+		case n.Status == apidoc.NodegroupStatusUpdating:
 			// The force is the one of the roll that the run sends when
 			// the update in flight does not reach the hop.
 			step.Action, step.Reason, step.Force = Attach, InFlight, p.req.Policy.Force

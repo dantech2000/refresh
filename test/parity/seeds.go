@@ -3,7 +3,6 @@
 package parity
 
 import (
-	"fmt"
 	"os"
 	"time"
 
@@ -249,8 +248,28 @@ func interruptAfterPrompt(prompt int, op fleettest.Operation) *Signal {
 	return s
 }
 
+// The updates of a cluster upgrade or rollback of prod, as updatesAre
+// names them.
+const (
+	controlUpdate = "UpdateClusterVersion prod"
+	cniUpdate     = "UpdateAddon prod/vpc-cni"
+	dnsUpdate     = "UpdateAddon prod/coredns"
+	ngAUpdate     = "UpdateNodegroupVersion prod/ng-a"
+	ngBUpdate     = "UpdateNodegroupVersion prod/ng-b"
+)
+
+// controlPlaneInFlight starts a version update of the control plane of
+// prod to version before the command runs, under script.
+func controlPlaneInFlight(version string, script fleettest.UpdateScript) func(w *fleettest.World) error {
+	return func(w *fleettest.World) error {
+		w.Edit(func(s *fleettest.State) { s.Cluster(Region, "prod").UpdateScripts = []fleettest.UpdateScript{script} })
+		_, err := w.UpdateClusterVersion(Region, "prod", fleettest.ClusterVersionRequest{Version: new(version)})
+		return err
+	}
+}
+
 // updateID is the ID of the nth update a world starts.
-func updateID(nth int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", nth) }
+func updateID(nth int) string { return fleettest.UpdateID(nth) }
 
 // interruptWait sends SIGINT at the poll number poll of the nth update the
 // world starts: the binary is then in the wait for that update.

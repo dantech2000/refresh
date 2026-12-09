@@ -10,7 +10,7 @@ type Cluster struct {
 	Region string `json:"region"`
 	ARN    string `json:"arn,omitzero"`
 	// Status is the EKS status, such as ACTIVE or UPDATING.
-	Status string `json:"status,omitzero"`
+	Status ClusterStatus `json:"status,omitzero"`
 	// Version is the Kubernetes minor version, such as "1.33".
 	Version         string    `json:"version,omitzero"`
 	PlatformVersion string    `json:"platformVersion,omitzero"`

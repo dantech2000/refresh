@@ -22,8 +22,7 @@ import (
 )
 
 // Need says what Fetch reads beyond the cluster itself. The zero value
-// reads the cluster alone. Later steps of the read side add fields for the
-// nodegroups, the AMIs, and the support window.
+// reads the cluster alone.
 type Need struct {
 	// Nodegroups reads the nodegroups: the list, and every nodegroup of
 	// it.
@@ -286,10 +285,10 @@ func vpcCIDR(ctx context.Context, c *awsx.Clients, id string) (string, State) {
 		slog.DebugContext(ctx, "could not read the VPC", "vpc", id, "operation", awsx.Operation(err), "class", awsx.Classify(err))
 		return "", stateOf(err)
 	}
-	for _, vpc := range out.Vpcs {
-		return aws.ToString(vpc.CidrBlock), Collected
+	if len(out.Vpcs) == 0 {
+		return "", Collected
 	}
-	return "", Collected
+	return aws.ToString(out.Vpcs[0].CidrBlock), Collected
 }
 
 // The EC2 tags that Karpenter sets on the instances that it starts, now and
@@ -304,7 +303,7 @@ func compute(ctx context.Context, c *awsx.Clients, snap *Snapshot) (apidoc.Compu
 	switch {
 	case snap.Cluster.AutoMode:
 		return apidoc.ComputeAutoMode, Collected
-	case snap.Have.Nodegroups != Collected && snap.Have.Nodegroups != Partial:
+	case !snap.Have.Nodegroups.Listed():
 		return "", snap.Have.Nodegroups
 	case len(snap.Nodegroups) > 0:
 		return apidoc.ComputeManagedNodegroups, Collected
@@ -380,7 +379,7 @@ func inRegion(c *awsx.Clients, f apidoc.Failure) apidoc.Failure {
 // fillCluster copies what DescribeCluster returned into c.
 func fillCluster(c *Cluster, in *ekstypes.Cluster) {
 	c.ARN = aws.ToString(in.Arn)
-	c.Status = string(in.Status)
+	c.Status = apidoc.ClusterStatus(in.Status)
 	// A version that does not parse stays the zero value: not known.
 	c.Version, _ = ParseVersion(aws.ToString(in.Version))
 	c.PlatformVersion = aws.ToString(in.PlatformVersion)

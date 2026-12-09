@@ -42,7 +42,7 @@ import (
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
-	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/noderoll"
 )
 
@@ -731,8 +731,8 @@ func httpNoFault(t *testing.T, p *httpProxy, run httpRunner) {
 			counts := p.counts()
 			t.Logf("%s; requests: %v", got, counts)
 			rbacSafe(t, got)
-			if got.exit != cmdutil.ExitBlocked || len(got.unreadable()) > 0 {
-				t.Errorf("exit code = %d with the checks %q unreadable, want %d and none\nstderr:\n%s", got.exit, got.unreadable(), cmdutil.ExitBlocked, got.stderr)
+			if got.exit != exitcode.Blocked || len(got.unreadable()) > 0 {
+				t.Errorf("exit code = %d with the checks %q unreadable, want %d and none\nstderr:\n%s", got.exit, got.unreadable(), exitcode.Blocked, got.stderr)
 			}
 			for _, resource := range []string{httpNodes, httpBudgets, httpDeployments, httpNodeMetrics} {
 				if counts["list "+resource] != 1 {
@@ -799,13 +799,13 @@ func (tt httpCase) check(t *testing.T, command string, got rbacOutcome) {
 	switch tt.want {
 	case httpExact:
 		drain, _ := got.check("DrainBlockers")
-		if got.exit != cmdutil.ExitBlocked || len(got.unreadable()) > 0 || drain.Outcome != apidoc.HealthFail {
+		if got.exit != exitcode.Blocked || len(got.unreadable()) > 0 || drain.Outcome != apidoc.HealthFail {
 			t.Errorf("exit code = %d, the checks %q unreadable, DrainBlockers %s; want %d, none, and Fail: the fault loses no answer\nstderr:\n%s",
-				got.exit, got.unreadable(), drain.Outcome, cmdutil.ExitBlocked, got.stderr)
+				got.exit, got.unreadable(), drain.Outcome, exitcode.Blocked, got.stderr)
 		}
 	case httpUnread:
-		if got.exit != cmdutil.ExitIncomplete {
-			t.Errorf("exit code = %d, want %d: a read failed\nstderr:\n%s", got.exit, cmdutil.ExitIncomplete, got.stderr)
+		if got.exit != exitcode.Incomplete {
+			t.Errorf("exit code = %d, want %d: a read failed\nstderr:\n%s", got.exit, exitcode.Incomplete, got.stderr)
 		}
 		if got.gate == nil || got.gate.Decision != apidoc.GateBlock {
 			t.Errorf("the gate does not say Block: %s", got)

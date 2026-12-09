@@ -6,10 +6,6 @@ import (
 	"github.com/dantech2000/refresh/internal/fleet"
 )
 
-// kubeletSkew is the supported kubelet version skew: the nodes may trail
-// the control plane by at most this many minor versions.
-const kubeletSkew = 3
-
 // maxHops caps how many minor versions one plan may cross. It is far
 // above any span that EKS supports, so a real target never reaches it. It
 // exists so that a target such as 1.2000000000 fails at once, and does
@@ -51,7 +47,7 @@ func beyondKubeletSkew(nodegroup, controlPlane fleet.Version) bool {
 	if nodegroup.IsZero() || controlPlane.IsZero() || nodegroup.Major != controlPlane.Major {
 		return false
 	}
-	return controlPlane.Minor-nodegroup.Minor > kubeletSkew
+	return controlPlane.Minor-nodegroup.Minor > fleet.KubeletSkew
 }
 
 // nextMinor returns the minor version after v.

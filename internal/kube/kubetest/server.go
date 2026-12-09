@@ -144,7 +144,9 @@ type Handler struct {
 	// and before a fault or the answer. The request waits until it
 	// returns. OnAnswer, when set, is called once for each request when
 	// the handler knows how it ends; for a watch, when the stream starts.
-	// Set both before the first request.
+	// Set both before the first request. A request for a path or a method
+	// that the handler does not serve gets 404 and is neither logged nor
+	// passed to a hook: it has no operation.
 	OnRequest func(ctx context.Context, r Request)
 	OnAnswer  func(r Request, a Answer)
 
@@ -185,7 +187,9 @@ func NewHandler(w *fleettest.World, region, cluster string) *Handler {
 // Close ends the watches and releases the requests that a fault holds.
 func (h *Handler) Close() { h.cancel() }
 
-// Requests returns every request received so far, in arrival order.
+// Requests returns every served request received so far, in arrival
+// order. A request that got 404 for a path or a method that the handler
+// does not serve is not among them.
 func (h *Handler) Requests() []Request {
 	h.mu.Lock()
 	defer h.mu.Unlock()

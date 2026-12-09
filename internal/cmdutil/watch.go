@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/dantech2000/refresh/internal/exitcode"
 )
 
 // ErrStopped is the error of a watch that the user stopped with Ctrl+C. It
@@ -85,7 +87,7 @@ func Watch(ctx context.Context, ios *IOStreams, interval time.Duration, after fu
 			// Nothing can report a failed write to stderr.
 			_, _ = notes.WriteTo(ios.ErrOut)
 		}
-		if err != nil && ExitCode(err) != ExitIncomplete {
+		if err != nil && ExitCode(err) != exitcode.Incomplete {
 			return err
 		}
 		select {

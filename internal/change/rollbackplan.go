@@ -28,16 +28,14 @@ const rollbackWindowSlack = 2 * time.Hour
 // The EKS update types and the update status that the rollback planner
 // reads in the history of a cluster.
 const (
-	updateVersion    = "VersionUpdate"
-	updateRollback   = "VersionRollback"
-	updateInProgress = "InProgress"
-	updateSuccessful = "Successful"
-	supportExtended  = "EXTENDED"
+	updateVersion   = "VersionUpdate"
+	updateRollback  = "VersionRollback"
+	supportExtended = "EXTENDED"
 )
 
-// rollbackReads is what rollbackPlan reads beside the snapshot. The
+// rollbackReads is what deriveRollbackPlan reads beside the snapshot. The
 // planner makes no call of its own: its caller reads from AWS inside the
-// three functions, and rollbackPlan calls each one only when the plan
+// three functions, and deriveRollbackPlan calls each one only when the plan
 // needs it.
 type rollbackReads struct {
 	// Now is the time of the plan. The rollback window is judged at it.
@@ -58,7 +56,7 @@ type rollbackReads struct {
 	Insights func() insightsRead
 }
 
-// rollbackPlan derives the plan to roll a cluster back one minor version
+// deriveRollbackPlan derives the plan to roll a cluster back one minor version
 // from a snapshot with the nodegroups, the add-ons, and the update
 // history of the cluster. A step that live state already meets is Skip,
 // so the same request after a stopped run goes on where it ended, and
@@ -67,13 +65,13 @@ type rollbackReads struct {
 //
 // The phases are Nodegroups, Addons, and ControlPlane, with no hop in
 // their refs. The control-plane step carries Force when the request skips
-// the insights. Like upgradePlan, it applies no busy rule and no health
+// the insights. Like upgradePlanner, it applies no busy rule and no health
 // gate.
 //
 // The error is a RefusalError for a timeout out of bounds and for a
 // cluster with no minor version to return to, and a NotFoundError for a
 // --skip-nodegroup name that the cluster does not have.
-func rollbackPlan(snap *fleet.Snapshot, req RollbackRequest, in rollbackReads) (*Plan, error) {
+func deriveRollbackPlan(snap *fleet.Snapshot, req RollbackRequest, in rollbackReads) (*Plan, error) {
 	if err := ValidateRollbackTimeout(req.RollbackTimeout); err != nil {
 		return nil, err
 	}
@@ -127,7 +125,7 @@ func rollbackPlan(snap *fleet.Snapshot, req RollbackRequest, in rollbackReads) (
 	return p.plan(), nil
 }
 
-// rollbackPlanner holds one run of rollbackPlan.
+// rollbackPlanner holds one run of deriveRollbackPlan.
 type rollbackPlanner struct {
 	snap *fleet.Snapshot
 	req  RollbackRequest

@@ -16,6 +16,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -113,8 +114,8 @@ func TestStatus_Formats(t *testing.T) {
 			e := newFake(t)
 			err := e.Run(cmdutiltest.Context(t), append(twoRegions, "-o", tt.format)...)
 			// A cluster is in extended support and one is unsupported.
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitBlocked || (err != nil && err.Error() != "") {
-				t.Errorf("exit code = %d, error %q, want %d and no message", got, err, cmdutil.ExitBlocked)
+			if got := cmdutil.ExitCode(err); got != exitcode.Blocked || (err != nil && err.Error() != "") {
+				t.Errorf("exit code = %d, error %q, want %d and no message", got, err, exitcode.Blocked)
 			}
 			if e.Err.Len() != 0 {
 				t.Errorf("stderr = %q, want nothing", e.Err.String())
@@ -162,15 +163,15 @@ func TestStatus_ExitCodes(t *testing.T) {
 		fault    func(*fleettest.World)
 		want     int
 	}{
-		{name: "everything is current", clusters: []*fleettest.Cluster{current("a", east), current("b", east)}, want: cmdutil.ExitOK},
-		{name: "no clusters", want: cmdutil.ExitOK},
-		{name: "an add-on behind", clusters: []*fleettest.Cluster{current("a", east), stale()}, want: cmdutil.ExitNeedsAttention},
-		{name: "a control-plane issue", clusters: []*fleettest.Cluster{issue()}, want: cmdutil.ExitNeedsAttention},
-		{name: "a nodegroup behind the control plane", clusters: []*fleettest.Cluster{behind()}, want: cmdutil.ExitNeedsAttention},
-		{name: "extended support", clusters: []*fleettest.Cluster{extended()}, want: cmdutil.ExitBlocked},
-		{name: "extended support wins over stale", clusters: []*fleettest.Cluster{stale(), extended()}, want: cmdutil.ExitBlocked},
-		{name: "incomplete data wins over everything", clusters: []*fleettest.Cluster{stale(), extended()}, fault: deny, want: cmdutil.ExitIncomplete},
-		{name: "incomplete data alone", clusters: []*fleettest.Cluster{current("a", east)}, fault: deny, want: cmdutil.ExitIncomplete},
+		{name: "everything is current", clusters: []*fleettest.Cluster{current("a", east), current("b", east)}, want: exitcode.OK},
+		{name: "no clusters", want: exitcode.OK},
+		{name: "an add-on behind", clusters: []*fleettest.Cluster{current("a", east), stale()}, want: exitcode.NeedsAttention},
+		{name: "a control-plane issue", clusters: []*fleettest.Cluster{issue()}, want: exitcode.NeedsAttention},
+		{name: "a nodegroup behind the control plane", clusters: []*fleettest.Cluster{behind()}, want: exitcode.NeedsAttention},
+		{name: "extended support", clusters: []*fleettest.Cluster{extended()}, want: exitcode.Blocked},
+		{name: "extended support wins over stale", clusters: []*fleettest.Cluster{stale(), extended()}, want: exitcode.Blocked},
+		{name: "incomplete data wins over everything", clusters: []*fleettest.Cluster{stale(), extended()}, fault: deny, want: exitcode.Incomplete},
+		{name: "incomplete data alone", clusters: []*fleettest.Cluster{current("a", east)}, fault: deny, want: exitcode.Incomplete},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -205,8 +206,8 @@ func TestStatus_AdvisoryReadsAreNotFailures(t *testing.T) {
 	e.World.SetScopedFault(fleettest.Scope{Region: eu, Operation: fleettest.EC2DescribeInstances}, fleettest.Fault{Deny: true})
 
 	err := e.Run(cmdutiltest.Context(t), append(twoRegions, "-o", "plain")...)
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitBlocked {
-		t.Errorf("exit code = %d (%v), want %d: the same as with every read", got, err, cmdutil.ExitBlocked)
+	if got := cmdutil.ExitCode(err); got != exitcode.Blocked {
+		t.Errorf("exit code = %d (%v), want %d: the same as with every read", got, err, exitcode.Blocked)
 	}
 	if e.Err.Len() != 0 {
 		t.Errorf("stderr = %q, want no warning", e.Err.String())
@@ -219,8 +220,8 @@ func TestStatus_Partial(t *testing.T) {
 	e.World.SetFault(fleettest.SSMGetParameter, fleettest.Fault{Deny: true})
 	e.World.SetScopedFault(fleettest.Scope{Operation: fleettest.EKSDescribeAddonVersions, Cluster: ""}, fleettest.Fault{Throttle: 1000})
 	err := e.Run(cmdutiltest.Context(t), append(twoRegions, "-o", "table")...)
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-		t.Errorf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+		t.Errorf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 	}
 	cmdutiltest.Golden(t, "partial.txt", e.Out.String(), *update)
 }
@@ -281,8 +282,8 @@ func TestStatus_Waves(t *testing.T) {
 	gate.Wave(fleettest.EC2DescribeInstances)
 	gate.Wave(fleettest.EC2DescribeImages)
 	gate.Done()
-	if err := <-done; cmdutil.ExitCode(err) != cmdutil.ExitNeedsAttention {
-		t.Fatalf("exit code = %d (%v), want %d", cmdutil.ExitCode(err), err, cmdutil.ExitNeedsAttention)
+	if err := <-done; cmdutil.ExitCode(err) != exitcode.NeedsAttention {
+		t.Fatalf("exit code = %d (%v), want %d", cmdutil.ExitCode(err), err, exitcode.NeedsAttention)
 	}
 }
 
@@ -450,8 +451,8 @@ func TestStatus_Deadline(t *testing.T) {
 	// they asked for the slot. The cluster asked before any call of the
 	// second wave, so it is answered before the run is cut short.
 	err := e.Run(ctx, "status", "-o", "json", "--max-concurrency", "1")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-		t.Fatalf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+		t.Fatalf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindFleetStatus, e.Out.Bytes())
 }

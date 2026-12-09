@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+// KubeletSkew is the supported kubelet version skew: the nodes may trail
+// the control plane by at most this many minor versions. A nodegroup at
+// the limit blocks the next upgrade of the control plane.
+const KubeletSkew = 3
+
 // Version is a Kubernetes minor version, such as 1.33. The zero value means
 // that the version is not known.
 type Version struct {

@@ -47,7 +47,7 @@ func (f *Fetcher) fetchNodegroups(ctx context.Context, c *awsx.Clients, cluster 
 	names := need.OnlyNodegroups
 	if len(names) == 0 {
 		var err error
-		if names, err = nodegroupNames(ctx, c, cluster); err != nil {
+		if names, err = f.NodegroupNames(ctx, c, cluster); err != nil {
 			// The list is a fact about the cluster, so the failure names
 			// the cluster.
 			return nodegroupsResult{
@@ -106,10 +106,6 @@ func (f *Fetcher) fetchNodegroups(ctx context.Context, c *awsx.Clients, cluster 
 // NodegroupNames returns the names of the nodegroups of a cluster, in the
 // order that EKS lists them.
 func (f *Fetcher) NodegroupNames(ctx context.Context, c *awsx.Clients, cluster string) ([]string, error) {
-	return nodegroupNames(ctx, c, cluster)
-}
-
-func nodegroupNames(ctx context.Context, c *awsx.Clients, cluster string) ([]string, error) {
 	return awsx.ListAll(ctx,
 		func(ctx context.Context, token *string) (*eks.ListNodegroupsOutput, error) {
 			return c.EKS.ListNodegroups(ctx, &eks.ListNodegroupsInput{ClusterName: aws.String(cluster), NextToken: token})
@@ -123,7 +119,7 @@ func newNodegroup(name string, in *ekstypes.Nodegroup) Nodegroup {
 	n := Nodegroup{
 		Name:           name,
 		State:          Collected,
-		Status:         string(in.Status),
+		Status:         apidoc.NodegroupStatus(in.Status),
 		AMIType:        string(in.AmiType),
 		ReleaseVersion: aws.ToString(in.ReleaseVersion),
 		CapacityType:   string(in.CapacityType),
@@ -283,7 +279,7 @@ func amiReads(nodegroups []Nodegroup, need Need) (tasks []amiTask, groupNames []
 		// Only a CUSTOM nodegroup can name an image in its launch
 		// template: for every other AMI type EKS chooses the image, and a
 		// nodegroup cannot switch between the two.
-		if n.AMIType == "CUSTOM" && n.LaunchTemplate.ID != "" && n.LaunchTemplate.Version != "" {
+		if n.AMIType == apidoc.AMITypeCustom && n.LaunchTemplate.ID != "" && n.LaunchTemplate.Version != "" {
 			tasks = append(tasks, amiTask{index: i, template: true})
 		}
 	}
@@ -374,7 +370,7 @@ func (n *Nodegroup) setAMI(l lookup, members []string, instances map[string]Inst
 	// The status of a nodegroup that is updating, or that has a custom
 	// AMI, does not depend on the AMIs. A lookup that failed changes
 	// nothing for it.
-	if n.Status == string(ekstypes.NodegroupStatusUpdating) || n.AMIType == string(ekstypes.AMITypesCustom) {
+	if n.Status == apidoc.NodegroupStatusUpdating || n.AMIType == apidoc.AMITypeCustom {
 		return nil
 	}
 	err := cmp.Or(l.latestErr, currentErr)

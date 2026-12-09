@@ -78,7 +78,7 @@ func TestHops(t *testing.T) {
 //     another major version.
 //   - atLeast is reflexive and total on versions that are known.
 //   - beyondKubeletSkew holds only when the control plane leads the
-//     nodegroup by more than kubeletSkew minor versions, and never both
+//     nodegroup by more than fleet.KubeletSkew minor versions, and never both
 //     ways.
 func FuzzUpgradeVersions(f *testing.F) {
 	for _, s := range [][2]string{
@@ -127,7 +127,7 @@ func FuzzUpgradeVersions(f *testing.F) {
 		if atLeast(from, to) != (from.Compare(to) >= 0) {
 			t.Fatalf("atLeast(%s, %s) disagrees with Compare", from, to)
 		}
-		want := from.Major == to.Major && to.Minor-from.Minor > kubeletSkew
+		want := from.Major == to.Major && to.Minor-from.Minor > fleet.KubeletSkew
 		if got := beyondKubeletSkew(from, to); got != want {
 			t.Fatalf("beyondKubeletSkew(%s, %s) = %v, want %v", from, to, got, want)
 		}

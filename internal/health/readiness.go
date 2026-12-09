@@ -17,11 +17,6 @@ import (
 	"github.com/dantech2000/refresh/internal/fleet"
 )
 
-// kubeletSkewLimit is how many minor versions a nodegroup may trail the
-// control plane. A nodegroup at the limit blocks the next upgrade: one
-// more hop would put it past what Kubernetes supports.
-const kubeletSkewLimit = 3
-
 // CategoryUpgradeReadiness is the default category of the insights.
 const CategoryUpgradeReadiness = string(ekstypes.CategoryUpgradeReadiness)
 
@@ -57,10 +52,10 @@ func InsightDoc(id, name *string, category ekstypes.Category, status *ekstypes.I
 	doc := apidoc.Insight{
 		ID: aws.ToString(id), Name: aws.ToString(name), Category: string(category),
 		KubernetesVersion: aws.ToString(version), Description: aws.ToString(description),
-		Status: string(ekstypes.InsightStatusValueUnknown),
+		Status: apidoc.InsightStatusUnknown,
 	}
 	if status != nil {
-		doc.Status, doc.StatusReason = string(status.Status), aws.ToString(status.Reason)
+		doc.Status, doc.StatusReason = apidoc.InsightStatus(status.Status), aws.ToString(status.Reason)
 	}
 	if refreshed != nil {
 		doc.LastRefreshTime = *refreshed
@@ -97,10 +92,10 @@ func runInsights(in insightsInput, cluster string) Result {
 	for _, i := range in.Insights {
 		total++
 		switch i.Status {
-		case string(ekstypes.InsightStatusValuePassing):
-		case string(ekstypes.InsightStatusValueWarning):
+		case apidoc.InsightStatusPassing:
+		case apidoc.InsightStatusWarning:
 			warnings = append(warnings, i.Name)
-		case string(ekstypes.InsightStatusValueError):
+		case apidoc.InsightStatusError:
 			errs = append(errs, i.Name)
 		default:
 			unknown = append(unknown, i.Name)
@@ -183,7 +178,7 @@ func nodegroupSkew(snap *fleet.Snapshot) (atLimit, behind []finding, unread []st
 			continue
 		}
 		switch minors := minorsBehind(snap.Cluster.Version, n.Version); {
-		case minors >= kubeletSkewLimit:
+		case minors >= fleet.KubeletSkew:
 			atLimit = append(atLimit, finding{name: n.Name, text: fmt.Sprintf("%s (%s, %d behind)", n.Name, n.Version, minors)})
 		case minors > 0:
 			behind = append(behind, finding{name: n.Name, text: fmt.Sprintf("%s (%s)", n.Name, n.Version)})

@@ -61,7 +61,7 @@ func (p *upgradePlanner) catchUp(next fleet.Version) addonLag {
 func (p *upgradePlanner) preRoll(nodegroups []fleet.Nodegroup, next fleet.Version) []fleet.Nodegroup {
 	var out []fleet.Nodegroup
 	for _, n := range nodegroups {
-		if n.AMIType == customAMIType || p.skipsNodegroup(n.Name) || atLeast(n.Version, p.live) {
+		if n.AMIType == apidoc.AMITypeCustom || p.skipsNodegroup(n.Name) || atLeast(n.Version, p.live) {
 			continue
 		}
 		if beyondKubeletSkew(n.Version, next) && !beyondKubeletSkew(n.Version, p.live) {

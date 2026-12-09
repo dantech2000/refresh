@@ -213,9 +213,12 @@ const (
 	Failed Behaviour = "failed"
 	// Busy: the resource already has a change in progress.
 	Busy Behaviour = "busy"
-	// Attach, AttachFailed: an update of the same change is in flight. The
-	// command waits for it, and starts no second one.
-	Attach       Behaviour = "attach"
+	// Attach: an update of the same change is in flight. The command waits
+	// for it, and starts no second one.
+	Attach Behaviour = "attach"
+	// AttachFailed: an update of the same change is in flight, and it
+	// fails. The command reports the failure. A command with more steps
+	// then starts its own update.
 	AttachFailed Behaviour = "attach-failed"
 	// Deadline: the wait outlasts --wait-timeout.
 	Deadline Behaviour = "deadline"

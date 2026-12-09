@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 
+	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/fanout"
 	"github.com/dantech2000/refresh/internal/fleet"
@@ -146,7 +147,7 @@ type UpdateError struct {
 	Resource Resource
 	UpdateID string
 	// Status is Failed or Cancelled.
-	Status string
+	Status apidoc.UpdateStatus
 	Issues []UpdateIssue
 }
 
@@ -159,7 +160,7 @@ func (e *UpdateError) Error() string {
 // without the update and the resource, for a caller that names them in
 // its own words.
 func (e *UpdateError) Outcome() string {
-	msg := "ended " + e.Status
+	msg := "ended " + string(e.Status)
 	parts := make([]string, 0, len(e.Issues))
 	for _, issue := range e.Issues {
 		part := issue.Code
@@ -179,7 +180,7 @@ func (e *UpdateError) Outcome() string {
 
 // Cancelled reports whether the update ended Cancelled.
 func (e *UpdateError) Cancelled() bool {
-	return e.Status == string(ekstypes.UpdateStatusCancelled)
+	return e.Status == apidoc.UpdateStatusCancelled
 }
 
 // UnobservedError says that a wait stopped because it could not follow
@@ -244,8 +245,8 @@ var errNoAnswer = errors.New("the answer was empty")
 // answer is not known, and it is never taken as 0.
 var errNoSizes = errors.New("the answer did not have every scaling size of the nodegroup")
 
-// ended returns the error of a wait whose context ended.
-func ended(ctx context.Context, what, last string) error {
+// waitEnded returns the error of a wait whose context ended.
+func waitEnded(ctx context.Context, what, last string) error {
 	if last != "" {
 		what += " (last status " + last + ")"
 	}
@@ -370,7 +371,7 @@ func newUpdatePoll(r Resource, updateID string) *updatePoll {
 
 // ended returns the error of a wait for the update whose context ended.
 func (p *updatePoll) ended(ctx context.Context) error {
-	return ended(ctx, "update "+p.id+" of "+p.r.String(), p.last)
+	return waitEnded(ctx, "update "+p.id+" of "+p.r.String(), p.last)
 }
 
 // poll makes one DescribeUpdate call and judges its answer. done says
@@ -404,7 +405,7 @@ func (p *updatePoll) poll(ctx context.Context, c awsx.PollClients) (progress Upd
 	case ekstypes.UpdateStatusSuccessful:
 		return progress, true, true, nil
 	case ekstypes.UpdateStatusFailed, ekstypes.UpdateStatusCancelled:
-		e := &UpdateError{Resource: p.r, UpdateID: p.id, Status: p.last}
+		e := &UpdateError{Resource: p.r, UpdateID: p.id, Status: apidoc.UpdateStatus(p.last)}
 		for _, d := range out.Update.Errors {
 			e.Issues = append(e.Issues, UpdateIssue{Code: string(d.ErrorCode), Message: aws.ToString(d.ErrorMessage), ResourceIDs: d.ResourceIds})
 		}
@@ -443,19 +444,19 @@ func waitSettled(ctx context.Context, c awsx.PollClients, r Resource, done func(
 	var state settledResource
 	for {
 		if !o.pause(ctx) {
-			return state, ended(ctx, r.String(), state.Status)
+			return state, waitEnded(ctx, r.String(), state.Status)
 		}
 		got, err := describe(ctx, c.Clients, r)
 		if err != nil {
 			if ctx.Err() != nil {
-				return state, ended(ctx, r.String(), state.Status)
+				return state, waitEnded(ctx, r.String(), state.Status)
 			}
 			if pollStops(err) {
 				return state, &UnobservedError{Resource: r, LastStatus: state.Status, Err: err}
 			}
 			o.progress(UpdateProgress{Resource: r, Status: state.Status, PollError: awsx.Summary(err)})
 			if o.over(ctx) {
-				return state, ended(ctx, r.String(), state.Status)
+				return state, waitEnded(ctx, r.String(), state.Status)
 			}
 			continue
 		}
@@ -466,7 +467,7 @@ func waitSettled(ctx context.Context, c awsx.PollClients, r Resource, done func(
 			return state, err
 		}
 		if o.over(ctx) {
-			return state, ended(ctx, r.String(), state.Status)
+			return state, waitEnded(ctx, r.String(), state.Status)
 		}
 	}
 }

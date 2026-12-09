@@ -7,7 +7,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
-	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx"
@@ -114,7 +113,7 @@ func (r *runner) freshAddon(cp *ClusterPlan, res StepResult, s Step, clients *aw
 		if err != nil {
 			return r.unsent(cp, res, err), addonDecision{}, false
 		}
-		d := decideAddon(fleet.Addon{Name: name, Version: fresh.Version, Status: fresh.Status}, cp.addonTargets[name], "")
+		d := decideAddon(fleet.Addon{Name: name, Version: fresh.Version, Status: apidoc.AddonStatus(fresh.Status)}, cp.addonTargets[name], "")
 		switch {
 		case d.Action == Skip && d.Reason == InFlight:
 			return r.busyTarget(cp, res, clients, resource, fresh.Status), d, false
@@ -128,12 +127,12 @@ func (r *runner) freshAddon(cp *ClusterPlan, res StepResult, s Step, clients *aw
 		case d.Action != Submit:
 			// The plan recorded no target that this read can be held to.
 			res.Status, res.FinishedAt = StepFailed, r.d.now()
-			res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown,
+			res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown,
 				fmt.Sprintf("add-on %s cannot be updated from what was read now (%s at %s); nothing was sent. Run the command again", name, fresh.Status, fresh.Version))
 			return res, d, false
 		case fleet.CompareAddonVersions(fresh.Version, s.From) != 0:
 			res.Status, res.FinishedAt = StepFailed, r.d.now()
-			res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown,
+			res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown,
 				fmt.Sprintf("add-on %s changed to %s since the plan, which read %s; nothing was sent. Run the command again", name, orUnknown(fresh.Version), orUnknown(s.From)))
 			return res, d, false
 		case r.common.Policy.Skip:
@@ -170,11 +169,11 @@ func submitAddon(ctx context.Context, c *awsx.Clients, r Resource, version strin
 // addonSettled is the done function of a wait for an add-on that is
 // already changing: ACTIVE is done, and a failed status is an error.
 func addonSettled(s settledResource) (bool, error) {
-	switch s.Status {
-	case string(ekstypes.AddonStatusActive):
+	switch apidoc.AddonStatus(s.Status) {
+	case apidoc.AddonStatusActive:
 		return true, nil
-	case string(ekstypes.AddonStatusDegraded), string(ekstypes.AddonStatusCreateFailed),
-		string(ekstypes.AddonStatusUpdateFailed), string(ekstypes.AddonStatusDeleteFailed):
+	case apidoc.AddonStatusDegraded, apidoc.AddonStatusCreateFailed,
+		apidoc.AddonStatusUpdateFailed, apidoc.AddonStatusDeleteFailed:
 		return false, fmt.Errorf("the add-on update failed: status %s", s.Status)
 	}
 	return false, nil
@@ -207,10 +206,10 @@ func (r *runner) confirmAddon(cp *ClusterPlan, res StepResult, s Step, got settl
 		check.Outcome, check.Message = health.Unreadable, "could not read "+name+" after its update"
 	case fleet.CompareAddonVersions(got.Version, s.To) != 0:
 		res.Status = StepFailed
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonUpdateFailed,
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUpdateFailed,
 			fmt.Sprintf("update %s of add-on %s reported Successful, but the add-on is at %s, not %s", res.UpdateID, name, got.Version, s.To))
 		check.Outcome, check.Message = health.Fail, fmt.Sprintf("%s is at %s, not %s", name, got.Version, s.To)
-	case got.Status != string(ekstypes.AddonStatusActive):
+	case apidoc.AddonStatus(got.Status) != apidoc.AddonStatusActive:
 		res.VerifyIssue = fmt.Sprintf("add-on %s ended in status %s (expected ACTIVE)", name, got.Status)
 	case len(got.Issues) > 0:
 		issues := make([]string, len(got.Issues))

@@ -57,8 +57,9 @@ type State struct {
 	DefaultUpdate          UpdateScript
 	DefaultNodegroupUpdate *UpdateScript
 	DefaultAddonUpdate     *UpdateScript
-	// InsightsRefresh is how long an insights refresh stays IN_PROGRESS.
-	InsightsRefresh time.Duration
+	// InsightsRefreshTime is how long an insights refresh stays
+	// IN_PROGRESS.
+	InsightsRefreshTime time.Duration
 }
 
 // Cluster is an EKS cluster.
@@ -299,6 +300,7 @@ const (
 	StatusFailed       ResourceStatus = "FAILED"
 	StatusCreateFailed ResourceStatus = "CREATE_FAILED"
 	StatusUpdateFailed ResourceStatus = "UPDATE_FAILED"
+	StatusDeleteFailed ResourceStatus = "DELETE_FAILED"
 )
 
 // InsightStatus is the status of an EKS insight.

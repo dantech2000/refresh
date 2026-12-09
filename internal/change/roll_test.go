@@ -140,7 +140,7 @@ func TestDecideAMIUpdate(t *testing.T) {
 		return fleet.AMI{State: fleet.Collected, Current: current, Latest: latest}
 	}
 	managed := func(status string, a fleet.AMI) fleet.Nodegroup {
-		return fleet.Nodegroup{Name: "ng", State: fleet.Collected, Status: status, AMIType: "AL2023_x86_64_STANDARD", AMI: a}
+		return fleet.Nodegroup{Name: "ng", State: fleet.Collected, Status: apidoc.NodegroupStatus(status), AMIType: "AL2023_x86_64_STANDARD", AMI: a}
 	}
 	custom := managed("ACTIVE", ami("ami-old", "ami-new"))
 	custom.AMIType = "CUSTOM"
@@ -506,7 +506,7 @@ func TestRoll_FreshReadDecidesAgain(t *testing.T) {
 			change:  func(s *fleettest.State) { ng(s, "ng-c").ReleaseVersion = "1.32.0-20270101" },
 			skipped: "ng-c", reason: Reroll, say: "it was rolled elsewhere since the plan, and is not rolled again"},
 		{name: "a custom AMI now", status: Succeeded,
-			change:  func(s *fleettest.State) { ng(s, "ng-a").AMIType = amiTypeCustom },
+			change:  func(s *fleettest.State) { ng(s, "ng-a").AMIType = apidoc.AMITypeCustom },
 			rolls:   []sentRoll{{"prod", "ng-b", "1.32", false}},
 			skipped: "ng-a", reason: AMIOutdated, say: "nodegroup ng-a of prod has a custom AMI (AMI type CUSTOM) since the plan, and is not rolled"},
 	}

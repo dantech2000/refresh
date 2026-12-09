@@ -49,14 +49,9 @@ func requestNoun(r StepRef) string {
 	return "update"
 }
 
-// stepFailure returns a failure of the step of res, about its resource
-// or, once an update was accepted, about that update.
-func (r *runner) stepFailure(cp *ClusterPlan, res StepResult, reason apidoc.Reason, msg string) *apidoc.Failure {
-	return failureOf(cp.Target, res, reason, msg)
-}
-
-// failureOf is stepFailure for a step of the cluster t.
-func failureOf(t Target, res StepResult, reason apidoc.Reason, msg string) *apidoc.Failure {
+// stepFailure returns a failure of the step of res in the cluster t,
+// about its resource or, once an update was accepted, about that update.
+func stepFailure(t Target, res StepResult, reason apidoc.Reason, msg string) *apidoc.Failure {
 	kind := resourceKind(res.Ref)
 	if res.UpdateID != "" {
 		kind = apidoc.FailureUpdate
@@ -86,7 +81,7 @@ func (r *runner) submitted(cp *ClusterPlan, res StepResult, id string, err error
 		return r.unanswered(cp, res, err), false
 	case id == "":
 		res.Status = StepInProgress
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonNotMonitored,
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonNotMonitored,
 			"EKS accepted the "+requestNoun(res.Ref)+" of "+stepName(res.Ref)+" and returned no update ID; it cannot be followed, and it may still be running")
 		return res, false
 	}
@@ -175,11 +170,11 @@ func waitOutcome(ctx context.Context, t Target, res StepResult, err error, now t
 		if ended.Cancelled() {
 			res.Status, reason = StepCancelled, apidoc.ReasonUpdateCancelled
 		}
-		res.Failure = failureOf(t, res, reason, err.Error())
+		res.Failure = stepFailure(t, res, reason, err.Error())
 	case errors.As(err, &unobserved):
 		res.Status = StepInProgress
 		err = unobserved.of(res.UpdateID)
-		res.Failure = failureOf(t, res, apidoc.ReasonNotMonitored, err.Error())
+		res.Failure = stepFailure(t, res, apidoc.ReasonNotMonitored, err.Error())
 		res.Failure.Operation, res.Failure.AWSErrorCode = awsx.Operation(err), awsx.ErrorCode(err)
 	case ctx.Err() != nil && timedOut(ctx):
 		res.Status = StepInProgress
@@ -187,15 +182,15 @@ func waitOutcome(ctx context.Context, t Target, res StepResult, err error, now t
 		if errors.Is(context.Cause(ctx), ErrReadTimeout) {
 			budget = "the --timeout budget ran out"
 		}
-		res.Failure = failureOf(t, res, apidoc.ReasonTimeout,
+		res.Failure = stepFailure(t, res, apidoc.ReasonTimeout,
 			budget+" before the update of "+stepName(res.Ref)+" finished; it may still be running")
 	case ctx.Err() != nil:
 		res.Status = StepInProgress
-		res.Failure = failureOf(t, res, apidoc.ReasonInterrupted,
+		res.Failure = stepFailure(t, res, apidoc.ReasonInterrupted,
 			"interrupted while the update of "+stepName(res.Ref)+" was running; it may still be running")
 	default:
 		res.Status, res.FinishedAt = StepFailed, now
-		res.Failure = failureOf(t, res, apidoc.ReasonUpdateFailed, err.Error())
+		res.Failure = stepFailure(t, res, apidoc.ReasonUpdateFailed, err.Error())
 	}
 	return res
 }

@@ -247,3 +247,20 @@ func TestNormaliserMutation(t *testing.T) {
 		t.Errorf("mutations (-want +got):\n%s", diff)
 	}
 }
+
+// An empty URL, directory, or request token is no text to replace: a
+// replacement of "" would write its text between every two characters.
+func TestNormaliserEmptyKeys(t *testing.T) {
+	t.Parallel()
+	n := newNormaliser("", "", time.Now())
+	m := n.mutation(awsxtest.Request{
+		Operation: fleettest.EKSUpdateNodegroupVersion, Region: Region, Mutates: true,
+		Input: map[string]any{"clusterName": "prod", "nodegroupName": "ng-a", "clientRequestToken": ""},
+	}, "prod/ng-a", "update 1")
+	if got := m.Payload["clientRequestToken"]; got != "" {
+		t.Errorf("an empty token became %q, want it empty", got)
+	}
+	if got := n.text("ng-a ready"); got != "ng-a ready" {
+		t.Errorf("text = %q, want it unchanged", got)
+	}
+}

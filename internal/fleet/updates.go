@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 
+	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/fanout"
 )
@@ -18,7 +19,8 @@ type Update struct {
 	ID string
 	// Type and Status are the EKS values, such as VersionUpdate and
 	// Successful.
-	Type, Status string
+	Type   string
+	Status apidoc.UpdateStatus
 	// Version is the Version parameter of a version update or rollback.
 	Version   Version
 	CreatedAt time.Time
@@ -51,7 +53,7 @@ func RollbackWindowOf(snap *Snapshot, now time.Time) (Rollback, bool) {
 	var upgrade, rollback *Update
 	for i := range snap.Updates {
 		u := &snap.Updates[i]
-		if u.Status != string(ekstypes.UpdateStatusSuccessful) || u.Version != snap.Cluster.Version {
+		if u.Status != apidoc.UpdateStatusSuccessful || u.Version != snap.Cluster.Version {
 			continue
 		}
 		switch u.Type {
@@ -127,7 +129,7 @@ func (f *Fetcher) fetchUpdates(ctx context.Context, c *awsx.Clients, cluster str
 // newUpdate copies what DescribeUpdate returned. A version that does not
 // parse stays the zero value: not known.
 func newUpdate(in *ekstypes.Update) Update {
-	u := Update{ID: aws.ToString(in.Id), Type: string(in.Type), Status: string(in.Status), CreatedAt: aws.ToTime(in.CreatedAt)}
+	u := Update{ID: aws.ToString(in.Id), Type: string(in.Type), Status: apidoc.UpdateStatus(in.Status), CreatedAt: aws.ToTime(in.CreatedAt)}
 	for _, p := range in.Params {
 		if p.Type == ekstypes.UpdateParamTypeVersion {
 			u.Version, _ = ParseVersion(aws.ToString(p.Value))

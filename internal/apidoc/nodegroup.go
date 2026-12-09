@@ -33,7 +33,7 @@ func (AMIStatus) Values() []string {
 type Nodegroup struct {
 	Name string `json:"name"`
 	// Status is the EKS status, such as ACTIVE or UPDATING.
-	Status string `json:"status,omitzero"`
+	Status NodegroupStatus `json:"status,omitzero"`
 	// Version is the Kubernetes minor version of the nodegroup.
 	Version string `json:"version,omitzero"`
 	// VersionBehind is true when the nodegroup runs an older minor version

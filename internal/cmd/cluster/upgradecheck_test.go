@@ -12,6 +12,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -89,7 +90,7 @@ func TestUpgradeCheck_Formats(t *testing.T) {
 		t.Run(tt.format, func(t *testing.T) {
 			e := newCheckFake(t, nil)
 			err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade-check", "prod", "-o", tt.format)
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitBlocked {
+			if got := cmdutil.ExitCode(err); got != exitcode.Blocked {
 				t.Errorf("exit code = %d (%v), want 3", got, err)
 			}
 			if e.Err.Len() != 0 {
@@ -171,7 +172,7 @@ func TestUpgradeCheck_Incomplete(t *testing.T) {
 	e := newCheckFake(t, ready)
 	e.World.SetScopedFault(fleettest.Scope{Operation: fleettest.EKSDescribeNodegroup, Nodegroup: "ng-legacy"}, fleettest.Fault{Deny: true})
 	err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade-check", "prod", "-o", "json")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
 		t.Errorf("exit code = %d (%v), want 4", got, err)
 	}
 	cmdutiltest.Golden(t, "upgrade-check-incomplete.json", e.Out.String(), *update)
@@ -183,7 +184,7 @@ func TestUpgradeCheck_Incomplete(t *testing.T) {
 	e = newCheckFake(t, nil)
 	e.World.SetScopedFault(fleettest.Scope{Operation: fleettest.EKSDescribeNodegroup, Nodegroup: "ng-a"}, fleettest.Fault{Deny: true})
 	err = e.Run(cmdutiltest.Context(t), "cluster", "upgrade-check", "prod")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
 		t.Errorf("exit code = %d (%v), want 4", got, err)
 	}
 	if !strings.Contains(e.Out.String(), "[X] NOT READY") {
@@ -198,7 +199,7 @@ func TestUpgradeCheck_Incomplete(t *testing.T) {
 	e = newCheckFake(t, ready)
 	e.World.SetFault(fleettest.EKSListInsights, fleettest.Fault{Deny: true})
 	err = e.Run(cmdutiltest.Context(t), "cluster", "upgrade-check", "prod", "-o", "plain")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
 		t.Errorf("exit code = %d (%v), want 4", got, err)
 	}
 	for _, want := range []string{"checks.Insights.outcome\tUnreadable\n", "insights.evaluated\tunreadable; the insights could not be read\n"} {
@@ -238,7 +239,7 @@ func TestUpgradeCheck_Waves(t *testing.T) {
 		fleettest.EKSDescribeAddonVersions, fleettest.EKSDescribeAddonVersions, fleettest.EKSDescribeUpdate)
 	gate.Wave(fleettest.EKSListInsights)
 	gate.Done()
-	if err := <-done; cmdutil.ExitCode(err) != cmdutil.ExitBlocked {
+	if err := <-done; cmdutil.ExitCode(err) != exitcode.Blocked {
 		t.Fatalf("run: %v", err)
 	}
 	if n := e.Count(fleettest.EKSListClusters); n != 0 {
@@ -253,7 +254,7 @@ func TestUpgradeCheck_Insight(t *testing.T) {
 		t.Run(tt.format, func(t *testing.T) {
 			e := newCheckFake(t, nil)
 			err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade-check", "prod", "--insight", "bc8b2f86", "-o", tt.format)
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitBlocked {
+			if got := cmdutil.ExitCode(err); got != exitcode.Blocked {
 				t.Errorf("exit code = %d (%v), want 3", got, err)
 			}
 			cmdutiltest.Golden(t, tt.file, e.Out.String(), *update)
@@ -268,7 +269,7 @@ func TestUpgradeCheck_Insight(t *testing.T) {
 	t.Run("a full ID, a warning, and exit-zero", func(t *testing.T) {
 		e := newCheckFake(t, nil)
 		err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade-check", "prod", "--insight", "1a9f0c21-2222-4a4a-8b8b-000000000002", "-o", "plain")
-		if got := cmdutil.ExitCode(err); got != cmdutil.ExitNeedsAttention {
+		if got := cmdutil.ExitCode(err); got != exitcode.NeedsAttention {
 			t.Errorf("exit code = %d (%v), want 2", got, err)
 		}
 		e = newCheckFake(t, nil)
@@ -284,7 +285,7 @@ func TestUpgradeCheck_Insight(t *testing.T) {
 			c.Insights = append(c.Insights, fleettest.Insight{ID: id, Name: "Amazon EKS VPC CNI", Category: "MISCONFIGURATION", Status: fleettest.InsightWarning, Reason: "misconfigured"})
 		})
 		err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade-check", "prod", "--insight", id, "-o", "json")
-		if got := cmdutil.ExitCode(err); got != cmdutil.ExitNeedsAttention {
+		if got := cmdutil.ExitCode(err); got != exitcode.NeedsAttention {
 			t.Errorf("exit code = %d (%v), want 2", got, err)
 		}
 		if !strings.Contains(e.Out.String(), `"category": "MISCONFIGURATION"`) {

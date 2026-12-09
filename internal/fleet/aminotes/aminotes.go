@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 )
 
 // eksAMIReleasesURL is the GitHub API list of the amazon-eks-ami releases.
@@ -66,7 +68,7 @@ const (
 // familyOf returns the family of an EKS AMI type.
 func familyOf(amiType string) amiFamily {
 	switch {
-	case amiType == "CUSTOM":
+	case amiType == string(ekstypes.AMITypesCustom):
 		return familyCustom
 	case strings.HasPrefix(amiType, "AL2_"), strings.HasPrefix(amiType, "AL2023_"):
 		return familyAmazonLinux

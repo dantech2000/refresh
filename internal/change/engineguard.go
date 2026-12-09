@@ -129,7 +129,7 @@ func (r *runner) blockStep(cp *ClusterPlan, res StepResult, status StepStatus, r
 	if status == StepFailed {
 		res.FinishedAt = r.d.now()
 	}
-	res.Failure = r.stepFailure(cp, res, reason, message)
+	res.Failure = stepFailure(cp.Target, res, reason, message)
 	return res
 }
 
@@ -296,7 +296,7 @@ func (r *runner) guardNodegroup(cp *ClusterPlan, res StepResult, s Step, snap *f
 	case nodegroupInFlight(n.Status):
 		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonBusy,
 			fmt.Sprintf("nodegroup %s started changing before its roll was sent (%s); it was not rolled. Run the command again to wait for that change", name, n.Status)), false, false
-	case n.Status != nodegroupActive:
+	case n.Status != apidoc.NodegroupStatusActive:
 		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, notRollable(name, n.Status)), false, false
 	case versionDone(kind, version, s.To):
 		r.notice(fmt.Sprintf("nodegroup %s is at %s already; nothing was sent", name, version))

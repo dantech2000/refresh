@@ -157,6 +157,6 @@ func (r *runner) dependencyNotDone(cp *ClusterPlan, s Step, dep StepResult, unre
 	case dep.Status == StepSucceeded && unread:
 		why = fmt.Sprintf("its dependency %s was updated and could not be read after it, so its health is not known", dep.Ref.Name)
 	}
-	res.Failure = r.stepFailure(cp, res, apidoc.ReasonNotAttempted, stepName(s.Ref)+" was not updated: "+why+"; nothing was sent")
+	res.Failure = stepFailure(cp.Target, res, apidoc.ReasonNotAttempted, stepName(s.Ref)+" was not updated: "+why+"; nothing was sent")
 	return res
 }

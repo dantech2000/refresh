@@ -88,7 +88,7 @@ func TestWatchResult(t *testing.T) {
 	ref := StepRef{Phase: PhaseRef{Target: prod, Kind: PhaseRoll}, Kind: StepNodegroup, Name: "web"}
 	plan := &Plan{Kind: NodegroupUpdate}
 	unread := []apidoc.Failure{apidoc.NewFailure(apidoc.FailureCluster, "prod", apidoc.ReasonUnknown, "the verification after the roll could not read what it needs")}
-	interrupted := failureOf(prod, StepResult{Ref: ref}, apidoc.ReasonInterrupted, "interrupted")
+	interrupted := stepFailure(prod, StepResult{Ref: ref}, apidoc.ReasonInterrupted, "interrupted")
 	tests := []struct {
 		name     string
 		res      StepResult
@@ -99,7 +99,7 @@ func TestWatchResult(t *testing.T) {
 		{name: "succeeded", res: StepResult{Ref: ref, Status: StepSucceeded}, want: Succeeded, exit: 0},
 		{name: "a verification that could not read", res: StepResult{Ref: ref, Status: StepSucceeded}, failures: unread, want: Incomplete, exit: 4},
 		{name: "an issue wins over it", res: StepResult{Ref: ref, Status: StepSucceeded, VerifyIssue: "NodesReady: 1 node is not ready"}, failures: unread, want: VerifyFailed, exit: 5},
-		{name: "failed", res: StepResult{Ref: ref, Status: StepFailed, Failure: failureOf(prod, StepResult{Ref: ref}, apidoc.ReasonUpdateFailed, "failed")}, want: Failed, exit: 1},
+		{name: "failed", res: StepResult{Ref: ref, Status: StepFailed, Failure: stepFailure(prod, StepResult{Ref: ref}, apidoc.ReasonUpdateFailed, "failed")}, want: Failed, exit: 1},
 		{name: "interrupted", res: StepResult{Ref: ref, Status: StepInProgress, Failure: interrupted}, want: Interrupted, exit: 1},
 	}
 	for _, tt := range tests {

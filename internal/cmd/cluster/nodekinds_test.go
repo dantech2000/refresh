@@ -8,6 +8,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -43,7 +44,7 @@ func TestUpgrade_AL2NodegroupBlocksThePlan(t *testing.T) {
 			e.UseWorldClock()
 			withKube(t, e)
 			err := e.Run(cmdutiltest.Context(t), append([]string{"cluster", "upgrade", "prod", "--to", "1.33", "-o", "json"}, args...)...)
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitBlocked {
+			if got := cmdutil.ExitCode(err); got != exitcode.Blocked {
 				t.Errorf("exit code = %d (%v), want 3", got, err)
 			}
 			for _, s := range sentBy(e) {
@@ -99,7 +100,7 @@ func TestUpgrade_OtherCompute(t *testing.T) {
 	run.UseWorldClock()
 	withKube(t, run)
 	err = run.Run(cmdutiltest.Context(t), "cluster", "upgrade", "prod", "--to", "1.33", "--yes")
-	if got := cmdutil.ExitCode(err); got == cmdutil.ExitFailure || got == cmdutil.ExitVerifyFailed {
+	if got := cmdutil.ExitCode(err); got == exitcode.Failure || got == exitcode.VerifyFailed {
 		t.Errorf("exit code = %d (%v)", got, err)
 	}
 	want := []string{refresh, cp33, cniTo33, api33, web33, proxyTo3}

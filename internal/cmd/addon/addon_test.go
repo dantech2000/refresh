@@ -19,6 +19,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
 	"github.com/dantech2000/refresh/internal/contexts"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -109,8 +110,8 @@ func TestList_Partial(t *testing.T) {
 			e := newFake(t)
 			e.World.SetScopedFault(fleettest.Scope{Operation: fleettest.EKSDescribeAddon, Addon: "coredns"}, fleettest.Fault{Throttle: 100})
 			err := e.Run(cmdutiltest.Context(t), "addon", "list", "-c", "prod", "-o", tt.format)
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-				t.Errorf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+			if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+				t.Errorf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 			}
 			cmdutiltest.Golden(t, tt.file, e.Out.String(), *update)
 			if tt.format == "json" {
@@ -227,8 +228,8 @@ func TestNotFound(t *testing.T) {
 			if diff := cmp.Diff(tt.want, err.Error()); diff != "" {
 				t.Errorf("error (-want +got):\n%s", diff)
 			}
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-				t.Errorf("exit code = %d, want %d", got, cmdutil.ExitFailure)
+			if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+				t.Errorf("exit code = %d, want %d", got, exitcode.Failure)
 			}
 			if e.Out.Len() != 0 {
 				t.Errorf("stdout = %q, want nothing", e.Out.String())
@@ -389,8 +390,8 @@ func TestList_Deadline(t *testing.T) {
 		}
 	}
 	err := e.Run(ctx, "addon", "list", "-c", "prod", "-o", "json", "--max-concurrency", "2")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-		t.Fatalf("exit code = %d (%v), want %d", got, err, cmdutil.ExitIncomplete)
+	if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+		t.Fatalf("exit code = %d (%v), want %d", got, err, exitcode.Incomplete)
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindAddonList, e.Out.Bytes())
 	if n := strings.Count(e.Out.String(), `"incomplete": true`); n != 4 {
@@ -410,8 +411,8 @@ func TestList_DeadlineAtTheCluster(t *testing.T) {
 		}
 	}
 	err := e.Run(ctx, "addon", "list", "-c", "prod", "-o", "json")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-		t.Fatalf("exit code = %d (%v), want %d", got, err, cmdutil.ExitFailure)
+	if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+		t.Fatalf("exit code = %d (%v), want %d", got, err, exitcode.Failure)
 	}
 	if !strings.Contains(err.Error(), "timed out while describing cluster prod") {
 		t.Errorf("error = %v, want one that names the cluster read", err)
@@ -436,8 +437,8 @@ func TestList_Interrupt(t *testing.T) {
 	// they asked for the slot. The cluster asked before any call of the
 	// second wave, so it is answered before the run is cut short.
 	err := e.Run(ctx, "addon", "list", "-c", "prod", "-o", "json", "--max-concurrency", "1")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-		t.Fatalf("exit code = %d (%v), want %d", got, err, cmdutil.ExitFailure)
+	if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+		t.Fatalf("exit code = %d (%v), want %d", got, err, exitcode.Failure)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/kube/kubetest"
 )
@@ -95,7 +96,7 @@ func TestKubeconfigContextOfTheWrongEndpoint(t *testing.T) {
 	}
 	t.Setenv("KUBECONFIG", path)
 	err := e.Run(cmdutiltest.Context(t), "cluster", "upgrade", "prod", "--to", "1.33", "--dry-run", "-o", "json")
-	if got := cmdutil.ExitCode(err); got == cmdutil.ExitOK {
+	if got := cmdutil.ExitCode(err); got == exitcode.OK {
 		t.Errorf("exit code = 0: a dry run without the Kubernetes checks would not ask")
 	}
 	if n := len(wrong.Requests()); n != 0 {
@@ -172,7 +173,7 @@ func testPartitionCredentialCheck(t *testing.T, p partition) {
 	}
 	e := cmdtest.NewFake(t, world, p.home)
 	err := e.Run(cmdutiltest.Context(t), append([]string{"cluster", "list", "-o", "json"}, regionFlags(p.regions)...)...)
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
+	if got := cmdutil.ExitCode(err); got != exitcode.Failure {
 		t.Errorf("exit code = %d (%v), want 1", got, err)
 	}
 	var sts []string

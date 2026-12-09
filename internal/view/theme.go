@@ -156,8 +156,8 @@ func to256(c rgb) int {
 // Status. AWS can add a status at any time, so one that is not known is
 // Neutral. The values of refresh's own enums are mapped with a switch on
 // their type, not through this function.
-func StatusOf(awsStatus string) Status {
-	switch strings.ToUpper(strings.TrimSpace(awsStatus)) {
+func StatusOf[S ~string](awsStatus S) Status {
+	switch strings.ToUpper(strings.TrimSpace(string(awsStatus))) {
 	case "ACTIVE", "RUNNING", "SUCCESSFUL":
 		return Healthy
 	case "PENDING":

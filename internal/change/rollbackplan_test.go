@@ -15,22 +15,13 @@ import (
 	"github.com/dantech2000/refresh/internal/fleet"
 )
 
-// The planners compare the cluster with the values of EKS.
+// The planners compare the cluster with the values of EKS. The statuses
+// are pinned in apidoc.
 func TestPlanners_EKSValues(t *testing.T) {
 	for _, v := range []struct{ got, want string }{
 		{updateVersion, string(ekstypes.UpdateTypeVersionUpdate)},
 		{updateRollback, string(ekstypes.UpdateTypeVersionRollback)},
-		{updateInProgress, string(ekstypes.UpdateStatusInProgress)},
-		{updateSuccessful, string(ekstypes.UpdateStatusSuccessful)},
 		{supportExtended, string(ekstypes.SupportTypeExtended)},
-		{clusterActive, string(ekstypes.ClusterStatusActive)},
-		{clusterUpdating, string(ekstypes.ClusterStatusUpdating)},
-		{nodegroupActive, string(ekstypes.NodegroupStatusActive)},
-		{nodegroupUpdating, string(ekstypes.NodegroupStatusUpdating)},
-		{customAMIType, string(ekstypes.AMITypesCustom)},
-		{insightPassing, string(ekstypes.InsightStatusValuePassing)},
-		{insightWarning, string(ekstypes.InsightStatusValueWarning)},
-		{insightError, string(ekstypes.InsightStatusValueError)},
 	} {
 		if v.got != v.want {
 			t.Errorf("a planner has %q for the EKS value %q", v.got, v.want)
@@ -76,9 +67,9 @@ func (w *planWorld) rollbackInputs() rollbackReads {
 func (w *planWorld) rollback(t *testing.T, req RollbackRequest) *ClusterPlan {
 	t.Helper()
 	req.Target = Target{Region: east, Cluster: w.name}
-	p, err := rollbackPlan(w.snapshot(), req, w.rollbackInputs())
+	p, err := deriveRollbackPlan(w.snapshot(), req, w.rollbackInputs())
 	if err != nil {
-		t.Fatalf("rollbackPlan: %v", err)
+		t.Fatalf("deriveRollbackPlan: %v", err)
 	}
 	if p.Kind != ClusterRollback || len(p.Clusters) != 1 || !p.At.Equal(w.now) {
 		t.Fatalf("plan = kind %s, %d clusters, at %s", p.Kind, len(p.Clusters), p.At)
@@ -88,7 +79,7 @@ func (w *planWorld) rollback(t *testing.T, req RollbackRequest) *ClusterPlan {
 }
 
 // rollbackInsight returns a rollback readiness insight.
-func rollbackInsight(name, status string) apidoc.Insight {
+func rollbackInsight(name string, status apidoc.InsightStatus) apidoc.Insight {
 	return apidoc.Insight{ID: "id-" + name, Name: name, Category: "ROLLBACK_READINESS", Status: status}
 }
 
@@ -258,22 +249,22 @@ func TestRollbackPlan_ExtendedSupportWithPolicy(t *testing.T) {
 func TestRollbackPlan_Insights(t *testing.T) {
 	tests := []struct {
 		name    string
-		status  string
+		status  apidoc.InsightStatus
 		skip    bool
 		blocked bool
 		notice  string
 	}{
-		{"error blocks", insightError, false, true, ""},
+		{"error blocks", apidoc.InsightStatusError, false, true, ""},
 		{"unknown blocks", "UNKNOWN", false, true, ""},
-		{"warning is advisory", insightWarning, false, false, "rollback insight warnings: API usage"},
-		{"error with --skip-insights-check", insightError, true, false, "bypassed with --skip-insights-check: API usage (ERROR)"},
+		{"warning is advisory", apidoc.InsightStatusWarning, false, false, "rollback insight warnings: API usage"},
+		{"error with --skip-insights-check", apidoc.InsightStatusError, true, false, "bypassed with --skip-insights-check: API usage (ERROR)"},
 		{"unknown with --skip-insights-check", "UNKNOWN", true, false, "bypassed with --skip-insights-check: API usage (UNKNOWN)"},
-		{"warning with --skip-insights-check", insightWarning, true, false, "rollback insight warnings"},
+		{"warning with --skip-insights-check", apidoc.InsightStatusWarning, true, false, "rollback insight warnings"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newRollbackWorld()
-			w.insights = []apidoc.Insight{rollbackInsight("API usage", tt.status), rollbackInsight("Kubelet skew", insightPassing)}
+			w.insights = []apidoc.Insight{rollbackInsight("API usage", tt.status), rollbackInsight("Kubelet skew", apidoc.InsightStatusPassing)}
 			cp := w.rollback(t, RollbackRequest{SkipInsights: tt.skip})
 			if blocked := len(cp.Blockers) > 0; blocked != tt.blocked {
 				t.Fatalf("blockers = %q, want blocked=%v", blockerText(cp), tt.blocked)
@@ -329,7 +320,7 @@ func TestRollbackPlan_SkippedAndCustomNodegroupsAreManual(t *testing.T) {
 		}
 	}
 
-	_, err := rollbackPlan(w.snapshot(), RollbackRequest{SkipNodegroups: []string{"new"}}, w.rollbackInputs())
+	_, err := deriveRollbackPlan(w.snapshot(), RollbackRequest{SkipNodegroups: []string{"new"}}, w.rollbackInputs())
 	var notFound *NotFoundError
 	if !errors.As(err, &notFound) || notFound.Name != "new" || !slices.Equal(notFound.Names, []string{"custom", "ng-new", "ng-old"}) {
 		t.Errorf("a part of a name: err = %v, want a NotFoundError with the names of the cluster", err)
@@ -474,10 +465,10 @@ func TestRollbackPlan_BlockedPlanRefuses(t *testing.T) {
 // The planner checks the timeout before it reads anything.
 func TestRollbackPlan_TimeoutIsCheckedFirst(t *testing.T) {
 	w := newRollbackWorld()
-	_, err := rollbackPlan(w.snapshot(), RollbackRequest{RollbackTimeout: time.Hour}, w.rollbackInputs())
+	_, err := deriveRollbackPlan(w.snapshot(), RollbackRequest{RollbackTimeout: time.Hour}, w.rollbackInputs())
 	var refusal *RefusalError
 	if !errors.As(err, &refusal) || refusal.Reason != RefusalRollbackTimeout {
-		t.Errorf("rollbackPlan with a timeout of 1h: err = %v", err)
+		t.Errorf("deriveRollbackPlan with a timeout of 1h: err = %v", err)
 	}
 	if len(w.offerCalls)+len(w.catalogueCalls)+w.insightCalls != 0 {
 		t.Errorf("the planner read before it refused the timeout")
@@ -680,12 +671,12 @@ func TestRollbackPlan_SecondPlanShowsWhatChanged(t *testing.T) {
 	plans := func(edit func(w *planWorld)) (reviewed, fresh *Plan) {
 		w := newRollbackWorld()
 		req := RollbackRequest{Target: Target{Region: east, Cluster: w.name}, SkipInsights: true}
-		reviewed, err := rollbackPlan(w.snapshot(), req, w.rollbackInputs())
+		reviewed, err := deriveRollbackPlan(w.snapshot(), req, w.rollbackInputs())
 		if err != nil {
 			t.Fatal(err)
 		}
 		edit(w)
-		fresh, err = rollbackPlan(w.snapshot(), req, w.rollbackInputs())
+		fresh, err = deriveRollbackPlan(w.snapshot(), req, w.rollbackInputs())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -757,14 +748,14 @@ func TestRollbackPlan_DegradedNodegroupAtTargetIsVerified(t *testing.T) {
 
 func TestRollbackPlan_Refusals(t *testing.T) {
 	w := worldOf("1.0")
-	_, err := rollbackPlan(w.snapshot(), RollbackRequest{}, w.rollbackInputs())
+	_, err := deriveRollbackPlan(w.snapshot(), RollbackRequest{}, w.rollbackInputs())
 	var refusal *RefusalError
 	if !errors.As(err, &refusal) || refusal.Reason != RefusalNoPreviousVersion {
 		t.Errorf("a cluster on the first minor version: err = %v", err)
 	}
 	snap := newRollbackWorld().snapshot()
 	snap.Have.Cluster = fleet.Failed
-	if _, err := rollbackPlan(snap, RollbackRequest{}, w.rollbackInputs()); !errors.As(err, &refusal) || refusal.Reason != RefusalVersionUnknown {
+	if _, err := deriveRollbackPlan(snap, RollbackRequest{}, w.rollbackInputs()); !errors.As(err, &refusal) || refusal.Reason != RefusalVersionUnknown {
 		t.Errorf("a cluster that was not read: err = %v", err)
 	}
 }

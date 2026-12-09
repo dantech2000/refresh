@@ -62,16 +62,16 @@ func busyRefusals(snap *fleet.Snapshot, kind Kind, ours []Step) (refuse []Blocke
 	}
 	engine := !kind.independent()
 	var busy, deleting []string
-	if snap.Have.Cluster == fleet.Collected && snap.Cluster.Status != "ACTIVE" {
+	if snap.Have.Cluster == fleet.Collected && snap.Cluster.Status != apidoc.ClusterStatusActive {
 		step, ok := mine(StepControlPlane, "")
-		if !engine || !ok || step.Action != Attach || snap.Cluster.Status != "UPDATING" {
-			busy = append(busy, "cluster "+snap.Cluster.Status)
+		if !engine || !ok || step.Action != Attach || snap.Cluster.Status != apidoc.ClusterStatusUpdating {
+			busy = append(busy, "cluster "+string(snap.Cluster.Status))
 		}
 	}
 	other := func(k StepKind, noun, name, status string) {
 		_, ok := mine(k, name)
 		switch {
-		case ok && engine && status == "DELETING":
+		case ok && engine && beingDeleted(status):
 			deleting = append(deleting, noun+" "+name+" "+status)
 		case ok:
 		case engine:
@@ -81,13 +81,13 @@ func busyRefusals(snap *fleet.Snapshot, kind Kind, ours []Step) (refuse []Blocke
 		}
 	}
 	for _, n := range snap.Nodegroups {
-		if n.State == fleet.Collected && n.Status != "ACTIVE" && n.Status != "DEGRADED" {
-			other(StepNodegroup, "nodegroup", n.Name, n.Status)
+		if n.State == fleet.Collected && n.Status != apidoc.NodegroupStatusActive && n.Status != apidoc.NodegroupStatusDegraded {
+			other(StepNodegroup, "nodegroup", n.Name, string(n.Status))
 		}
 	}
 	for _, a := range snap.Addons {
 		if a.State == fleet.Collected && addonInFlight(a.Status) {
-			other(StepAddon, "add-on", a.Name, a.Status)
+			other(StepAddon, "add-on", a.Name, string(a.Status))
 		}
 	}
 	if all := slices.Concat(busy, deleting); len(all) > 0 {
@@ -98,8 +98,28 @@ func busyRefusals(snap *fleet.Snapshot, kind Kind, ours []Step) (refuse []Blocke
 
 // addonInFlight reports whether EKS is changing an add-on with the
 // status.
-func addonInFlight(status string) bool {
-	return status == "CREATING" || status == "UPDATING" || status == "DELETING"
+func addonInFlight(status apidoc.AddonStatus) bool {
+	switch status {
+	case apidoc.AddonStatusCreating, apidoc.AddonStatusUpdating, apidoc.AddonStatusDeleting:
+		return true
+	}
+	return false
+}
+
+// The busy rule reads the status of a nodegroup and of an add-on as one
+// text: the two kinds spell CREATING and DELETING the same. beingCreated
+// and beingDeleted judge such a text.
+
+// beingCreated reports whether the status of a nodegroup or an add-on says
+// that EKS creates it.
+func beingCreated(status string) bool {
+	return status == string(apidoc.NodegroupStatusCreating)
+}
+
+// beingDeleted reports whether the status of a nodegroup or an add-on says
+// that EKS deletes it.
+func beingDeleted(status string) bool {
+	return status == string(apidoc.NodegroupStatusDeleting)
 }
 
 // markBusy completes the steps of the targets that are already changing.
@@ -113,27 +133,27 @@ func (cp *ClusterPlan) markBusy(ctx context.Context, c *awsx.Clients, steps []St
 			continue
 		}
 		res := s.Ref.Resource()
-		status, version := cp.statusOf(res)
+		status, version := cp.targetStatus(res)
 		kind, note := lookupInFlight(ctx, c, res, status)
 		s.InFlight = kind
 		cp.Failures = append(cp.Failures, cp.busyFailure(res, status, version, note))
 	}
 }
 
-// statusOf returns the status of a target in the snapshot of the plan,
-// and for an add-on the version that it reports.
-func (cp *ClusterPlan) statusOf(res Resource) (status, version string) {
+// targetStatus returns the status of a target in the snapshot of the
+// plan, and for an add-on the version that it reports.
+func (cp *ClusterPlan) targetStatus(res Resource) (status, version string) {
 	if res.Kind == StepAddon {
 		for _, a := range cp.snapshot.Addons {
 			if a.Name == res.Name {
-				return a.Status, a.Version
+				return string(a.Status), a.Version
 			}
 		}
 		return "", ""
 	}
 	for _, n := range cp.snapshot.Nodegroups {
 		if n.Name == res.Name {
-			return n.Status, ""
+			return string(n.Status), ""
 		}
 	}
 	return "", ""
@@ -146,7 +166,7 @@ func (cp *ClusterPlan) statusOf(res Resource) (status, version string) {
 // lists no update in progress.
 func (cp *ClusterPlan) busyFailure(res Resource, status, version, inFlight string) apidoc.Failure {
 	msg := res.String() + " is " + status
-	if version != "" && status != "DELETING" {
+	if version != "" && !beingDeleted(status) {
 		msg += " to " + version
 	}
 	if inFlight != "" {
@@ -167,7 +187,7 @@ func (r *runner) busyTarget(cp *ClusterPlan, res StepResult, c *awsx.Clients, re
 	res.Status = StepBusy
 	var note string
 	res.InFlight, note = lookupInFlight(r.readCtx, c, resource, status)
-	_, version := cp.statusOf(resource)
+	_, version := cp.targetStatus(resource)
 	f := cp.busyFailure(resource, status, version, note)
 	res.Failure = &f
 	return res
@@ -219,7 +239,7 @@ const unknownUpdate = "an update of unknown type"
 // is creating or deleting has no update in progress, so with that status
 // nothing is read.
 func lookupInFlight(ctx context.Context, c *awsx.Clients, res Resource, status string) (kind, note string) {
-	if status == "CREATING" || status == "DELETING" {
+	if beingCreated(status) || beingDeleted(status) {
 		return "", ""
 	}
 	u, err := inFlightUpdate(ctx, c, res)

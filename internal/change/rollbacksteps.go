@@ -52,10 +52,10 @@ func (p *rollbackPlanner) nodegroupSteps() []Step {
 		case skipped:
 			step.Action, step.Reason = Manual, SkippedByFlag
 			p.notice("nodegroup %s is skipped: move it to %s yourself; the control plane does not roll back while it is at %s", n.Name, target, n.Version)
-		case n.AMIType == customAMIType:
+		case n.AMIType == apidoc.AMITypeCustom:
 			step.Action, step.Reason = Manual, CustomAMI
 			p.notice("nodegroup %s has a custom AMI: roll it to a %s AMI yourself; the control plane does not roll back while it is at %s", n.Name, target, n.Version)
-		case n.Status == nodegroupUpdating:
+		case n.Status == apidoc.NodegroupStatusUpdating:
 			// The force is the one of the roll that the run sends when
 			// the update in flight does not reach the target.
 			step.Action, step.Reason, step.Force = Attach, InFlight, p.req.Policy.Force

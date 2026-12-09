@@ -36,7 +36,7 @@ func (f *Fetcher) fetchAddons(ctx context.Context, c *awsx.Clients, cluster stri
 	names := need.OnlyAddons
 	if len(names) == 0 {
 		var err error
-		if names, err = addonNames(ctx, c, cluster); err != nil {
+		if names, err = f.AddonNames(ctx, c, cluster); err != nil {
 			// The list is a fact about the cluster, so the failure names
 			// the cluster.
 			return addonsResult{
@@ -144,7 +144,7 @@ func newAddon(name string, in *ekstypes.Addon) Addon {
 		Name:                  name,
 		State:                 Collected,
 		Version:               aws.ToString(in.AddonVersion),
-		Status:                string(in.Status),
+		Status:                apidoc.AddonStatus(in.Status),
 		ARN:                   aws.ToString(in.AddonArn),
 		ServiceAccountRoleARN: aws.ToString(in.ServiceAccountRoleArn),
 		Configuration:         aws.ToString(in.ConfigurationValues),
@@ -162,10 +162,6 @@ func newAddon(name string, in *ekstypes.Addon) Addon {
 // AddonNames returns the names of the add-ons of a cluster, in the order
 // that EKS lists them.
 func (f *Fetcher) AddonNames(ctx context.Context, c *awsx.Clients, cluster string) ([]string, error) {
-	return addonNames(ctx, c, cluster)
-}
-
-func addonNames(ctx context.Context, c *awsx.Clients, cluster string) ([]string, error) {
 	return awsx.ListAll(ctx,
 		func(ctx context.Context, token *string) (*eks.ListAddonsOutput, error) {
 			return c.EKS.ListAddons(ctx, &eks.ListAddonsInput{ClusterName: aws.String(cluster), NextToken: token})

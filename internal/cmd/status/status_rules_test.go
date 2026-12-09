@@ -12,6 +12,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -34,8 +35,8 @@ func TestStatus_Interrupt(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want the interrupt", err)
 	}
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-		t.Errorf("exit code = %d, want %d", got, cmdutil.ExitFailure)
+	if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+		t.Errorf("exit code = %d, want %d", got, exitcode.Failure)
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindFleetStatus, e.Out.Bytes())
 	if !strings.Contains(e.Out.String(), `"incomplete": true`) {
@@ -81,8 +82,8 @@ func TestStatus_NoRegionAnswers(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tt.want) {
 					t.Fatalf("error = %v, want %q", err, tt.want)
 				}
-				if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-					t.Errorf("exit code = %d, want %d", got, cmdutil.ExitFailure)
+				if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+					t.Errorf("exit code = %d, want %d", got, exitcode.Failure)
 				}
 				if e.Out.Len() != 0 {
 					t.Errorf("stdout = %q, want no document", e.Out)
@@ -114,8 +115,8 @@ func TestStatus_AutoModeWithNodegroups(t *testing.T) {
 	})
 	e := cmdtest.NewFake(t, world, east)
 	err := e.Run(cmdutiltest.Context(t), "status", "-o", "plain")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitNeedsAttention {
-		t.Errorf("exit code = %d (%v), want %d: a nodegroup of mixed has a stale AMI", got, err, cmdutil.ExitNeedsAttention)
+	if got := cmdutil.ExitCode(err); got != exitcode.NeedsAttention {
+		t.Errorf("exit code = %d (%v), want %d: a nodegroup of mixed has a stale AMI", got, err, exitcode.NeedsAttention)
 	}
 	rows := map[string][]string{}
 	var header []string
@@ -192,8 +193,8 @@ func TestStatus_MalformedEnvRegion(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Fatalf("error = %v, want one that starts with %q", err, want)
 	}
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-		t.Errorf("exit code = %d, want %d", got, cmdutil.ExitFailure)
+	if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+		t.Errorf("exit code = %d, want %d", got, exitcode.Failure)
 	}
 	if ops := e.Operations(); len(ops) != 0 {
 		t.Errorf("requests = %v, want none", ops)
@@ -222,8 +223,8 @@ func TestStatus_UnknownRegion(t *testing.T) {
 		if strings.Contains(err.Error(), "opt-in") {
 			t.Errorf("error = %v, want no opt-in diagnosis", err)
 		}
-		if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-			t.Errorf("exit code = %d, want %d", got, cmdutil.ExitFailure)
+		if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+			t.Errorf("exit code = %d, want %d", got, exitcode.Failure)
 		}
 	})
 
@@ -231,8 +232,8 @@ func TestStatus_UnknownRegion(t *testing.T) {
 		e := newUnknown(t)
 		t.Setenv("REFRESH_EKS_REGIONS", east+","+unknown)
 		err := e.Run(cmdutiltest.Context(t), "status", "-A", "-o", "json")
-		if got := cmdutil.ExitCode(err); got != cmdutil.ExitIncomplete {
-			t.Fatalf("exit code = %d (error: %v), want %d", got, err, cmdutil.ExitIncomplete)
+		if got := cmdutil.ExitCode(err); got != exitcode.Incomplete {
+			t.Fatalf("exit code = %d (error: %v), want %d", got, err, exitcode.Incomplete)
 		}
 		var doc struct {
 			Failures []apidoc.Failure `json:"failures"`

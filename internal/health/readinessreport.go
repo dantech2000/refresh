@@ -77,7 +77,7 @@ func CheckReadiness(ctx context.Context, c *awsx.Clients, f *fleet.Fetcher, clus
 	cp.Run = func(context.Context, *Input) Result { return controlPlaneResult(snap, metrics, cpErr) }
 	checks := []Check{insightsCheck(insightsInput{Insights: insights, Err: listErr, Category: category}), VersionSkew(), cp}
 	report.Checks = Run(ctx, checks, &Input{Snapshot: snap, Clients: c, Now: snap.FetchedAt})
-	report.Readiness, report.Reasons = readinessOf(report.Checks, snap.ClusterDoc().Support)
+	report.Readiness, report.Reasons = readinessOf(report.Checks, snap.SupportDoc())
 	return report, nil
 }
 

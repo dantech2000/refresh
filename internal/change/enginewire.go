@@ -31,7 +31,7 @@ func engineNeed(history, instances bool) fleet.Need {
 }
 
 // planUpgrade builds the plan of a cluster upgrade. It reads the cluster,
-// hands the snapshot to upgradePlan with the reads that the planner asks
+// hands the snapshot to upgradePlanner with the reads that the planner asks
 // for one by one, and then applies the busy rule and the health gate to
 // the steps.
 //
@@ -114,7 +114,7 @@ func planEnded(ctx context.Context, err error) error {
 	return err
 }
 
-// upgradeInputs returns the reads of upgradePlan and of readinessForHop
+// upgradeInputs returns the reads of upgradePlanner and of readinessForHop
 // against live AWS. The add-on catalogue is read through cat.
 func upgradeInputs(ctx context.Context, d Deps, clients *awsx.Clients, snap *fleet.Snapshot, req UpgradeRequest, refresh *insightsRefresher, cat *catalogue) upgradeReads {
 	t := Target{Region: snap.Cluster.Region, Cluster: snap.Cluster.Name}
@@ -195,7 +195,7 @@ func (c *catalogue) read(ctx context.Context, keys []catalogueKey) {
 	}
 }
 
-// upgradeCatalogueKeys returns the catalogue reads that upgradePlan asks
+// upgradeCatalogueKeys returns the catalogue reads that upgradePlanner asks
 // for: each installed add-on that was read and that the request does not
 // skip, at the live version when the plan has a catch-up hop, and at each
 // hop.
@@ -222,7 +222,7 @@ func upgradeCatalogueKeys(snap *fleet.Snapshot, req UpgradeRequest) func(fleet.V
 	}
 }
 
-// rollbackCatalogueKeys returns the catalogue reads that rollbackPlan
+// rollbackCatalogueKeys returns the catalogue reads that deriveRollbackPlan
 // asks for: each installed add-on that was read, at the target of the
 // rollback, which is the version of the first ask.
 func rollbackCatalogueKeys(addons []fleet.Addon) func(fleet.Version) []catalogueKey {
@@ -282,7 +282,7 @@ func versionOffer(ctx context.Context, clients *awsx.Clients) func(fleet.Version
 }
 
 // planRollback builds the plan of a cluster rollback: one read of the
-// cluster with its update history, rollbackPlan with the reads that it
+// cluster with its update history, deriveRollbackPlan with the reads that it
 // asks for, and then the busy rule and the health gate. A rollback starts
 // no insights refresh: EKS evaluates the rollback insights when the
 // rollback starts.
@@ -298,7 +298,7 @@ func planRollback(ctx context.Context, d Deps, req RollbackRequest) (*Plan, erro
 	if err != nil {
 		return nil, &ClusterReadError{Target: Target{Region: clients.Region, Cluster: req.Cluster}, Err: err}
 	}
-	p, err := rollbackPlan(snap, req, rollbackInputs(ctx, d, clients, snap.Cluster.Name, snap.Addons))
+	p, err := deriveRollbackPlan(snap, req, rollbackInputs(ctx, d, clients, snap.Cluster.Name, snap.Addons))
 	if err := planEnded(ctx, err); err != nil {
 		return nil, err
 	}
@@ -312,7 +312,7 @@ func planRollback(ctx context.Context, d Deps, req RollbackRequest) (*Plan, erro
 	return p, gateEnded(ctx, cp)
 }
 
-// rollbackInputs returns the reads of rollbackPlan and of
+// rollbackInputs returns the reads of deriveRollbackPlan and of
 // rollbackStillEligible against live AWS. The first catalogue read reads
 // the catalogue of each of addons with it.
 func rollbackInputs(ctx context.Context, d Deps, clients *awsx.Clients, cluster string, addons []fleet.Addon) rollbackReads {
@@ -403,7 +403,7 @@ func (cp *ClusterPlan) foreignRolls(ctx context.Context, c *awsx.Clients, kind K
 				continue
 			}
 			i := slices.IndexFunc(cp.snapshot.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == s.Ref.Name })
-			if i < 0 || cp.snapshot.Nodegroups[i].State != fleet.Collected || cp.snapshot.Nodegroups[i].Status != nodegroupUpdating {
+			if i < 0 || cp.snapshot.Nodegroups[i].State != fleet.Collected || cp.snapshot.Nodegroups[i].Status != apidoc.NodegroupStatusUpdating {
 				continue
 			}
 			l, ok := seen[s.Ref.Name]

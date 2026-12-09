@@ -17,6 +17,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/kube/kubetest"
 )
@@ -175,54 +176,54 @@ func scaleCases() []scaleCase {
 	return []scaleCase{
 		{name: "up", args: []string{"--desired", "3", "--yes"}, sent: up, seed: script(slow)},
 		{name: "down-pdb-safe", kube: true, args: []string{"--desired", "1", "--yes"}, sent: down, seed: script(slow)},
-		{name: "down-pdb-blocked", kube: true, args: []string{"--desired", "1", "--yes"}, exit: cmdutil.ExitBlocked, seed: tightBudget},
+		{name: "down-pdb-blocked", kube: true, args: []string{"--desired", "1", "--yes"}, exit: exitcode.Blocked, seed: tightBudget},
 		{name: "down-pdb-forced", kube: true, args: []string{"--desired", "1", "--yes", "--force"}, sent: down, seed: tightBudget},
-		{name: "down-pdbs-unreadable", kube: true, args: []string{"--desired", "1", "--yes"}, exit: cmdutil.ExitIncomplete, prepare: denyBudgets},
-		{name: "down-pdbs-unreadable-forced", kube: true, args: []string{"--desired", "1", "--yes", "--force"}, exit: cmdutil.ExitIncomplete, sent: down, prepare: denyBudgets},
+		{name: "down-pdbs-unreadable", kube: true, args: []string{"--desired", "1", "--yes"}, exit: exitcode.Incomplete, prepare: denyBudgets},
+		{name: "down-pdbs-unreadable-forced", kube: true, args: []string{"--desired", "1", "--yes", "--force"}, exit: exitcode.Incomplete, sent: down, prepare: denyBudgets},
 		{name: "down-no-kube-yes", args: []string{"--desired", "1", "--yes"}, sent: down},
 		{name: "down-no-kube-prompt", args: []string{"--desired", "1"}, answer: "y\n", sent: down},
-		{name: "down-no-kube-require-healthy", args: []string{"--desired", "1", "--yes", "--require-healthy"}, exit: cmdutil.ExitBlocked},
+		{name: "down-no-kube-require-healthy", args: []string{"--desired", "1", "--yes", "--require-healthy"}, exit: exitcode.Blocked},
 		{name: "down-skip-health-check", kube: true, args: []string{"--desired", "1", "--yes", "--skip-health-check"}, sent: down, seed: tightBudget},
 		{name: "bounds", args: []string{"--min", "2", "--max", "6", "--yes"}, sent: map[string]any{"minSize": float64(2), "maxSize": float64(6)}},
 		{name: "all-sizes", args: []string{"--desired", "4", "--min", "0", "--max", "8", "--yes", "--quiet"},
 			sent: map[string]any{"desiredSize": float64(4), "minSize": float64(0), "maxSize": float64(8)}},
-		{name: "cluster-busy", args: []string{"--desired", "3", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "cluster-busy", args: []string{"--desired", "3", "--yes"}, exit: exitcode.Blocked,
 			seed: func(c *fleettest.Cluster) { c.Status = fleettest.StatusUpdating }},
-		{name: "other-nodegroup-busy", args: []string{"--desired", "3", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "other-nodegroup-busy", args: []string{"--desired", "3", "--yes"}, exit: exitcode.Blocked,
 			seed: func(c *fleettest.Cluster) { c.Nodegroup("api").Status = fleettest.StatusUpdating }},
-		{name: "busy-target", args: []string{"--desired", "3", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "busy-target", args: []string{"--desired", "3", "--yes"}, exit: exitcode.Blocked,
 			seed: script(fleettest.UpdateScript{Never: true}), prepare: rollElsewhere},
-		{name: "busy-target-lookup-failed", args: []string{"--desired", "3", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "busy-target-lookup-failed", args: []string{"--desired", "3", "--yes"}, exit: exitcode.Blocked,
 			seed: script(fleettest.UpdateScript{Never: true}), prepare: func(t *testing.T, w *fleettest.World) {
 				t.Helper()
 				rollElsewhere(t, w)
 				w.SetFault(fleettest.EKSListUpdates, fleettest.Fault{Deny: true})
 			}},
 		{name: "dry-run", args: []string{"--desired", "3", "--dry-run"}},
-		{name: "quota-surge", args: []string{"--desired", "5", "--max", "6", "--dry-run"}, exit: cmdutil.ExitBlocked, prepare: smallQuota},
-		{name: "quota-surge-blocked", args: []string{"--desired", "5", "--max", "6", "--yes"}, exit: cmdutil.ExitBlocked, prepare: smallQuota},
+		{name: "quota-surge", args: []string{"--desired", "5", "--max", "6", "--dry-run"}, exit: exitcode.Blocked, prepare: smallQuota},
+		{name: "quota-surge-blocked", args: []string{"--desired", "5", "--max", "6", "--yes"}, exit: exitcode.Blocked, prepare: smallQuota},
 		{name: "quota-surge-forced", args: []string{"--desired", "5", "--max", "6", "--yes", "--force"}, prepare: smallQuota,
 			sent: map[string]any{"desiredSize": float64(5), "maxSize": float64(6)}},
 		{name: "dry-run-down", kube: true, args: []string{"--desired", "1", "--dry-run"}},
-		{name: "dry-run-no-kube", args: []string{"--desired", "1", "--dry-run", "--yes"}, exit: cmdutil.ExitNeedsAttention},
-		{name: "dry-run-blocked", kube: true, args: []string{"--desired", "1", "--dry-run"}, exit: cmdutil.ExitBlocked, seed: tightBudget},
-		{name: "needs-yes", args: []string{"--desired", "3"}, exit: cmdutil.ExitFailure},
+		{name: "dry-run-no-kube", args: []string{"--desired", "1", "--dry-run", "--yes"}, exit: exitcode.NeedsAttention},
+		{name: "dry-run-blocked", kube: true, args: []string{"--desired", "1", "--dry-run"}, exit: exitcode.Blocked, seed: tightBudget},
+		{name: "needs-yes", args: []string{"--desired", "3"}, exit: exitcode.Failure},
 		{name: "prompt-yes", args: []string{"--desired", "3"}, answer: "y\n", sent: up},
-		{name: "prompt-no", args: []string{"--desired", "3"}, answer: "n\n", exit: cmdutil.ExitFailure},
+		{name: "prompt-no", args: []string{"--desired", "3"}, answer: "n\n", exit: exitcode.Failure},
 		{name: "no-wait", args: []string{"--desired", "3", "--yes", "--no-wait"}, sent: up, seed: script(slow)},
 		{name: "no-change", args: []string{"--desired", "2", "--yes"}},
-		{name: "sizes-cannot-hold", args: []string{"--desired", "9", "--yes"}, exit: cmdutil.ExitFailure},
-		{name: "bounds-need-desired", args: []string{"--max", "1", "--yes"}, exit: cmdutil.ExitFailure},
-		{name: "not-found", args: []string{"--desired", "3", "--yes"}, exit: cmdutil.ExitFailure,
+		{name: "sizes-cannot-hold", args: []string{"--desired", "9", "--yes"}, exit: exitcode.Failure},
+		{name: "bounds-need-desired", args: []string{"--max", "1", "--yes"}, exit: exitcode.Failure},
+		{name: "not-found", args: []string{"--desired", "3", "--yes"}, exit: exitcode.Failure,
 			seed: func(c *fleettest.Cluster) { web(c).Name = "wbe" }},
-		{name: "failed", args: []string{"--desired", "3", "--yes"}, exit: cmdutil.ExitFailure, sent: up,
+		{name: "failed", args: []string{"--desired", "3", "--yes"}, exit: exitcode.Failure, sent: up,
 			seed: script(fleettest.UpdateScript{
 				After: 30 * time.Second, Result: fleettest.UpdateFailed,
 				Errors: []fleettest.UpdateError{{Code: "AsgInstanceLaunchFailures", Message: "Could not launch an instance", ResourceIDs: []string{"asg-web"}}},
 			})},
-		{name: "degraded-after", args: []string{"--desired", "3", "--yes"}, exit: cmdutil.ExitFailure, sent: up,
+		{name: "degraded-after", args: []string{"--desired", "3", "--yes"}, exit: exitcode.Failure, sent: up,
 			seed: script(fleettest.UpdateScript{ResourceStatus: fleettest.StatusDegraded})},
-		{name: "deadline", args: []string{"--desired", "3", "--yes", "--wait-timeout", "2m"}, exit: cmdutil.ExitIncomplete, sent: up,
+		{name: "deadline", args: []string{"--desired", "3", "--yes", "--wait-timeout", "2m"}, exit: exitcode.Incomplete, sent: up,
 			seed: script(fleettest.UpdateScript{Never: true})},
 		{name: "not-offered", args: []string{"--desired", "3", "--yes"}, sent: up,
 			seed: both(script(slow), func(c *fleettest.Cluster) { web(c).InstanceTypes = []string{"m5.large", "r8g.large"} })},
@@ -306,7 +307,7 @@ func TestScale_UsageErrors(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want %q", err, tt.want)
 			}
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
+			if got := cmdutil.ExitCode(err); got != exitcode.Failure {
 				t.Errorf("exit code = %d, want 1", got)
 			}
 			if n := len(e.Server.Requests()); n != 0 {
@@ -428,7 +429,7 @@ func TestScale_Interrupt(t *testing.T) {
 		}
 	}
 	err := e.Run(ctx, "nodegroup", "scale", "web", "-c", "prod", "--desired", "3", "--yes", "-o", "json")
-	if !errors.Is(err, context.Canceled) || cmdutil.ExitCode(err) != cmdutil.ExitFailure {
+	if !errors.Is(err, context.Canceled) || cmdutil.ExitCode(err) != exitcode.Failure {
 		t.Fatalf("error = %v (exit %d), want an interrupt with exit 1", err, cmdutil.ExitCode(err))
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindRun, e.Out.Bytes())

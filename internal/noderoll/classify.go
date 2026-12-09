@@ -36,6 +36,7 @@ func classify(n *corev1.Node, baseline map[string]bool) NodeView {
 // each node object once. EKS names a node after its private IP, and EC2
 // can give the IP of a terminated node to a new one, so a name can come
 // back. A node without a UID, as some fakes make it, is known by its name.
+// It is the rule of fleet.NodeKey, which the health checks use.
 func nodeKey(n *corev1.Node) string {
 	if n.UID != "" {
 		return "uid:" + string(n.UID)
@@ -80,7 +81,8 @@ func pressureConditions(n *corev1.Node) []string {
 }
 
 // nodeReady reports whether the Ready condition of a node is true. A node
-// with no Ready condition is not Ready.
+// with no Ready condition is not Ready. It is the rule of fleet.NodeReady:
+// noderoll imports no package of refresh, so it keeps its own copy.
 func nodeReady(n *corev1.Node) bool {
 	for _, c := range n.Status.Conditions {
 		if c.Type == corev1.NodeReady {

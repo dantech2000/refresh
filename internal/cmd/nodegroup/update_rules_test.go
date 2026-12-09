@@ -7,6 +7,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 )
 
 // --quiet hides the report of the health gate, so on a terminal it must
@@ -19,8 +20,8 @@ func TestUpdate_QuietOnATerminalAsksAboutWarnings(t *testing.T) {
 		exit   int
 		rolls  []string
 	}{
-		{"n\n", cmdutil.ExitFailure, nil},
-		{"y\n", cmdutil.ExitOK, []string{"web"}},
+		{"n\n", exitcode.Failure, nil},
+		{"y\n", exitcode.OK, []string{"web"}},
 	} {
 		t.Run(strings.TrimSpace(tt.answer), func(t *testing.T) {
 			e, _ := runUpdate(t, updateCase{noKube: true, args: []string{"web", "--quiet"}, answer: tt.answer, exit: tt.exit, rolls: tt.rolls})
@@ -31,7 +32,7 @@ func TestUpdate_QuietOnATerminalAsksAboutWarnings(t *testing.T) {
 	}
 	// Without a terminal nobody can be asked, and --quiet is no consent.
 	t.Run("no terminal", func(t *testing.T) {
-		runUpdate(t, updateCase{noKube: true, args: []string{"web", "--quiet"}, exit: cmdutil.ExitFailure})
+		runUpdate(t, updateCase{noKube: true, args: []string{"web", "--quiet"}, exit: exitcode.Failure})
 	})
 }
 
@@ -46,7 +47,7 @@ func TestScale_SizeBeyondInt32(t *testing.T) {
 				if err == nil || !strings.HasPrefix(err.Error(), flag+" is too ") {
 					t.Fatalf("error = %v, want that the value of %s is invalid", err, flag)
 				}
-				if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
+				if got := cmdutil.ExitCode(err); got != exitcode.Failure {
 					t.Errorf("exit code = %d, want 1", got)
 				}
 				if n := len(e.Server.Requests()); n != 0 {

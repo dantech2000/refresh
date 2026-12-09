@@ -7,6 +7,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
 	"github.com/dantech2000/refresh/internal/contexts"
+	"github.com/dantech2000/refresh/internal/exitcode"
 )
 
 // A name that EKS cannot have is refused before any call. A cluster name is
@@ -110,8 +111,8 @@ func TestNamesAreCheckedLocally(t *testing.T) {
 			if err == nil || err.Error() != tt.wantErr {
 				t.Fatalf("error = %v\nwant %s", err, tt.wantErr)
 			}
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
-				t.Errorf("exit code = %d, want %d", got, cmdutil.ExitFailure)
+			if got := cmdutil.ExitCode(err); got != exitcode.Failure {
+				t.Errorf("exit code = %d, want %d", got, exitcode.Failure)
 			}
 			if ops := e.Operations(); len(ops) != 0 {
 				t.Errorf("requests = %v, want none", ops)

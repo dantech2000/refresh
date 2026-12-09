@@ -300,7 +300,7 @@ func (r *runner) blockedResults(cp *ClusterPlan, why string) []StepResult {
 		case s.work() || s.Action == Blocked:
 			res.Status = StepBlocked
 			if why != "" {
-				res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown, why)
+				res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, why)
 			}
 		}
 		out = append(out, res)

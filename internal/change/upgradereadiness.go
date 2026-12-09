@@ -9,14 +9,6 @@ import (
 	"github.com/dantech2000/refresh/internal/fleet"
 )
 
-// The EKS insight statuses that a planner tells apart. Any other value,
-// UNKNOWN among them, is an insight that EKS could not evaluate.
-const (
-	insightPassing = "PASSING"
-	insightWarning = "WARNING"
-	insightError   = "ERROR"
-)
-
 // skipInsightsHint ends every insights blocker of an upgrade.
 const skipInsightsHint = "re-run shortly, or pass --skip-insights-check to upgrade without this check (not recommended)"
 
@@ -49,7 +41,7 @@ func readinessForHop(snap *fleet.Snapshot, hop fleet.Version, skipInsights bool,
 // the hop: a real run refreshes them first. A run decides it on the read
 // before the control plane of the hop moves.
 func hopReadsInsights(snap *fleet.Snapshot, hop fleet.Version, skipInsights bool) bool {
-	return !atLeast(snap.Cluster.Version, hop) && readsInsights(snap, hop, liveVersions(snap), skipInsights)
+	return !atLeast(snap.Cluster.Version, hop) && readsInsightsAt(snap, hop, liveVersions(snap), skipInsights)
 }
 
 // liveVersions returns the version of each nodegroup of the snapshot.
@@ -61,13 +53,13 @@ func liveVersions(snap *fleet.Snapshot) map[string]fleet.Version {
 	return versions
 }
 
-// readsInsights is the one rule that decides whether the readiness of a
+// readsInsightsAt is the one rule that decides whether the readiness of a
 // hop reads the upgrade insights, and so whether a real run refreshes
 // them. It is true when the hop is the minor version after the live one,
 // skipInsights is false, and the kubelet skew lets the hop through:
 // versions has the version that each nodegroup runs when the hop starts.
 // A hop that the skew blocks sends no refresh.
-func readsInsights(snap *fleet.Snapshot, hop fleet.Version, versions map[string]fleet.Version, skipInsights bool) bool {
+func readsInsightsAt(snap *fleet.Snapshot, hop fleet.Version, versions map[string]fleet.Version, skipInsights bool) bool {
 	return !skipInsights && evaluatedHop(snap.Cluster.Version, hop) && len(skewBlocked(snap, hop, versions)) == 0
 }
 
@@ -83,7 +75,7 @@ func skewBlocked(snap *fleet.Snapshot, hop fleet.Version, versions map[string]fl
 	var skew []string
 	for _, n := range snap.Nodegroups {
 		if v := versions[n.Name]; beyondKubeletSkew(v, hop) {
-			skew = append(skew, fmt.Sprintf("nodegroup %s at %s would exceed the kubelet skew limit (%d minors) against %s", n.Name, v, kubeletSkew, hop))
+			skew = append(skew, fmt.Sprintf("nodegroup %s at %s would exceed the kubelet skew limit (%d minors) against %s", n.Name, v, fleet.KubeletSkew, hop))
 		}
 	}
 	return skew
@@ -105,7 +97,7 @@ func hopReadiness(snap *fleet.Snapshot, hop fleet.Version, versions map[string]f
 	if skew := skewBlocked(snap, hop, versions); len(skew) > 0 {
 		return readiness{Blocker: blocked(BlockerNotReady, strings.Join(skew, "; "))}
 	}
-	if !readsInsights(snap, hop, versions, skipInsights) {
+	if !readsInsightsAt(snap, hop, versions, skipInsights) {
 		if skipInsights && evaluatedHop(snap.Cluster.Version, hop) {
 			return readiness{Notices: []string{fmt.Sprintf(
 				"cluster insights for %s were not checked (--skip-insights-check): deprecated APIs and kubelet skew of nodes outside managed nodegroups (Fargate, Karpenter, self-managed, hybrid) are unverified", hop)}}
@@ -154,10 +146,10 @@ func judgeInsights(hop fleet.Version, read insightsRead, blocked func(BlockerKin
 		}
 		total++
 		switch in.Status {
-		case insightPassing:
-		case insightWarning:
+		case apidoc.InsightStatusPassing:
+		case apidoc.InsightStatusWarning:
 			warnings = append(warnings, insightName(in))
-		case insightError:
+		case apidoc.InsightStatusError:
 			errs = append(errs, insightName(in))
 		default:
 			unknown = append(unknown, insightName(in))

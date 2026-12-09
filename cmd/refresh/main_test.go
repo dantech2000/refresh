@@ -18,6 +18,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
 	"github.com/dantech2000/refresh/internal/contexts"
+	"github.com/dantech2000/refresh/internal/exitcode"
 )
 
 func TestMain(m *testing.M) {
@@ -133,13 +134,13 @@ func TestExitCode(t *testing.T) {
 			// Not an interrupt: the signal context is live, so the run
 			// cancelled something itself, and its result code stands.
 			name:       "cancelled inside a result code, no interrupt",
-			err:        &cmdutil.ExitError{Code: cmdutil.ExitIncomplete, Err: fmt.Errorf("status: %w", context.Canceled)},
+			err:        &cmdutil.ExitError{Code: exitcode.Incomplete, Err: fmt.Errorf("status: %w", context.Canceled)},
 			wantCode:   4,
 			wantErrOut: "Error: status: context canceled\n",
 		},
 		{
 			name:        "cancelled inside a result code, interrupted",
-			err:         &cmdutil.ExitError{Code: cmdutil.ExitIncomplete, Err: fmt.Errorf("status: %w", context.Canceled)},
+			err:         &cmdutil.ExitError{Code: exitcode.Incomplete, Err: fmt.Errorf("status: %w", context.Canceled)},
 			interrupted: true,
 			wantCode:    1,
 			wantErrOut:  "Error: status: interrupted\n",
@@ -148,7 +149,7 @@ func TestExitCode(t *testing.T) {
 			// The run already says that it was interrupted, and what it
 			// had done: the words of the cancelled context are left out.
 			name:        "interrupted, the message says so",
-			err:         &cmdutil.ExitError{Code: cmdutil.ExitFailure, Err: fmt.Errorf("interrupted: nodegroup web is InProgress: %w", context.Canceled)},
+			err:         &cmdutil.ExitError{Code: exitcode.Failure, Err: fmt.Errorf("interrupted: nodegroup web is InProgress: %w", context.Canceled)},
 			interrupted: true,
 			wantCode:    1,
 			wantErrOut:  "Error: interrupted: nodegroup web is InProgress\n",
@@ -162,7 +163,7 @@ func TestExitCode(t *testing.T) {
 		},
 		{
 			name:       "deadline keeps the result code",
-			err:        &cmdutil.ExitError{Code: cmdutil.ExitIncomplete, Err: fmt.Errorf("status: %w", context.DeadlineExceeded)},
+			err:        &cmdutil.ExitError{Code: exitcode.Incomplete, Err: fmt.Errorf("status: %w", context.DeadlineExceeded)},
 			wantCode:   4,
 			wantErrOut: "Error: status: context deadline exceeded\n",
 		},
@@ -174,14 +175,14 @@ func TestExitCode(t *testing.T) {
 		},
 		{
 			name:        "interrupted, command returned a result code",
-			err:         &cmdutil.ExitError{Code: cmdutil.ExitIncomplete, Err: cause},
+			err:         &cmdutil.ExitError{Code: exitcode.Incomplete, Err: cause},
 			interrupted: true,
 			wantCode:    1,
 			wantErrOut:  "Error: 2 nodegroups are stale\n",
 		},
 		{
 			name:        "interrupted, result already printed",
-			err:         &cmdutil.ExitError{Code: cmdutil.ExitVerifyFailed},
+			err:         &cmdutil.ExitError{Code: exitcode.VerifyFailed},
 			interrupted: true,
 			wantCode:    1,
 			wantErrOut:  "Error: interrupted\n",
@@ -201,45 +202,45 @@ func TestExitCode(t *testing.T) {
 		},
 		{
 			name:       "error code with a message",
-			err:        &cmdutil.ExitError{Code: cmdutil.ExitFailure, Err: cause},
+			err:        &cmdutil.ExitError{Code: exitcode.Failure, Err: cause},
 			wantCode:   1,
 			wantErrOut: "Error: 2 nodegroups are stale\n",
 		},
 		{
 			name:     "needs attention, already printed",
-			err:      &cmdutil.ExitError{Code: cmdutil.ExitNeedsAttention},
+			err:      &cmdutil.ExitError{Code: exitcode.NeedsAttention},
 			wantCode: 2,
 		},
 		{
 			// A verdict is not an error: the message alone.
 			name:       "blocked",
-			err:        &cmdutil.ExitError{Code: cmdutil.ExitBlocked, Err: errors.New("blocked by 1 health check: Nodes: 1/3 nodes ready; nothing was started")},
+			err:        &cmdutil.ExitError{Code: exitcode.Blocked, Err: errors.New("blocked by 1 health check: Nodes: 1/3 nodes ready; nothing was started")},
 			wantCode:   3,
 			wantErrOut: "blocked by 1 health check: Nodes: 1/3 nodes ready; nothing was started\n",
 		},
 		{
 			name:       "needs attention, with a message",
-			err:        fmt.Errorf("cluster upgrade: %w", &cmdutil.ExitError{Code: cmdutil.ExitNeedsAttention, Err: errors.New("upgrade needs review: 1 insight warns")}),
+			err:        fmt.Errorf("cluster upgrade: %w", &cmdutil.ExitError{Code: exitcode.NeedsAttention, Err: errors.New("upgrade needs review: 1 insight warns")}),
 			wantCode:   2,
 			wantErrOut: "cluster upgrade: upgrade needs review: 1 insight warns\n",
 		},
 		{
 			// An interrupt is an error, whatever the verdict was.
 			name:        "blocked, interrupted",
-			err:         &cmdutil.ExitError{Code: cmdutil.ExitBlocked, Err: cause},
+			err:         &cmdutil.ExitError{Code: exitcode.Blocked, Err: cause},
 			interrupted: true,
 			wantCode:    1,
 			wantErrOut:  "Error: 2 nodegroups are stale\n",
 		},
 		{
 			name:       "verify failed, with a message",
-			err:        &cmdutil.ExitError{Code: cmdutil.ExitVerifyFailed, Err: cause},
+			err:        &cmdutil.ExitError{Code: exitcode.VerifyFailed, Err: cause},
 			wantCode:   5,
 			wantErrOut: "Error: 2 nodegroups are stale\n",
 		},
 		{
 			name:       "incomplete, wrapped",
-			err:        fmt.Errorf("status: %w", &cmdutil.ExitError{Code: cmdutil.ExitIncomplete, Err: cause}),
+			err:        fmt.Errorf("status: %w", &cmdutil.ExitError{Code: exitcode.Incomplete, Err: cause}),
 			wantCode:   4,
 			wantErrOut: "Error: status: 2 nodegroups are stale\n",
 		},
@@ -252,7 +253,7 @@ func TestExitCode(t *testing.T) {
 		},
 		{
 			name:     "verify failed, already printed",
-			err:      &cmdutil.ExitError{Code: cmdutil.ExitVerifyFailed},
+			err:      &cmdutil.ExitError{Code: exitcode.VerifyFailed},
 			wantCode: 5,
 		},
 	}

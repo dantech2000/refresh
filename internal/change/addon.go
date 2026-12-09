@@ -91,18 +91,18 @@ func decideAddon(a fleet.Addon, t addonTarget, kubernetes string) addonDecision 
 	order := fleet.CompareAddonVersions(a.Version, t.Version)
 	newer := order > 0 && !t.Pinned
 	atTarget := order == 0 || newer
-	changing := a.Status == "UPDATING" || a.Status == "CREATING"
+	changing := a.Status == apidoc.AddonStatusUpdating || a.Status == apidoc.AddonStatusCreating
 	switch {
-	case atTarget && a.Status == "ACTIVE":
+	case atTarget && a.Status == apidoc.AddonStatusActive:
 		return addonDecision{Action: Skip, Reason: AlreadyAtTarget, To: a.Version}
 	case atTarget && changing:
 		return addonDecision{Action: Attach, Reason: InFlight, To: a.Version}
-	case newer && a.Status != "DELETING":
+	case newer && a.Status != apidoc.AddonStatusDeleting:
 		return addonDecision{
 			Action: Skip, Reason: NewerThanLatest, To: a.Version,
 			Notice: fmt.Sprintf("%s is %s at %s, newer than the latest catalogue version %s; not re-applied", a.Name, a.Status, a.Version, t.Version),
 		}
-	case atTarget && a.Status != "DELETING":
+	case atTarget && a.Status != apidoc.AddonStatusDeleting:
 		return addonDecision{Action: Submit, Reason: Repair, To: a.Version}
 	case addonInFlight(a.Status):
 		return addonDecision{Action: Skip, Reason: InFlight, To: t.Version}

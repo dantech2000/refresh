@@ -215,7 +215,7 @@ type Admission struct {
 }
 
 // LoseResponse reports whether the server must drop the connection in place
-// of the answer to the request that a was given for. The server calls it
+// of the answer to the request that the Admission a was given for. The server calls it
 // once, after the operation succeeded, and each true result uses up one of
 // the fault's lost responses.
 func (w *World) LoseResponse(a Admission) bool {

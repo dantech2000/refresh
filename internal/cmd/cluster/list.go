@@ -219,7 +219,7 @@ func (o *listOptions) selected(snaps []*fleet.Snapshot) []*fleet.Snapshot {
 	for _, snap := range snaps {
 		matches := late.Match(func(key string) []string {
 			if key == keyStatus {
-				return []string{snap.Cluster.Status}
+				return []string{string(snap.Cluster.Status)}
 			}
 			return []string{snap.Cluster.Version.String()}
 		})
@@ -287,7 +287,7 @@ func (o *listOptions) view(doc apidoc.ClusterList, regions int) view.List[apidoc
 			{Title: "REGION", MinWidth: 9, Truncate: view.TruncateNever, Value: func(c apidoc.Cluster) string { return c.Region }},
 			{
 				Title: "STATUS", MinWidth: 8, Truncate: view.TruncateNever,
-				Value:  func(c apidoc.Cluster) string { return orUnknown(c, c.Status) },
+				Value:  func(c apidoc.Cluster) string { return orUnknown(c, string(c.Status)) },
 				Status: func(c apidoc.Cluster) view.Status { return view.StatusOf(c.Status) },
 			},
 			{Title: "VERSION", Truncate: view.TruncateNever, Value: func(c apidoc.Cluster) string { return orUnknown(c, c.Version) }},

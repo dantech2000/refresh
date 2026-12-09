@@ -130,7 +130,7 @@ context. It never comes from the kubeconfig.
 	cmd.Flags().StringSliceVar(&o.skipNodegroups, "skip-nodegroup", nil, "Leave these nodegroups alone, by exact name")
 	cmd.Flags().BoolVar(&o.skipInsights, "skip-insights-check", false, "Do not refresh or read the cluster insights (not recommended)")
 	cmd.Flags().BoolVar(&o.skipVerify, "skip-verify", false, "Skip the verification after each nodegroup roll")
-	cmdutil.AddChangeFlags(cmd, &o.change, cmdutil.ChangeFlagOptions{Wait: change.DefaultWait(change.ClusterUpgrade), WaitFor: "the whole upgrade", Force: true})
+	cmdutil.AddChangeFlags(cmd, &o.change, cmdutil.ChangeFlagOptions{Wait: change.DefaultWait(change.ClusterUpgrade), WaitFor: "the whole upgrade", Poll: change.DefaultPollInterval, Force: true})
 	cmdutil.AddOutputFlag(cmd, &o.output, cmdutil.FormatTable, cmdutil.FormatJSON, cmdutil.FormatYAML, cmdutil.FormatPlain)
 	return cmd
 }

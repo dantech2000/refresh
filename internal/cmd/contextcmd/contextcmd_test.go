@@ -15,6 +15,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
 	"github.com/dantech2000/refresh/internal/contexts"
+	"github.com/dantech2000/refresh/internal/exitcode"
 )
 
 func TestMain(m *testing.M) {
@@ -424,7 +425,7 @@ func runStep(t *testing.T, store *contexts.Store, s step, label string) {
 	if err == nil || err.Error() != s.wantErr {
 		t.Errorf("%s: error = %v, want %q", label, err, s.wantErr)
 	}
-	if code := cmdutil.ExitCode(err); code != cmdutil.ExitFailure {
+	if code := cmdutil.ExitCode(err); code != exitcode.Failure {
 		t.Errorf("%s: exit code = %d, want 1", label, code)
 	}
 	if out.Len() != 0 {
@@ -459,7 +460,7 @@ func TestUseInterrupted(t *testing.T) {
 	// The end of the input stops the read that the command left behind.
 	_ = writer.Close()
 
-	if cmdutil.ExitCode(err) != cmdutil.ExitFailure {
+	if cmdutil.ExitCode(err) != exitcode.Failure {
 		t.Errorf("error = %v, want an interrupt with exit code 1", err)
 	}
 	if out.Len() != 0 {

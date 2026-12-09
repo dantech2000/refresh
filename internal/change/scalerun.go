@@ -29,11 +29,11 @@ func (r *runner) runScaleStep(cp *ClusterPlan, s Step) StepResult {
 	switch {
 	case err != nil:
 		return r.unsent(cp, res, err)
-	case nodegroupInFlight(fresh.Status):
+	case nodegroupInFlight(apidoc.NodegroupStatus(fresh.Status)):
 		return r.busyTarget(cp, res, clients, resource, fresh.Status)
-	case fresh.Status != string(ekstypes.NodegroupStatusActive):
+	case apidoc.NodegroupStatus(fresh.Status) != apidoc.NodegroupStatusActive:
 		res.Status = StepBlocked
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown, notActive(s.Ref.Name, fresh.Status))
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, notActive(s.Ref.Name, apidoc.NodegroupStatus(fresh.Status)))
 		return res
 	case fresh.Sizes == s.Sizes.After:
 		r.notice(fmt.Sprintf("nodegroup %s has %s now; nothing was sent", s.Ref.Name, fresh.Sizes))
@@ -41,7 +41,7 @@ func (r *runner) runScaleStep(cp *ClusterPlan, s Step) StepResult {
 		return res
 	case fresh.Sizes != s.Sizes.Before:
 		res.Status, res.FinishedAt = StepFailed, r.d.now()
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonUnknown,
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown,
 			fmt.Sprintf("nodegroup %s changed to %s since the plan; nothing was sent. Run the command again", s.Ref.Name, fresh.Sizes))
 		return res
 	}

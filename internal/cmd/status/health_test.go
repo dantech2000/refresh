@@ -7,6 +7,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -21,11 +22,11 @@ func TestStatus_HealthCountsEveryPart(t *testing.T) {
 		health string
 		exit   int
 	}{
-		{name: "healthy", edit: func(*fleettest.Cluster) {}, health: "ok", exit: cmdutil.ExitOK},
+		{name: "healthy", edit: func(*fleettest.Cluster) {}, health: "ok", exit: exitcode.OK},
 		{
 			name:   "a DEGRADED add-on with no issue listed",
 			edit:   func(c *fleettest.Cluster) { c.Addons[0].Status = fleettest.StatusDegraded },
-			health: "1 issue", exit: cmdutil.ExitNeedsAttention,
+			health: "1 issue", exit: exitcode.NeedsAttention,
 		},
 		{
 			name: "a DEGRADED add-on with its issues",
@@ -33,19 +34,19 @@ func TestStatus_HealthCountsEveryPart(t *testing.T) {
 				c.Addons[0].Status = fleettest.StatusDegraded
 				c.Addons[0].HealthIssues = []fleettest.Issue{{Code: "InsufficientNumberOfReplicas", Message: "0 of 2 replicas are ready"}}
 			},
-			health: "1 issue", exit: cmdutil.ExitNeedsAttention,
+			health: "1 issue", exit: exitcode.NeedsAttention,
 		},
 		{
 			name: "a nodegroup issue",
 			edit: func(c *fleettest.Cluster) {
 				c.Nodegroups[0].HealthIssues = []fleettest.Issue{{Code: "AsgInstanceLaunchFailures", Message: "no capacity"}}
 			},
-			health: "1 issue", exit: cmdutil.ExitNeedsAttention,
+			health: "1 issue", exit: exitcode.NeedsAttention,
 		},
 		{
 			name:   "a DEGRADED nodegroup with no issue listed",
 			edit:   func(c *fleettest.Cluster) { c.Nodegroups[0].Status = fleettest.StatusDegraded },
-			health: "1 issue", exit: cmdutil.ExitNeedsAttention,
+			health: "1 issue", exit: exitcode.NeedsAttention,
 		},
 		{
 			name: "a DEGRADED nodegroup with its issue counts it once",
@@ -53,22 +54,22 @@ func TestStatus_HealthCountsEveryPart(t *testing.T) {
 				c.Nodegroups[0].Status = fleettest.StatusDegraded
 				c.Nodegroups[0].HealthIssues = []fleettest.Issue{{Code: "AsgInstanceLaunchFailures", Message: "no capacity"}}
 			},
-			health: "1 issue", exit: cmdutil.ExitNeedsAttention,
+			health: "1 issue", exit: exitcode.NeedsAttention,
 		},
 		{
 			name:   "a nodegroup that failed to be created",
 			edit:   func(c *fleettest.Cluster) { c.Nodegroups[0].Status = fleettest.StatusCreateFailed },
-			health: "1 issue", exit: cmdutil.ExitNeedsAttention,
+			health: "1 issue", exit: exitcode.NeedsAttention,
 		},
 		{
 			name:   "an add-on whose update failed",
 			edit:   func(c *fleettest.Cluster) { c.Addons[0].Status = fleettest.StatusUpdateFailed },
-			health: "1 issue", exit: cmdutil.ExitNeedsAttention,
+			health: "1 issue", exit: exitcode.NeedsAttention,
 		},
 		{
 			name:   "a FAILED control plane",
 			edit:   func(c *fleettest.Cluster) { c.Status = fleettest.StatusFailed },
-			health: "1 issue", exit: cmdutil.ExitNeedsAttention,
+			health: "1 issue", exit: exitcode.NeedsAttention,
 		},
 		{
 			name: "every part",
@@ -77,7 +78,7 @@ func TestStatus_HealthCountsEveryPart(t *testing.T) {
 				c.Nodegroups[0].HealthIssues = []fleettest.Issue{{Code: "AsgInstanceLaunchFailures", Message: "no capacity"}}
 				c.Addons[0].Status = fleettest.StatusDegraded
 			},
-			health: "3 issues", exit: cmdutil.ExitNeedsAttention,
+			health: "3 issues", exit: exitcode.NeedsAttention,
 		},
 	}
 	for _, tt := range tests {
@@ -122,8 +123,8 @@ func TestStatus_FailedStatusIsAHealthIssue(t *testing.T) {
 	})
 	e := cmdtest.NewFake(t, world, east)
 	err := e.Run(cmdutiltest.Context(t), "status")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitNeedsAttention {
-		t.Errorf("exit code = %d (%v), want %d", got, err, cmdutil.ExitNeedsAttention)
+	if got := cmdutil.ExitCode(err); got != exitcode.NeedsAttention {
+		t.Errorf("exit code = %d (%v), want %d", got, err, exitcode.NeedsAttention)
 	}
 	cmdutiltest.Golden(t, "failed-status.txt", e.Out.String(), *update)
 }

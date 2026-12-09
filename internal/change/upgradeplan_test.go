@@ -179,7 +179,7 @@ func TestPlanUpgrade_FullySatisfiedClusterIsNoOp(t *testing.T) {
 func TestPlanUpgrade_Insights(t *testing.T) {
 	t.Run("an ERROR insight blocks", func(t *testing.T) {
 		w := twoHopWorld()
-		w.insights = []apidoc.Insight{insightFor("Deprecated APIs removed in 1.32", insightError, "1.32")}
+		w.insights = []apidoc.Insight{insightFor("Deprecated APIs removed in 1.32", apidoc.InsightStatusError, "1.32")}
 		cp := w.upgrade(t, "1.32", UpgradeRequest{})
 		if len(cp.Blockers) != 1 || !strings.Contains(cp.Blockers[0].Message, "Deprecated APIs") {
 			t.Fatalf("blockers = %q, want the insight named", blockerText(cp))
@@ -187,7 +187,7 @@ func TestPlanUpgrade_Insights(t *testing.T) {
 	})
 	t.Run("a WARNING insight does not block", func(t *testing.T) {
 		w := twoHopWorld()
-		w.insights = []apidoc.Insight{insightFor("Deprecated APIs in 2 manifests", insightWarning, "1.32")}
+		w.insights = []apidoc.Insight{insightFor("Deprecated APIs in 2 manifests", apidoc.InsightStatusWarning, "1.32")}
 		cp := w.upgrade(t, "1.32", UpgradeRequest{})
 		if len(cp.Blockers) > 0 {
 			t.Fatalf("a WARNING insight blocked: %s", blockerText(cp))

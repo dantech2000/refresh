@@ -432,8 +432,8 @@ func drainBlockerParts(blockers, multi []finding) []string {
 	return parts
 }
 
-// ScaleDownBlockers is the drain-blocker check for a scale-down of
-// nodegroup by remove nodes. EKS tries to evict the pods of a node that a
+// ScaleDownBlockers is the drain-blocker check for a scale-down of the
+// nodegroup: remove is how many of its nodes the scale-down removes. EKS tries to evict the pods of a node that a
 // scale-down removes, and terminates the node after 15 minutes whether the
 // pods left or not: "Pod disruption budgets aren't respected when
 // terminating a node with AZRebalance or reducing the desired node count"

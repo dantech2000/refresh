@@ -177,15 +177,6 @@ func (l Line) Render(p *painter, bg view.Role) string {
 	return b.String()
 }
 
-// Plain returns the line's text without styles.
-func (l Line) Plain() string {
-	var b strings.Builder
-	for _, s := range l {
-		b.WriteString(s.Text)
-	}
-	return b.String()
-}
-
 // fit pads or cuts the block to exactly w by h.
 func (b Block) fit(w, h int) Block {
 	out := make(Block, h)

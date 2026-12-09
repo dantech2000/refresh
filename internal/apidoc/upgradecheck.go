@@ -57,8 +57,8 @@ type Insight struct {
 	Name     string `json:"name"`
 	Category string `json:"category"`
 	// Status is the EKS value: PASSING, WARNING, ERROR, or UNKNOWN.
-	Status       string `json:"status"`
-	StatusReason string `json:"statusReason,omitzero"`
+	Status       InsightStatus `json:"status"`
+	StatusReason string        `json:"statusReason,omitzero"`
 	// KubernetesVersion is the version that the insight is about.
 	KubernetesVersion string    `json:"kubernetesVersion,omitzero"`
 	LastRefreshTime   time.Time `json:"lastRefreshTime,omitzero"`
@@ -122,6 +122,25 @@ type InsightCounts struct {
 	Warning int `json:"warning"`
 	Error   int `json:"error"`
 	Unknown int `json:"unknown"`
+}
+
+// CountInsights counts insights by status. A status this build does not
+// know counts as unknown, as EKS treats it.
+func CountInsights(insights []Insight) InsightCounts {
+	var c InsightCounts
+	for _, in := range insights {
+		switch in.Status {
+		case InsightStatusPassing:
+			c.Passing++
+		case InsightStatusWarning:
+			c.Warning++
+		case InsightStatusError:
+			c.Error++
+		default:
+			c.Unknown++
+		}
+	}
+	return c
 }
 
 // InsightDescription is the document of "refresh cluster upgrade-check

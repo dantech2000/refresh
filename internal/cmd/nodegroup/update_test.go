@@ -23,6 +23,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 	"github.com/dantech2000/refresh/internal/kube/kubetest"
 )
@@ -262,38 +263,38 @@ func updateCases() []updateCase {
 		{name: "yes", args: []string{"web", "--yes"}, rolls: []string{"web"}},
 		{name: "all", args: []string{"--yes"}, rolls: []string{"web"}},
 		{name: "several", args: []string{"--yes"}, rolls: []string{"api", "web"}, seed: stale},
-		{name: "one-failed", args: []string{"--yes"}, rolls: []string{"api", "web"}, exit: cmdutil.ExitIncomplete, seed: both(stale, script("api", failing))},
-		{name: "failed", args: []string{"web", "--yes"}, rolls: []string{"web"}, exit: cmdutil.ExitFailure, seed: script("web", failing)},
+		{name: "one-failed", args: []string{"--yes"}, rolls: []string{"api", "web"}, exit: exitcode.Incomplete, seed: both(stale, script("api", failing))},
+		{name: "failed", args: []string{"web", "--yes"}, rolls: []string{"web"}, exit: exitcode.Failure, seed: script("web", failing)},
 		{name: "no-wait", args: []string{"web", "--yes", "--no-wait"}, rolls: []string{"web"}},
 		{name: "quiet", args: []string{"web", "--yes", "--quiet"}, rolls: []string{"web"}},
 		{name: "skip-verify", args: []string{"web", "--yes", "--skip-verify"}, rolls: []string{"web"}},
 		{name: "dry-run", args: []string{"--dry-run"}},
-		{name: "dry-run-ask", noKube: true, args: []string{"--dry-run", "--yes"}, exit: cmdutil.ExitNeedsAttention},
-		{name: "dry-run-blocked", args: []string{"--dry-run"}, exit: cmdutil.ExitBlocked, seed: tightWeb},
-		{name: "quota-surge", args: []string{"web", "--dry-run"}, exit: cmdutil.ExitBlocked, seed: smallQuota(8)},
-		{name: "quota-surge-blocked", args: []string{"web", "--yes"}, exit: cmdutil.ExitBlocked, seed: smallQuota(8)},
+		{name: "dry-run-ask", noKube: true, args: []string{"--dry-run", "--yes"}, exit: exitcode.NeedsAttention},
+		{name: "dry-run-blocked", args: []string{"--dry-run"}, exit: exitcode.Blocked, seed: tightWeb},
+		{name: "quota-surge", args: []string{"web", "--dry-run"}, exit: exitcode.Blocked, seed: smallQuota(8)},
+		{name: "quota-surge-blocked", args: []string{"web", "--yes"}, exit: exitcode.Blocked, seed: smallQuota(8)},
 		{name: "quota-surge-forced", args: []string{"web", "--yes", "--force"}, rolls: []string{"web"}, force: true, seed: smallQuota(8)},
-		{name: "quota-surge-require-healthy", args: []string{"web", "--yes", "--require-healthy"}, exit: cmdutil.ExitBlocked, seed: smallQuota(8)},
+		{name: "quota-surge-require-healthy", args: []string{"web", "--yes", "--require-healthy"}, exit: exitcode.Blocked, seed: smallQuota(8)},
 		// One roll of 3 to 6 nodes fits a quota of 16 with 4 in use; two
 		// at once may launch 12 to 24 vCPU.
-		{name: "quota-together", args: []string{"--dry-run"}, exit: cmdutil.ExitNeedsAttention, seed: both(stale, smallQuota(16))},
-		{name: "needs-yes", args: []string{"web"}, exit: cmdutil.ExitFailure},
+		{name: "quota-together", args: []string{"--dry-run"}, exit: exitcode.NeedsAttention, seed: both(stale, smallQuota(16))},
+		{name: "needs-yes", args: []string{"web"}, exit: exitcode.Failure},
 		{name: "prompt-yes", args: []string{"web"}, answer: "y\n", rolls: []string{"web"}},
-		{name: "prompt-no", args: []string{"web"}, answer: "n\n", exit: cmdutil.ExitFailure},
+		{name: "prompt-no", args: []string{"web"}, answer: "n\n", exit: exitcode.Failure},
 		{name: "prompt-warnings", noKube: true, args: []string{"web"}, answer: "y\n", rolls: []string{"web"}},
 		{name: "no-kube-yes", noKube: true, args: []string{"web", "--yes"}, rolls: []string{"web"}},
-		{name: "require-healthy", noKube: true, args: []string{"web", "--yes", "--require-healthy"}, exit: cmdutil.ExitBlocked},
-		{name: "pdb-blocked", args: []string{"web", "--yes"}, exit: cmdutil.ExitBlocked, seed: tightWeb},
+		{name: "require-healthy", noKube: true, args: []string{"web", "--yes", "--require-healthy"}, exit: exitcode.Blocked},
+		{name: "pdb-blocked", args: []string{"web", "--yes"}, exit: exitcode.Blocked, seed: tightWeb},
 		{name: "pdb-forced", args: []string{"web", "--yes", "--force"}, rolls: []string{"web"}, force: true, seed: tightWeb},
 		// The gate is skipped, and EKS cannot drain the pod that the budget
 		// protects: the roll ends Failed with PodEvictionFailure.
-		{name: "skip-health-check", args: []string{"web", "--yes", "--skip-health-check"}, rolls: []string{"web"}, exit: cmdutil.ExitFailure, seed: tightWeb},
-		{name: "cluster-busy", args: []string{"web", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "skip-health-check", args: []string{"web", "--yes", "--skip-health-check"}, rolls: []string{"web"}, exit: exitcode.Failure, seed: tightWeb},
+		{name: "cluster-busy", args: []string{"web", "--yes"}, exit: exitcode.Blocked,
 			seed: func(_ *fleettest.State, c *fleettest.Cluster) { c.Status = fleettest.StatusUpdating }},
-		{name: "busy-target", args: []string{"web", "--yes"}, exit: cmdutil.ExitBlocked, seed: script("web", never), prepare: scaleElsewhere},
-		{name: "degraded-target", args: []string{"web", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "busy-target", args: []string{"web", "--yes"}, exit: exitcode.Blocked, seed: script("web", never), prepare: scaleElsewhere},
+		{name: "degraded-target", args: []string{"web", "--yes"}, exit: exitcode.Blocked,
 			seed: func(_ *fleettest.State, c *fleettest.Cluster) { c.Nodegroup("web").Status = fleettest.StatusDegraded }},
-		{name: "deadline", args: []string{"web", "--yes", "--wait-timeout", "2m"}, rolls: []string{"web"}, exit: cmdutil.ExitIncomplete, seed: script("web", never)},
+		{name: "deadline", args: []string{"web", "--yes", "--wait-timeout", "2m"}, rolls: []string{"web"}, exit: exitcode.Incomplete, seed: script("web", never)},
 		{name: "reroll", args: []string{"api", "--yes", "--reroll"}, rolls: []string{"api"}},
 		{name: "force-current", args: []string{"api", "--yes", "--force"}},
 		{name: "up-to-date", args: []string{"api", "--yes"}},
@@ -301,11 +302,11 @@ func updateCases() []updateCase {
 			seed: func(_ *fleettest.State, c *fleettest.Cluster) { c.Nodegroup("web").AMIType = "CUSTOM" }},
 		{name: "filter", args: []string{"-f", "name=w*", "--yes"}, rolls: []string{"web"}},
 		{name: "filter-prompt", args: []string{"-f", "version=1.32"}, answer: "y\n", rolls: []string{"api", "web"}, seed: stale},
-		{name: "filter-no-match", args: []string{"-f", "name=zz*", "--yes"}, exit: cmdutil.ExitFailure},
-		{name: "not-found", args: []string{"wbe", "--yes"}, exit: cmdutil.ExitFailure},
-		{name: "verify-not-ready", args: []string{"web", "--yes"}, rolls: []string{"web"}, exit: cmdutil.ExitVerifyFailed,
+		{name: "filter-no-match", args: []string{"-f", "name=zz*", "--yes"}, exit: exitcode.Failure},
+		{name: "not-found", args: []string{"wbe", "--yes"}, exit: exitcode.Failure},
+		{name: "verify-not-ready", args: []string{"web", "--yes"}, rolls: []string{"web"}, exit: exitcode.VerifyFailed,
 			seed: script("web", fleettest.UpdateScript{After: 30 * time.Second, Roll: fleettest.RollScript{NodesNeverReady: true}})},
-		{name: "verify-unreadable", args: []string{"web", "--yes", "--skip-health-check"}, rolls: []string{"web"}, exit: cmdutil.ExitIncomplete,
+		{name: "verify-unreadable", args: []string{"web", "--yes", "--skip-health-check"}, rolls: []string{"web"}, exit: exitcode.Incomplete,
 			prepare: func(_ *testing.T, w *fleettest.World) {
 				w.SetFault(fleettest.KubeListPods, fleettest.Fault{Deny: true})
 			}},
@@ -389,7 +390,7 @@ func TestUpdate_UsageErrors(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want %q", err, tt.want)
 			}
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
+			if got := cmdutil.ExitCode(err); got != exitcode.Failure {
 				t.Errorf("exit code = %d, want 1", got)
 			}
 			if n := len(e.Server.Requests()); n != 0 {
@@ -510,7 +511,7 @@ func TestUpdate_Interrupt(t *testing.T) {
 		}
 	}
 	err := e.Run(ctx, "nodegroup", "update", "web", "-c", "prod", "--yes", "-o", "json")
-	if !errors.Is(err, context.Canceled) || cmdutil.ExitCode(err) != cmdutil.ExitFailure {
+	if !errors.Is(err, context.Canceled) || cmdutil.ExitCode(err) != exitcode.Failure {
 		t.Fatalf("error = %v (exit %d), want an interrupt with exit 1", err, cmdutil.ExitCode(err))
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindRun, e.Out.Bytes())
@@ -552,10 +553,10 @@ func TestUpdate_Fleet(t *testing.T) {
 		{name: "yes", args: []string{"--yes"}, rolls: []string{"dev", "prod", "staging"}, kind: apidoc.KindRun},
 		{name: "dry-run", args: []string{"--dry-run"}, kind: apidoc.KindPlan},
 		{name: "prompt", args: nil, answer: "y\n", rolls: []string{"dev", "prod", "staging"}},
-		{name: "prompt-no", args: nil, answer: "n\n", exit: cmdutil.ExitFailure},
+		{name: "prompt-no", args: nil, answer: "n\n", exit: exitcode.Failure},
 		// dev goes through, prod is blocked, and the roll of staging fails.
-		{name: "mixed", seed: mixed, args: []string{"--yes"}, rolls: []string{"dev", "staging"}, exit: cmdutil.ExitIncomplete, kind: apidoc.KindRun},
-		{name: "mixed-dry-run", seed: mixed, args: []string{"--dry-run"}, exit: cmdutil.ExitBlocked, kind: apidoc.KindPlan},
+		{name: "mixed", seed: mixed, args: []string{"--yes"}, rolls: []string{"dev", "staging"}, exit: exitcode.Incomplete, kind: apidoc.KindRun},
+		{name: "mixed-dry-run", seed: mixed, args: []string{"--dry-run"}, exit: exitcode.Blocked, kind: apidoc.KindPlan},
 		{name: "filter", args: []string{"--yes", "-f", "name=api", "--reroll"}, rolls: []string{"dev", "prod", "staging"}},
 	}
 	for _, tt := range tests {
@@ -635,7 +636,7 @@ func TestUpdate_FleetSameNameTwoRegions(t *testing.T) {
 	t.Setenv("KUBECONFIG", path)
 
 	err := e.Run(cmdutiltest.Context(t), "nodegroup", "update", "--all-clusters", "-r", east, "-r", west, "--dry-run", "-o", "json")
-	if got := cmdutil.ExitCode(err); got != cmdutil.ExitBlocked {
+	if got := cmdutil.ExitCode(err); got != exitcode.Blocked {
 		t.Errorf("exit code = %d (%v), want 3: the PDB of prod in %s blocks\n%s", got, err, west, e.Err)
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindPlan, e.Out.Bytes())
@@ -673,7 +674,7 @@ func TestUpdate_FleetInterrupt(t *testing.T) {
 		}
 	}
 	err := e.Run(ctx, "nodegroup", "update", "--all-clusters", "-r", east, "--yes", "-o", "json")
-	if !errors.Is(err, context.Canceled) || cmdutil.ExitCode(err) != cmdutil.ExitFailure {
+	if !errors.Is(err, context.Canceled) || cmdutil.ExitCode(err) != exitcode.Failure {
 		t.Fatalf("error = %v (exit %d), want an interrupt with exit 1", err, cmdutil.ExitCode(err))
 	}
 	if diff := cmp.Diff([]roll{{Cluster: "dev", Nodegroup: "web", Version: "1.32"}}, rollsOf(e)); diff != "" {

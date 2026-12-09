@@ -17,6 +17,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -162,66 +163,66 @@ func updateCases() []updateCase {
 			seed: func(c *fleettest.Cluster) { addon(c, "vpc-cni").UpdateScripts = []fleettest.UpdateScript{slow} }},
 		{name: "all", args: []string{"--all", "--yes"}, updates: []string{"vpc-cni", "coredns"}},
 		// coredns depends on vpc-cni: without a wait, the order means nothing.
-		{name: "all-no-wait", args: []string{"--all", "--yes", "--no-wait"}, exit: cmdutil.ExitFailure},
+		{name: "all-no-wait", args: []string{"--all", "--yes", "--no-wait"}, exit: exitcode.Failure},
 		// Named add-ons keep their order, and follow the same rules: a
 		// dependency named first makes --no-wait refuse, and stops its
 		// dependent when it does not end clean.
-		{name: "named-no-wait-pair", args: []string{"vpc-cni", "coredns", "--yes", "--no-wait"}, exit: cmdutil.ExitFailure},
-		{name: "named-dependency-failed", args: []string{"vpc-cni", "coredns", "--yes"}, exit: cmdutil.ExitFailure, updates: []string{"vpc-cni"},
+		{name: "named-no-wait-pair", args: []string{"vpc-cni", "coredns", "--yes", "--no-wait"}, exit: exitcode.Failure},
+		{name: "named-dependency-failed", args: []string{"vpc-cni", "coredns", "--yes"}, exit: exitcode.Failure, updates: []string{"vpc-cni"},
 			seed: func(c *fleettest.Cluster) { addon(c, "vpc-cni").UpdateScripts = []fleettest.UpdateScript{fails} }},
 		// A dependency that is updated and DEGRADED stops its dependents.
-		{name: "all-dependency-degraded", args: []string{"--all", "--yes"}, exit: cmdutil.ExitVerifyFailed, updates: []string{"vpc-cni"},
+		{name: "all-dependency-degraded", args: []string{"--all", "--yes"}, exit: exitcode.VerifyFailed, updates: []string{"vpc-cni"},
 			seed: func(c *fleettest.Cluster) {
 				addon(c, "vpc-cni").UpdateScripts = []fleettest.UpdateScript{{ResourceStatus: fleettest.StatusDegraded}}
 			}},
 		{name: "skip-addon", args: []string{"--all", "--skip-addon", "coredns", "--yes"}, updates: []string{"vpc-cni"}},
 		{name: "pinned-version", args: []string{"coredns", "--version", dnsNew, "--yes"}, updates: []string{"coredns"}},
 		{name: "dry-run", args: []string{"--all", "--dry-run"}},
-		{name: "dry-run-ask", args: []string{"coredns", "--dry-run"}, exit: cmdutil.ExitNeedsAttention,
+		{name: "dry-run-ask", args: []string{"coredns", "--dry-run"}, exit: exitcode.NeedsAttention,
 			seed: func(c *fleettest.Cluster) {
 				a := addon(c, "coredns")
 				a.Status = fleettest.StatusDegraded
 				a.HealthIssues = []fleettest.Issue{{Code: "InsufficientNumberOfReplicas", Message: "The add-on is unhealthy because it has no replicas"}}
 			}},
-		{name: "dry-run-blocked", args: []string{"vpc-cni", "--dry-run"}, exit: cmdutil.ExitBlocked,
+		{name: "dry-run-blocked", args: []string{"vpc-cni", "--dry-run"}, exit: exitcode.Blocked,
 			seed: func(c *fleettest.Cluster) { c.Status = fleettest.StatusUpdating }},
-		{name: "needs-yes", args: []string{"vpc-cni"}, exit: cmdutil.ExitFailure},
+		{name: "needs-yes", args: []string{"vpc-cni"}, exit: exitcode.Failure},
 		{name: "prompt-yes", args: []string{"vpc-cni"}, answer: "y\n", updates: []string{"vpc-cni"}},
-		{name: "prompt-no", args: []string{"vpc-cni"}, answer: "n\n", exit: cmdutil.ExitFailure},
+		{name: "prompt-no", args: []string{"vpc-cni"}, answer: "n\n", exit: exitcode.Failure},
 		{name: "prompt-degraded", args: []string{"coredns"}, answer: "yes\n", updates: []string{"coredns"},
 			seed: func(c *fleettest.Cluster) { addon(c, "coredns").Status = fleettest.StatusDegraded }},
-		{name: "require-healthy", args: []string{"coredns", "--yes", "--require-healthy"}, exit: cmdutil.ExitBlocked,
+		{name: "require-healthy", args: []string{"coredns", "--yes", "--require-healthy"}, exit: exitcode.Blocked,
 			seed: func(c *fleettest.Cluster) { addon(c, "coredns").Status = fleettest.StatusDegraded }},
-		{name: "cluster-busy", args: []string{"vpc-cni", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "cluster-busy", args: []string{"vpc-cni", "--yes"}, exit: exitcode.Blocked,
 			seed: func(c *fleettest.Cluster) { c.Status = fleettest.StatusUpdating }},
-		{name: "other-addon-busy", args: []string{"vpc-cni", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "other-addon-busy", args: []string{"vpc-cni", "--yes"}, exit: exitcode.Blocked,
 			seed: func(c *fleettest.Cluster) { addon(c, "kube-proxy").Status = fleettest.StatusUpdating }},
 		// coredns depends on vpc-cni, so --all does not update it: nothing
 		// changed, and the busy target makes it exit 3.
-		{name: "busy-target", args: []string{"--all", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "busy-target", args: []string{"--all", "--yes"}, exit: exitcode.Blocked,
 			prepare: startElsewhere("vpc-cni", cniPatch, never)},
-		{name: "busy-only-target", args: []string{"vpc-cni", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "busy-only-target", args: []string{"vpc-cni", "--yes"}, exit: exitcode.Blocked,
 			prepare: startElsewhere("vpc-cni", cniPatch, never)},
 		// A dry run names the update in flight too: the lookup is a read.
-		{name: "dry-run-busy-target", args: []string{"vpc-cni", "--dry-run"}, exit: cmdutil.ExitBlocked,
+		{name: "dry-run-busy-target", args: []string{"vpc-cni", "--dry-run"}, exit: exitcode.Blocked,
 			prepare: startElsewhere("vpc-cni", cniPatch, never)},
 		{name: "attach", args: []string{"vpc-cni", "--yes"},
 			prepare: startElsewhere("vpc-cni", cniNew, fleettest.UpdateScript{After: 4 * time.Minute})},
-		{name: "attach-failed", args: []string{"vpc-cni", "--yes"}, exit: cmdutil.ExitFailure,
+		{name: "attach-failed", args: []string{"vpc-cni", "--yes"}, exit: exitcode.Failure,
 			prepare: startElsewhere("vpc-cni", cniNew, fails)},
-		{name: "failed", args: []string{"vpc-cni", "--yes"}, exit: cmdutil.ExitFailure, updates: []string{"vpc-cni"},
+		{name: "failed", args: []string{"vpc-cni", "--yes"}, exit: exitcode.Failure, updates: []string{"vpc-cni"},
 			seed: func(c *fleettest.Cluster) { addon(c, "vpc-cni").UpdateScripts = []fleettest.UpdateScript{fails} }},
 		// coredns depends on vpc-cni, so --all does not update it after vpc-cni failed.
-		{name: "partial-failure", args: []string{"--all", "--yes"}, exit: cmdutil.ExitFailure, updates: []string{"vpc-cni"},
+		{name: "partial-failure", args: []string{"--all", "--yes"}, exit: exitcode.Failure, updates: []string{"vpc-cni"},
 			seed: func(c *fleettest.Cluster) { addon(c, "vpc-cni").UpdateScripts = []fleettest.UpdateScript{fails} }},
-		{name: "deadline", args: []string{"vpc-cni", "--yes", "--wait-timeout", "2m"}, exit: cmdutil.ExitIncomplete, updates: []string{"vpc-cni"},
+		{name: "deadline", args: []string{"vpc-cni", "--yes", "--wait-timeout", "2m"}, exit: exitcode.Incomplete, updates: []string{"vpc-cni"},
 			seed: func(c *fleettest.Cluster) { addon(c, "vpc-cni").UpdateScripts = []fleettest.UpdateScript{never} }},
-		{name: "unhealthy-after", args: []string{"vpc-cni", "--yes"}, exit: cmdutil.ExitVerifyFailed, updates: []string{"vpc-cni"},
+		{name: "unhealthy-after", args: []string{"vpc-cni", "--yes"}, exit: exitcode.VerifyFailed, updates: []string{"vpc-cni"},
 			seed: func(c *fleettest.Cluster) {
 				addon(c, "vpc-cni").UpdateScripts = []fleettest.UpdateScript{{ResourceStatus: fleettest.StatusDegraded}}
 			}},
-		{name: "incompatible-version", args: []string{"vpc-cni", "--version", cniNext, "--yes"}, exit: cmdutil.ExitFailure},
-		{name: "not-installed", args: []string{"vpc-cn", "--yes"}, exit: cmdutil.ExitFailure},
+		{name: "incompatible-version", args: []string{"vpc-cni", "--version", cniNext, "--yes"}, exit: exitcode.Failure},
+		{name: "not-installed", args: []string{"vpc-cn", "--yes"}, exit: exitcode.Failure},
 		{name: "up-to-date", args: []string{"kube-proxy", "--yes"}},
 		{name: "quiet", args: []string{"--all", "--yes", "--quiet"}, updates: []string{"vpc-cni", "coredns"},
 			seed: func(c *fleettest.Cluster) { addon(c, "coredns").Status = fleettest.StatusDegraded }},
@@ -229,17 +230,17 @@ func updateCases() []updateCase {
 			seed: func(c *fleettest.Cluster) { addon(c, "coredns").Status = fleettest.StatusDegraded }},
 		// The catalogue cannot be read: nothing shows which version to
 		// move to, so the step is blocked and the plan is incomplete.
-		{name: "catalogue-unread", args: []string{"vpc-cni", "--yes"}, exit: cmdutil.ExitIncomplete,
+		{name: "catalogue-unread", args: []string{"vpc-cni", "--yes"}, exit: exitcode.Incomplete,
 			prepare: func(_ *testing.T, w *fleettest.World) {
 				w.SetFault(fleettest.EKSDescribeAddonVersions, fleettest.Fault{Deny: true})
 			}},
 		// Every start is denied: nothing changed, the run failed, and the
 		// result names the action to grant. It is not missing data.
-		{name: "denied-start", args: []string{"--all", "--yes"}, exit: cmdutil.ExitFailure, updates: []string{"vpc-cni"},
+		{name: "denied-start", args: []string{"--all", "--yes"}, exit: exitcode.Failure, updates: []string{"vpc-cni"},
 			prepare: func(_ *testing.T, w *fleettest.World) {
 				w.SetFault(fleettest.EKSUpdateAddon, fleettest.Fault{Deny: true})
 			}},
-		{name: "deleting", args: []string{"vpc-cni", "--yes"}, exit: cmdutil.ExitBlocked,
+		{name: "deleting", args: []string{"vpc-cni", "--yes"}, exit: exitcode.Blocked,
 			seed: func(c *fleettest.Cluster) { addon(c, "vpc-cni").Status = fleettest.StatusDeleting }},
 		{name: "delete-failed", args: []string{"coredns", "--yes"}, updates: []string{"coredns"},
 			seed: func(c *fleettest.Cluster) { addon(c, "coredns").Status = "DELETE_FAILED" }},
@@ -251,7 +252,7 @@ func updateCases() []updateCase {
 			}},
 		// An add-on that degrades while the run waits for the one before
 		// it is blocked by --require-healthy, and the first one stays done.
-		{name: "blocked-after-wait", args: []string{"--all", "--yes", "--require-healthy"}, exit: cmdutil.ExitBlocked, updates: []string{"vpc-cni"},
+		{name: "blocked-after-wait", args: []string{"--all", "--yes", "--require-healthy"}, exit: exitcode.Blocked, updates: []string{"vpc-cni"},
 			onUpdate: func(c *fleettest.Cluster) { addon(c, "coredns").Status = fleettest.StatusDegraded }},
 		{name: "downgrade", args: []string{"vpc-cni", "--version", cniOld, "--yes"}, updates: []string{"vpc-cni"},
 			seed: func(c *fleettest.Cluster) { addon(c, "vpc-cni").Version = cniNew }},
@@ -341,7 +342,7 @@ func TestUpdate_UsageErrors(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want %q", err, tt.want)
 			}
-			if got := cmdutil.ExitCode(err); got != cmdutil.ExitFailure {
+			if got := cmdutil.ExitCode(err); got != exitcode.Failure {
 				t.Errorf("exit code = %d, want 1", got)
 			}
 			if n := len(e.Server.Requests()); n != 0 {
@@ -452,7 +453,7 @@ func TestUpdate_Interrupt(t *testing.T) {
 		}
 	}
 	err := e.Run(ctx, "addon", "update", "vpc-cni", "-c", "prod", "--yes", "-o", "json")
-	if !errors.Is(err, context.Canceled) || cmdutil.ExitCode(err) != cmdutil.ExitFailure {
+	if !errors.Is(err, context.Canceled) || cmdutil.ExitCode(err) != exitcode.Failure {
 		t.Fatalf("error = %v (exit %d), want an interrupt with exit 1", err, cmdutil.ExitCode(err))
 	}
 	cmdutiltest.ValidateJSON(t, apidoc.KindRun, e.Out.Bytes())

@@ -32,16 +32,16 @@ func row(snap *fleet.Snapshot) state.Cluster {
 	c.Version = snap.Cluster.Version
 	c.Support = c.Findings.Support
 	if view.StatusOf(snap.Cluster.Status) == view.Progress {
-		c.InFlight = append(c.InFlight, state.InFlight{Kind: apidoc.StepControlPlane, Status: snap.Cluster.Status})
+		c.InFlight = append(c.InFlight, state.InFlight{Kind: apidoc.StepControlPlane, Status: string(snap.Cluster.Status)})
 	}
 	for _, n := range snap.Nodegroups {
 		if n.State == fleet.Collected && view.StatusOf(n.Status) == view.Progress {
-			c.InFlight = append(c.InFlight, state.InFlight{Kind: apidoc.StepNodegroup, Name: n.Name, Status: n.Status})
+			c.InFlight = append(c.InFlight, state.InFlight{Kind: apidoc.StepNodegroup, Name: n.Name, Status: string(n.Status)})
 		}
 	}
 	for _, a := range snap.Addons {
 		if a.State == fleet.Collected && view.StatusOf(a.Status) == view.Progress {
-			c.InFlight = append(c.InFlight, state.InFlight{Kind: apidoc.StepAddon, Name: a.Name, Status: a.Status})
+			c.InFlight = append(c.InFlight, state.InFlight{Kind: apidoc.StepAddon, Name: a.Name, Status: string(a.Status)})
 		}
 	}
 	slices.SortFunc(c.InFlight, func(a, b state.InFlight) int { return strings.Compare(a.String(), b.String()) })

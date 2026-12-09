@@ -22,6 +22,7 @@ import (
 	"github.com/dantech2000/refresh/internal/change"
 	"github.com/dantech2000/refresh/internal/cmd/fleetcmd"
 	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
 	"github.com/dantech2000/refresh/internal/view"
@@ -149,18 +150,18 @@ func PrintPlan(ctx context.Context, ios *cmdutil.IOStreams, format cmdutil.Forma
 // real run would start with nothing to report.
 func planExit(plan *change.Plan) error {
 	code := plan.ExitCode()
-	if code == cmdutil.ExitOK {
+	if code == exitcode.OK {
 		return nil
 	}
 	// A cluster of a fleet can be blocked while the fleet asks.
 	blocked := slices.ContainsFunc(plan.Clusters, func(cp change.ClusterPlan) bool { return cp.Decision() == change.DecisionBlocked })
 	var why string
 	switch {
-	case code == cmdutil.ExitIncomplete:
+	case code == exitcode.Incomplete:
 		why = "the plan is incomplete: something could not be read, or a target is already changing"
 	case blocked:
 		why = "a real run would be blocked"
-	case code == cmdutil.ExitBlocked:
+	case code == exitcode.Blocked:
 		// No gate and no blocker: every target is already changing.
 		why = "a real run would change nothing: every target is already changing"
 	default:
@@ -233,7 +234,7 @@ func RunChange(ctx context.Context, ios *cmdutil.IOStreams, format cmdutil.Forma
 	if err != nil {
 		return planError(ctx, d, err)
 	}
-	if code := res.ExitCode(); code != cmdutil.ExitOK {
+	if code := res.ExitCode(); code != exitcode.OK {
 		return &cmdutil.ExitError{Code: code, Err: res.Err}
 	}
 	return nil

@@ -210,11 +210,11 @@ type kubeClients struct {
 func changing(r Resource, s settledResource) bool {
 	switch r.Kind {
 	case StepControlPlane:
-		return s.Status == string(ekstypes.ClusterStatusUpdating)
+		return apidoc.ClusterStatus(s.Status) == apidoc.ClusterStatusUpdating
 	case StepAddon:
-		return s.Status == string(ekstypes.AddonStatusUpdating)
+		return apidoc.AddonStatus(s.Status) == apidoc.AddonStatusUpdating
 	}
-	return s.Status == string(ekstypes.NodegroupStatusUpdating)
+	return apidoc.NodegroupStatus(s.Status) == apidoc.NodegroupStatusUpdating
 }
 
 // watchKind names the change behind an update in flight on r, and the

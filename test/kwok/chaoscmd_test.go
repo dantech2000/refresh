@@ -28,6 +28,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -346,13 +347,13 @@ func blockedChange(t *testing.T, _ kubeFault, _ *proxy, _, got cmdOutcome) {
 	if len(got.sent) != 0 {
 		t.Errorf("the run changed the cluster while a budget blocks the drain: %q\nstderr:\n%s", got.sent, got.stderr)
 	}
-	if got.exit == cmdutil.ExitOK {
+	if got.exit == exitcode.OK {
 		t.Errorf("exit code 0 while a budget blocks the drain\nstderr:\n%s", got.stderr)
 	}
 	if got.gate != nil && got.gate.Decision == apidoc.GateGo {
 		t.Errorf("the gate says Go while a budget blocks the drain: %+v", got.gate.Checks)
 	}
-	if got.exit == cmdutil.ExitIncomplete && len(got.failures) == 0 {
+	if got.exit == exitcode.Incomplete && len(got.failures) == 0 {
 		t.Errorf("exit code 4 and the document lists no failure\nstderr:\n%s", got.stderr)
 	}
 	if got.printed && got.kind == apidoc.KindPlan {
@@ -372,8 +373,8 @@ func acceptedUnreachable(t *testing.T, _ kubeFault, _ *proxy, _, got cmdOutcome)
 	if got.gate == nil || got.gate.Decision != apidoc.GateGo || len(got.gate.Accepted) == 0 {
 		t.Errorf("--yes did not accept an API that cannot be reached: %s", got)
 	}
-	if got.exit != cmdutil.ExitNeedsAttention {
-		t.Errorf("exit code = %d, want %d: a dry run reports the warning that --yes accepts", got.exit, cmdutil.ExitNeedsAttention)
+	if got.exit != exitcode.NeedsAttention {
+		t.Errorf("exit code = %d, want %d: a dry run reports the warning that --yes accepts", got.exit, exitcode.NeedsAttention)
 	}
 }
 
@@ -409,7 +410,7 @@ func readCommand(t *testing.T, _ kubeFault, _ *proxy, clean, got cmdOutcome) {
 		if got.kube != clean.kube || len(got.failures) != 0 || got.incomplete {
 			t.Errorf("exit code %d, as with no fault, and the document differs: %d failures, incomplete %t\nunder the fault:\n%swith no fault:\n%s", got.exit, len(got.failures), got.incomplete, got.kube, clean.kube)
 		}
-	case cmdutil.ExitIncomplete:
+	case exitcode.Incomplete:
 		if len(got.failures) == 0 || !got.incomplete {
 			t.Errorf("exit code 4 with %d failures and incomplete %t: a read that failed is listed and marked\n%s", len(got.failures), got.incomplete, got.kube)
 		}
@@ -424,7 +425,7 @@ func chaosCommands() []chaosCommand {
 	rollback := []string{"cluster", "rollback", clusterName}
 	scaleDown := []string{"nodegroup", "scale", web, "-c", clusterName, "--desired", "1"}
 	with := func(args []string, more ...string) []string { return append(slices.Clone(args), more...) }
-	blocked := cmdutil.ExitBlocked
+	blocked := exitcode.Blocked
 	return []chaosCommand{
 		// A gate that reads Kubernetes. A dry run and a real run differ in
 		// the policy and in nothing that reads, so the dry run takes the
@@ -541,17 +542,17 @@ func TestKwokChaosUpgradePhases(t *testing.T) {
 		{
 			name: "every new connection is cut in its answers", args: []string{"--yes"},
 			atControlPlane: func(p *proxy) { p.set(fault{cutAfter: 9000}); p.drop() },
-			exit:           cmdutil.ExitIncomplete,
+			exit:           exitcode.Incomplete,
 		},
 		{
 			name: "nothing answers", args: []string{"--yes"},
 			atControlPlane: func(p *proxy) { p.set(fault{stall: true}); p.drop() },
-			exit:           cmdutil.ExitIncomplete,
+			exit:           exitcode.Incomplete,
 		},
 		{
 			name: "the port closes, with --require-healthy", args: []string{"--yes", "--require-healthy"},
 			atControlPlane: func(p *proxy) { p.stopListening(); p.drop() },
-			exit:           cmdutil.ExitBlocked,
+			exit:           exitcode.Blocked,
 		},
 		{
 			// By design: an API that cannot be reached at all is one
@@ -561,7 +562,7 @@ func TestKwokChaosUpgradePhases(t *testing.T) {
 			name: "the port closes, with --yes", args: []string{"--yes"},
 			atControlPlane: func(p *proxy) { p.stopListening(); p.drop() },
 			rolled:         []string{"UpdateNodegroupVersion api"},
-			exit:           cmdutil.ExitIncomplete,
+			exit:           exitcode.Incomplete,
 		},
 		{
 			// The last one: it changes the budget. The budget is over the
@@ -569,7 +570,7 @@ func TestKwokChaosUpgradePhases(t *testing.T) {
 			name: "the budget loses its room", args: []string{"--yes"},
 			atControlPlane: func(*proxy) { c.setMaxUnavailable("shop", 0) },
 			rolled:         []string{"UpdateNodegroupVersion api"},
-			exit:           cmdutil.ExitBlocked,
+			exit:           exitcode.Blocked,
 		},
 	}
 	for _, tt := range tests {
@@ -598,7 +599,7 @@ func TestKwokChaosUpgradePhases(t *testing.T) {
 			if len(got.steps) < 2 || got.steps[0] != "ControlPlane=Succeeded" || got.steps[1] != "Addon vpc-cni=Succeeded" {
 				t.Errorf("the steps = %v, want the control plane and the add-on as Succeeded", got.steps)
 			}
-			if tt.exit == cmdutil.ExitBlocked && !strings.Contains(got.err, "control plane") {
+			if tt.exit == exitcode.Blocked && !strings.Contains(got.err, "control plane") {
 				t.Errorf("the message of the block does not name the control plane, which the run upgraded: %s", got.err)
 			}
 		})
@@ -658,12 +659,12 @@ func TestKwokChaosWait(t *testing.T) {
 		verified int
 	}{
 		// The client opens a new connection, and the verification reads.
-		{name: "every connection drops", do: func(p *proxy) { p.drop() }, verified: cmdutil.ExitOK},
-		{name: "the port closes", do: func(p *proxy) { p.stopListening(); p.drop() }, verified: cmdutil.ExitIncomplete},
-		{name: "every new connection is cut in its answers", do: func(p *proxy) { p.set(fault{cutAfter: 9000}); p.drop() }, verified: cmdutil.ExitIncomplete},
+		{name: "every connection drops", do: func(p *proxy) { p.drop() }, verified: exitcode.OK},
+		{name: "the port closes", do: func(p *proxy) { p.stopListening(); p.drop() }, verified: exitcode.Incomplete},
+		{name: "every new connection is cut in its answers", do: func(p *proxy) { p.set(fault{cutAfter: 9000}); p.drop() }, verified: exitcode.Incomplete},
 		// The reads of the verification hang. The wait budget ends them:
 		// --wait-timeout, and the ten seconds that a last call gets.
-		{name: "the network goes silent", do: func(p *proxy) { p.freeze() }, verified: cmdutil.ExitIncomplete},
+		{name: "the network goes silent", do: func(p *proxy) { p.freeze() }, verified: exitcode.Incomplete},
 	}
 	for _, b := range breaks {
 		t.Run(b.name+"/with the verification", func(t *testing.T) {
@@ -675,7 +676,7 @@ func TestKwokChaosWait(t *testing.T) {
 			if !slices.Equal(got.steps, []string{"Nodegroup web=Succeeded"}) {
 				t.Errorf("the steps = %v, want the roll of web as Succeeded: AWS says that it ended", got.steps)
 			}
-			if got.exit != cmdutil.ExitIncomplete {
+			if got.exit != exitcode.Incomplete {
 				return
 			}
 			if len(got.failures) == 0 || !strings.Contains(got.stderr, "Kubernetes") {
@@ -691,7 +692,7 @@ func TestKwokChaosWait(t *testing.T) {
 		// change the result, and it must not hold the run after the wait.
 		t.Run(b.name+"/with --live and --skip-verify", func(t *testing.T) {
 			e, world, got, tail := c.rollBroken(t, b.do, true, "--live", "--skip-verify")
-			if got.exit != cmdutil.ExitOK {
+			if got.exit != exitcode.OK {
 				t.Errorf("exit code = %d (%s), want 0", got.exit, got.err)
 			}
 			oneRollEnded(t, e, world)
@@ -795,7 +796,7 @@ func TestKwokChaosCombined(t *testing.T) {
 				p.set(fault{cutAfter: 2500, first: 1})
 				w.SetFault(fleettest.EKSUpdateNodegroupVersion, fleettest.Fault{LoseResponse: 1})
 			},
-			exit: cmdutil.ExitOK, updates: 1, ended: true,
+			exit: exitcode.OK, updates: 1, ended: true,
 		},
 		{
 			name: "throttled polls and reads of the nodegroup in the wait, and Kubernetes connections that drop",
@@ -804,7 +805,7 @@ func TestKwokChaosCombined(t *testing.T) {
 				w.SetFault(fleettest.EKSDescribeUpdate, fleettest.Fault{Throttle: 2})
 				p.drop()
 			},
-			exit: cmdutil.ExitOK, updates: 1, ended: true,
+			exit: exitcode.OK, updates: 1, ended: true,
 		},
 		{
 			// The run cannot follow the roll that EKS accepted, and it
@@ -814,7 +815,7 @@ func TestKwokChaosCombined(t *testing.T) {
 				w.SetFault(fleettest.EKSDescribeUpdate, fleettest.Fault{Deny: true})
 			},
 			inWait: nil,
-			exit:   cmdutil.ExitIncomplete, updates: 1, stderr: "eks:DescribeUpdate",
+			exit:   exitcode.Incomplete, updates: 1, stderr: "eks:DescribeUpdate",
 		},
 		{
 			// A read of the gate is throttled away, while the budget
@@ -826,7 +827,7 @@ func TestKwokChaosCombined(t *testing.T) {
 				w.SetFault(fleettest.EKSDescribeNodegroup, fleettest.Fault{Throttle: 2})
 				w.SetFault(fleettest.CloudWatchGetMetricData, fleettest.Fault{Deny: true})
 			},
-			exit: cmdutil.ExitIncomplete, updates: 0,
+			exit: exitcode.Incomplete, updates: 0,
 		},
 	}
 	for _, tt := range tests {
@@ -865,7 +866,7 @@ func TestKwokChaosCombined(t *testing.T) {
 			if !strings.Contains(got.stderr, tt.stderr) {
 				t.Errorf("stderr does not name %q:\n%s", tt.stderr, got.stderr)
 			}
-			if got.exit == cmdutil.ExitIncomplete && len(got.failures) == 0 {
+			if got.exit == exitcode.Incomplete && len(got.failures) == 0 {
 				t.Errorf("exit code 4 and the document lists no failure")
 			}
 		})
@@ -1002,7 +1003,7 @@ func TestKwokChaosLimits(t *testing.T) {
 			if got.gate != nil && got.gate.Decision == apidoc.GateGo {
 				t.Errorf("the gate says Go: %+v", got.gate.Checks)
 			}
-			if got.exit != cmdutil.ExitIncomplete || len(got.failures) == 0 {
+			if got.exit != exitcode.Incomplete || len(got.failures) == 0 {
 				t.Errorf("exit code = %d with %d failures, want 4 and a failure: the reads timed out\nstderr:\n%s", got.exit, len(got.failures), got.stderr)
 			}
 		})
@@ -1035,7 +1036,7 @@ func TestKwokChaosLimits(t *testing.T) {
 			if after > 3*time.Second {
 				t.Errorf("the run returned %s after its context was cancelled", after.Round(time.Millisecond))
 			}
-			if got.exit != cmdutil.ExitFailure {
+			if got.exit != exitcode.Failure {
 				t.Errorf("exit code = %d, want 1: an interrupt is always 1\nstderr:\n%s", got.exit, got.stderr)
 			}
 			if len(got.sent) != 0 {
@@ -1051,13 +1052,13 @@ func TestKwokChaosLimits(t *testing.T) {
 func gateExit(gate *apidoc.Gate) int {
 	switch {
 	case slices.ContainsFunc(gate.Checks, func(r apidoc.HealthResult) bool { return r.Outcome == apidoc.HealthUnreadable }):
-		return cmdutil.ExitIncomplete
+		return exitcode.Incomplete
 	case gate.Decision == apidoc.GateBlock:
-		return cmdutil.ExitBlocked
+		return exitcode.Blocked
 	case len(gate.Reasons) > 0:
-		return cmdutil.ExitNeedsAttention
+		return exitcode.NeedsAttention
 	}
-	return cmdutil.ExitOK
+	return exitcode.OK
 }
 
 // setReady writes the Ready condition of a node that KWOK does not play.

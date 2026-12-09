@@ -12,6 +12,7 @@ import (
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 )
 
 func TestExitError(t *testing.T) {
@@ -22,29 +23,29 @@ func TestExitError(t *testing.T) {
 		wantCode int
 		wantMsg  string
 	}{
-		{name: "nil", err: nil, wantCode: cmdutil.ExitOK},
-		{name: "plain error", err: cause, wantCode: cmdutil.ExitFailure, wantMsg: "gate blocked the change"},
+		{name: "nil", err: nil, wantCode: exitcode.OK},
+		{name: "plain error", err: cause, wantCode: exitcode.Failure, wantMsg: "gate blocked the change"},
 		{
 			name:     "exit error with a message",
-			err:      &cmdutil.ExitError{Code: cmdutil.ExitBlocked, Err: cause},
-			wantCode: cmdutil.ExitBlocked,
+			err:      &cmdutil.ExitError{Code: exitcode.Blocked, Err: cause},
+			wantCode: exitcode.Blocked,
 			wantMsg:  "gate blocked the change",
 		},
 		{
 			name:     "exit error without a message",
-			err:      &cmdutil.ExitError{Code: cmdutil.ExitNeedsAttention},
-			wantCode: cmdutil.ExitNeedsAttention,
+			err:      &cmdutil.ExitError{Code: exitcode.NeedsAttention},
+			wantCode: exitcode.NeedsAttention,
 		},
 		{
 			name:     "wrapped exit error",
-			err:      fmt.Errorf("cluster prod: %w", &cmdutil.ExitError{Code: cmdutil.ExitIncomplete, Err: cause}),
-			wantCode: cmdutil.ExitIncomplete,
+			err:      fmt.Errorf("cluster prod: %w", &cmdutil.ExitError{Code: exitcode.Incomplete, Err: cause}),
+			wantCode: exitcode.Incomplete,
 			wantMsg:  "cluster prod: gate blocked the change",
 		},
 		{
 			name:     "verify failed",
-			err:      &cmdutil.ExitError{Code: cmdutil.ExitVerifyFailed, Err: cause},
-			wantCode: cmdutil.ExitVerifyFailed,
+			err:      &cmdutil.ExitError{Code: exitcode.VerifyFailed, Err: cause},
+			wantCode: exitcode.VerifyFailed,
 			wantMsg:  "gate blocked the change",
 		},
 	}
@@ -75,22 +76,22 @@ func TestExitCodeOfContextErrors(t *testing.T) {
 		err  error
 		want int
 	}{
-		{name: "cancelled", err: context.Canceled, want: cmdutil.ExitFailure},
+		{name: "cancelled", err: context.Canceled, want: exitcode.Failure},
 		{
 			name: "cancelled inside incomplete",
-			err:  &cmdutil.ExitError{Code: cmdutil.ExitIncomplete, Err: fmt.Errorf("sweep: %w", context.Canceled)},
-			want: cmdutil.ExitIncomplete,
+			err:  &cmdutil.ExitError{Code: exitcode.Incomplete, Err: fmt.Errorf("sweep: %w", context.Canceled)},
+			want: exitcode.Incomplete,
 		},
 		{
 			name: "cancelled around verify failed",
-			err:  fmt.Errorf("%w: %w", context.Canceled, &cmdutil.ExitError{Code: cmdutil.ExitVerifyFailed}),
-			want: cmdutil.ExitVerifyFailed,
+			err:  fmt.Errorf("%w: %w", context.Canceled, &cmdutil.ExitError{Code: exitcode.VerifyFailed}),
+			want: exitcode.VerifyFailed,
 		},
-		{name: "deadline", err: context.DeadlineExceeded, want: cmdutil.ExitFailure},
+		{name: "deadline", err: context.DeadlineExceeded, want: exitcode.Failure},
 		{
 			name: "deadline inside incomplete",
-			err:  &cmdutil.ExitError{Code: cmdutil.ExitIncomplete, Err: fmt.Errorf("sweep: %w", context.DeadlineExceeded)},
-			want: cmdutil.ExitIncomplete,
+			err:  &cmdutil.ExitError{Code: exitcode.Incomplete, Err: fmt.Errorf("sweep: %w", context.DeadlineExceeded)},
+			want: exitcode.Incomplete,
 		},
 	}
 	for _, tt := range tests {

@@ -16,7 +16,7 @@ import (
 // UPGRADE_READINESS.
 func TestInsights(t *testing.T) {
 	insight := func(name, status, version string) apidoc.Insight {
-		return apidoc.Insight{Name: name, Status: status, KubernetesVersion: version}
+		return apidoc.Insight{Name: name, Status: apidoc.InsightStatus(status), KubernetesVersion: version}
 	}
 	tests := []struct {
 		name     string

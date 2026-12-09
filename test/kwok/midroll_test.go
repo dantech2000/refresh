@@ -31,6 +31,7 @@ import (
 	"github.com/dantech2000/refresh/internal/cmd/cmdtest"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
+	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
 )
 
@@ -819,7 +820,7 @@ func TestKwokMidRollPanel(t *testing.T) {
 	midrollSee(t, res)
 	t.Logf("stdout:\n%s", res.stdout)
 	t.Logf("the eviction API took %d pods and refused %d requests on the way", m.evicted, m.refused)
-	if res.exit != cmdutil.ExitOK || res.rolls != 1 {
+	if res.exit != exitcode.OK || res.rolls != 1 {
 		t.Errorf("exit code %d and %d UpdateNodegroupVersion requests, want 0 and 1", res.exit, res.rolls)
 	}
 	if m.evicted != 4 {
@@ -841,7 +842,7 @@ func TestKwokMidRollDocument(t *testing.T) {
 	m := c.midroll(t, nil)
 	res := m.roll(3*time.Minute, midrollArgs("-o", "json")...)
 	midrollSee(t, res)
-	if res.exit != cmdutil.ExitOK || res.rolls != 1 {
+	if res.exit != exitcode.OK || res.rolls != 1 {
 		t.Errorf("exit code %d and %d UpdateNodegroupVersion requests, want 0 and 1", res.exit, res.rolls)
 	}
 	doc := midrollDoc(t, res)
@@ -888,7 +889,7 @@ func TestKwokMidRollLateBudget(t *testing.T) {
 	if !m.stalled || m.evicted != 0 || m.refused == 0 {
 		t.Fatalf("the drain did not stall on the budget: stalled %v, %d evicted, %d refused", m.stalled, m.evicted, m.refused)
 	}
-	if res.exit != cmdutil.ExitFailure || res.rolls != 1 {
+	if res.exit != exitcode.Failure || res.rolls != 1 {
 		t.Errorf("exit code %d and %d UpdateNodegroupVersion requests, want 1 and 1", res.exit, res.rolls)
 	}
 	doc := midrollDoc(t, res)
@@ -1027,7 +1028,7 @@ func TestKwokMidRollVerify(t *testing.T) {
 				}
 				return func() map[string]midrollWant { return map[string]midrollWant{"NewPendingPods": w} }
 			},
-			exit: cmdutil.ExitVerifyFailed,
+			exit: exitcode.VerifyFailed,
 			run:  apidoc.RunVerifyFailed,
 		},
 		{
@@ -1041,7 +1042,7 @@ func TestKwokMidRollVerify(t *testing.T) {
 					return map[string]midrollWant{"NodesReady": {apidoc.HealthFail, "1 of 2 new nodes not ready after the roll: web-4", []string{"web-4"}}}
 				}
 			},
-			exit: cmdutil.ExitVerifyFailed,
+			exit: exitcode.VerifyFailed,
 			run:  apidoc.RunVerifyFailed,
 		},
 		{
@@ -1053,7 +1054,7 @@ func TestKwokMidRollVerify(t *testing.T) {
 				midrollUnschedulable(c, "orphan", 2)
 				return nil
 			},
-			exit: cmdutil.ExitOK,
+			exit: exitcode.OK,
 			run:  apidoc.RunSucceeded,
 		},
 		{
@@ -1069,7 +1070,7 @@ func TestKwokMidRollVerify(t *testing.T) {
 				}
 				return nil
 			},
-			exit: cmdutil.ExitVerifyFailed,
+			exit: exitcode.VerifyFailed,
 			run:  apidoc.RunVerifyFailed,
 		},
 	}
@@ -1097,7 +1098,7 @@ func TestKwokMidRollVerify(t *testing.T) {
 				wants = wanted()
 			}
 			midrollVerified(t, res, doc, wants)
-			if tt.exit != cmdutil.ExitVerifyFailed || t.Failed() {
+			if tt.exit != exitcode.VerifyFailed || t.Failed() {
 				return
 			}
 			// After the report of the verification, stderr has one more
@@ -1212,7 +1213,7 @@ func TestKwokMidRollChaosDrop(t *testing.T) {
 	}
 	res := m.roll(3*time.Minute, midrollArgs("--live")...)
 	midrollSee(t, res)
-	if res.exit != cmdutil.ExitOK || res.rolls != 1 {
+	if res.exit != exitcode.OK || res.rolls != 1 {
 		t.Errorf("exit code %d and %d UpdateNodegroupVersion requests, want 0 and 1", res.exit, res.rolls)
 	}
 	if strings.Contains(res.stderr, midrollViewLost) {
@@ -1263,7 +1264,7 @@ func TestKwokMidRollChaosSilence(t *testing.T) {
 	}
 	res := m.roll(5*time.Minute, midrollArgs("--live")...)
 	midrollSee(t, res)
-	if res.exit != cmdutil.ExitOK || res.rolls != 1 {
+	if res.exit != exitcode.OK || res.rolls != 1 {
 		t.Errorf("exit code %d and %d UpdateNodegroupVersion requests, want 0 and 1", res.exit, res.rolls)
 	}
 	// The observer notices a silent network by its own limits: a read
@@ -1323,7 +1324,7 @@ func TestKwokMidRollChaosSilentVerification(t *testing.T) {
 	res := m.roll(4*time.Minute, midrollArgs("-o", "json")...)
 	midrollSee(t, res)
 	t.Logf("the run ended %s after the update ended in EKS", time.Since(ended).Round(time.Second))
-	if res.exit != cmdutil.ExitIncomplete || res.rolls != 1 {
+	if res.exit != exitcode.Incomplete || res.rolls != 1 {
 		t.Errorf("exit code %d and %d UpdateNodegroupVersion requests, want 4 and 1", res.exit, res.rolls)
 	}
 	doc := midrollDoc(t, res)
@@ -1359,7 +1360,7 @@ func TestKwokMidRollChaosUnreachable(t *testing.T) {
 	res := m.roll(4*time.Minute, midrollArgs("--live")...)
 	midrollSee(t, res)
 	t.Logf("stdout:\n%s", res.stdout)
-	if res.exit != cmdutil.ExitIncomplete || res.rolls != 1 {
+	if res.exit != exitcode.Incomplete || res.rolls != 1 {
 		t.Errorf("exit code %d and %d UpdateNodegroupVersion requests, want 4 and 1", res.exit, res.rolls)
 	}
 	const unverified = "the Kubernetes API could not be reached, so the nodes and the pods were not verified"

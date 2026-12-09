@@ -43,11 +43,11 @@ func versionHistoryOf(snap *fleet.Snapshot) versionHistory {
 			continue
 		}
 		switch {
-		case u.Status == updateInProgress:
+		case u.Status == apidoc.UpdateStatusInProgress:
 			if newer(u, h.inFlight) {
 				h.inFlight = u
 			}
-		case u.Status != updateSuccessful || u.Version != snap.Cluster.Version:
+		case u.Status != apidoc.UpdateStatusSuccessful || u.Version != snap.Cluster.Version:
 		case u.Type == updateVersion:
 			if newer(u, h.upgrade) {
 				h.upgrade = u
@@ -100,7 +100,7 @@ func (p *rollbackPlanner) eligibility(h versionHistory, rollingBack bool) {
 	case rollingBack && h.inFlight.Version != target:
 		p.block(BlockerBusy, nil, "a rollback to %s is in progress (update %s), not to %s: wait for it to finish, then rerun", h.inFlight.Version, h.inFlight.ID, target)
 	case rollingBack:
-	case p.snap.Cluster.Status != clusterActive || h.inFlight != nil:
+	case p.snap.Cluster.Status != apidoc.ClusterStatusActive || h.inFlight != nil:
 		p.block(BlockerBusy, nil, "the cluster is %s with an update in progress; EKS rolls back only an ACTIVE cluster with no update in progress: wait for it to finish, then rerun", p.snap.Cluster.Status)
 	case h.upgrade == nil:
 		p.block(BlockerUnavailable, nil, "the update history has no in-place upgrade to %s: a cluster created at its version cannot roll back", p.live)
@@ -120,7 +120,7 @@ func (p *rollbackPlanner) eligibility(h versionHistory, rollingBack bool) {
 // rollbackStillEligible judges a rollback again on a read of the cluster
 // from right before one of its requests, against target, the version
 // that the plan returns to. The plan is old by then: a question was open,
-// or a nodegroup rolled for an hour. It makes the checks of rollbackPlan
+// or a nodegroup rolled for an hour. It makes the checks of deriveRollbackPlan
 // that say whether EKS will take the control-plane rollback, and none
 // about the steps: the update history and the rollback window
 // (eligibility), the offer of the target version (targetOffer), and the
@@ -231,10 +231,10 @@ func (p *rollbackPlanner) insights(control *StepRef) {
 	var blocking, warnings []string
 	for _, in := range read.Insights {
 		switch in.Status {
-		case insightPassing:
-		case insightWarning:
+		case apidoc.InsightStatusPassing:
+		case apidoc.InsightStatusWarning:
 			warnings = append(warnings, insightName(in))
-		case insightError:
+		case apidoc.InsightStatusError:
 			blocking = append(blocking, insightName(in)+" (ERROR)")
 		default:
 			blocking = append(blocking, insightName(in)+" (UNKNOWN)")

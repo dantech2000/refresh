@@ -87,7 +87,7 @@ func filterValues(n fleet.Nodegroup) func(key string) []string {
 	return func(key string) []string {
 		switch key {
 		case keyStatus:
-			return []string{n.Status}
+			return []string{string(n.Status)}
 		case keyInstanceType:
 			return n.InstanceTypes
 		case keyVersion:

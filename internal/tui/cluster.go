@@ -60,7 +60,7 @@ func (m Model) nodegroupRows(snap *fleet.Snapshot, w int) Block {
 			version = Line{statusSeg(view.Warn, n.Version.String())}
 		}
 		l = append(l, version.Fit(9)...)
-		l = append(l, Line{m.tok(view.StatusOf(n.Status), strings.ToLower(n.Status))}.Fit(10)...)
+		l = append(l, Line{m.tok(view.StatusOf(n.Status), strings.ToLower(string(n.Status)))}.Fit(10)...)
 		l = append(l, Line{m.amiSeg(n)}.Fit(10)...)
 		sizes := "?"
 		if n.SizesKnown {
@@ -90,7 +90,7 @@ func (m Model) addonRows(addons []fleet.Addon, w int) Block {
 			continue
 		}
 		l = append(l, Line{sub(a.Version)}.Fit(24)...)
-		l = append(l, Line{m.tok(view.StatusOf(a.Status), strings.ToLower(a.Status))}.Fit(10)...)
+		l = append(l, Line{m.tok(view.StatusOf(a.Status), strings.ToLower(string(a.Status)))}.Fit(10)...)
 		switch behind, known := a.Behind(); {
 		case !known:
 			l = append(l, dim("unknown"))
@@ -229,7 +229,7 @@ func (m Model) insightRows(rep *health.ReadinessReport, w, room int) Block {
 	out := Block{{}, {sp(1), m.heading("Insights"), sp(2), dim(insightCounts(rep))}}
 	notPassing := 0
 	for _, in := range rep.Insights {
-		if in.Status == "PASSING" {
+		if in.Status == apidoc.InsightStatusPassing {
 			continue
 		}
 		notPassing++
@@ -251,14 +251,14 @@ func insightCounts(rep *health.ReadinessReport) string {
 	if !rep.InsightsEvaluated {
 		return "could not be read"
 	}
-	counts := map[string]int{}
-	for _, in := range rep.Insights {
-		counts[in.Status]++
-	}
+	c := apidoc.CountInsights(rep.Insights)
 	var parts []string
-	for _, s := range []string{"ERROR", "WARNING", "PASSING", "UNKNOWN"} {
-		if n := counts[s]; n > 0 {
-			parts = append(parts, strconv.Itoa(n)+" "+strings.ToLower(s))
+	for _, count := range []struct {
+		n    int
+		word string
+	}{{c.Error, "error"}, {c.Warning, "warning"}, {c.Passing, "passing"}, {c.Unknown, "unknown"}} {
+		if count.n > 0 {
+			parts = append(parts, strconv.Itoa(count.n)+" "+count.word)
 		}
 	}
 	if len(parts) == 0 {

@@ -41,7 +41,7 @@ func (r *runner) runEngineAddon(cp *ClusterPlan, s Step) StepResult {
 		return r.unsent(cp, res, err)
 	}
 	attached := false
-	if fresh.Status == "CREATING" || fresh.Status == "UPDATING" {
+	if status := apidoc.AddonStatus(fresh.Status); status == apidoc.AddonStatusCreating || status == apidoc.AddonStatusUpdating {
 		r.notice(fmt.Sprintf("add-on %s is %s already; waiting for that update", name, fresh.Status))
 		res.Attached, res.StartedAt = true, r.d.now()
 		ctx, wait := r.waitBudget()
@@ -54,9 +54,9 @@ func (r *runner) runEngineAddon(cp *ClusterPlan, s Step) StepResult {
 		r.newRead(r.common.Limits.Read)
 		fresh, attached = settled, true
 	}
-	if fresh.Status == "DELETING" {
+	if apidoc.AddonStatus(fresh.Status) == apidoc.AddonStatusDeleting {
 		res.Status = StepBlocked
-		res.Failure = r.stepFailure(cp, res, apidoc.ReasonBusy, "add-on "+name+" is DELETING; it was not changed")
+		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonBusy, "add-on "+name+" is DELETING; it was not changed")
 		return res
 	}
 	keep, err := r.keepsAddon(cp, s, fresh.Version)

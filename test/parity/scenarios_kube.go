@@ -237,17 +237,10 @@ func kubeNodegroupScale() []Scenario {
 
 func kubeClusterUpgrade() []Scenario {
 	cmd := args("cluster", "upgrade", "prod", "--to", "1.33", "--poll-interval", pollArg, "-o", "json")
-	const (
-		control = "UpdateClusterVersion prod"
-		cni     = "UpdateAddon prod/vpc-cni"
-		dns     = "UpdateAddon prod/coredns"
-		a       = "UpdateNodegroupVersion prod/ng-a"
-		b       = "UpdateNodegroupVersion prod/ng-b"
-	)
 	return []Scenario{
 		{
 			Name: "cluster-upgrade-kube-yes", Kube: true, Seed: fleet(workloads, scripts(slow)), Args: cmd("--yes"),
-			Checks: []Check{exits(0), updatesAre(control, cni, dns, a, b), sawKube(fleettest.KubeListPDBs)},
+			Checks: []Check{exits(0), updatesAre(controlUpdate, cniUpdate, dnsUpdate, ngAUpdate, ngBUpdate), sawKube(fleettest.KubeListPDBs)},
 		},
 		{
 			// The budget of the first nodegroup's pods allows nothing. The
@@ -259,7 +252,7 @@ func kubeClusterUpgrade() []Scenario {
 		},
 		{
 			Name: "cluster-upgrade-pdb-forced", Behaviour: DrainForced, Kube: true, Seed: fleet(workloads, tight("web"), scripts(slow)),
-			Args: cmd("--yes", "--force"), Checks: []Check{exits(0), updatesAre(control, cni, dns, a, b)},
+			Args: cmd("--yes", "--force"), Checks: []Check{exits(0), updatesAre(controlUpdate, cniUpdate, dnsUpdate, ngAUpdate, ngBUpdate)},
 		},
 		{
 			// The budget of the second nodegroup's pods allows nothing. The
@@ -295,7 +288,7 @@ func kubeClusterUpgrade() []Scenario {
 				})
 				return nil
 			}}},
-			Checks: []Check{fails, updatesAre(control, cni, dns, a), resourceIs("ng-b", "1.32 ")},
+			Checks: []Check{fails, updatesAre(controlUpdate, cniUpdate, dnsUpdate, ngAUpdate), resourceIs("ng-b", "1.32 ")},
 		},
 		{
 			// After the plan is made, and before the add-on phase, someone
@@ -309,29 +302,22 @@ func kubeClusterUpgrade() []Scenario {
 				_, err := w.UpdateAddon(Region, "prod", "vpc-cni", fleettest.AddonRequest{Version: new("v1.20.0-eksbuild.1")})
 				return err
 			}}},
-			Checks: []Check{exits(0), updatesAre(control, dns, a, b), sawAnswer(fleettest.EKSDescribeAddon, "v1.20.0-eksbuild.1 UPDATING"), resourceIs("vpc-cni", "v1.20.0-eksbuild.1 ACTIVE")},
+			Checks: []Check{exits(0), updatesAre(controlUpdate, dnsUpdate, ngAUpdate, ngBUpdate), sawAnswer(fleettest.EKSDescribeAddon, "v1.20.0-eksbuild.1 UPDATING"), resourceIs("vpc-cni", "v1.20.0-eksbuild.1 ACTIVE")},
 		},
 	}
 }
 
 func kubeClusterRollback() []Scenario {
 	cmd := args("cluster", "rollback", "prod", "--poll-interval", pollArg, "-o", "json")
-	const (
-		control = "UpdateClusterVersion prod"
-		cni     = "UpdateAddon prod/vpc-cni"
-		dns     = "UpdateAddon prod/coredns"
-		a       = "UpdateNodegroupVersion prod/ng-a"
-		b       = "UpdateNodegroupVersion prod/ng-b"
-	)
 	return []Scenario{
 		{
 			Name: "cluster-rollback-kube-yes", Kube: true, Seed: fleet(upgraded, workloads, scripts(slow)), Args: cmd("--yes"),
-			Checks: []Check{exits(0), updatesAre(a, b, cni, dns, control), sawKube(fleettest.KubeListPDBs)},
+			Checks: []Check{exits(0), updatesAre(ngAUpdate, ngBUpdate, cniUpdate, dnsUpdate, controlUpdate), sawKube(fleettest.KubeListPDBs)},
 		},
 		{Name: "cluster-rollback-pdb-blocked", Behaviour: DrainBlocked, Kube: true, Seed: fleet(upgraded, workloads, tight("web"), scripts(slow)), Args: cmd("--yes")},
 		{
 			Name: "cluster-rollback-pdb-forced", Behaviour: DrainForced, Kube: true, Seed: fleet(upgraded, workloads, tight("web"), scripts(slow)),
-			Args: cmd("--yes", "--force"), Checks: []Check{exits(0), updatesAre(a, b, cni, dns, control)},
+			Args: cmd("--yes", "--force"), Checks: []Check{exits(0), updatesAre(ngAUpdate, ngBUpdate, cniUpdate, dnsUpdate, controlUpdate)},
 		},
 		{
 			// The plan's gate sees the budget of the second nodegroup before
