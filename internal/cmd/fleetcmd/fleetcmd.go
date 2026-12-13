@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -75,6 +76,17 @@ func SweepRegions(global *cmdutil.GlobalOptions, home string, allRegions bool) f
 		return fleet.Regions{Names: env}
 	}
 	return fleet.Regions{Names: fleetdata.Regions(home), Default: true}
+}
+
+// FilterRegions narrows a read before any regional client lists clusters.
+// An empty match is a successful empty read, not a default region sweep.
+func FilterRegions(r fleet.Regions, filters cmdutil.Filters) fleet.Regions {
+	if matches := filters.Predicate("region"); matches != nil {
+		r.Names = slices.DeleteFunc(slices.Clone(r.Names), func(name string) bool {
+			return !matches(name)
+		})
+	}
+	return r
 }
 
 // ChangeRegions returns the regions of a change of every cluster
@@ -149,7 +161,7 @@ func (e *RegionsClosedError) Unwrap() error { return e.Err }
 // once, in a region that every account has enabled, and reports the
 // credentials or the regions.
 func SweepError(ctx context.Context, p *awsx.Provider, res *fleet.SweepResult) error {
-	if len(res.Answered) > 0 {
+	if len(res.Answered) > 0 || (len(res.Regions.Names) == 0 && len(res.Failures) == 0 && len(res.Skipped) == 0) {
 		return nil
 	}
 	lookalike := len(res.Skipped) > 0

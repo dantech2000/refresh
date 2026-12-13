@@ -13,7 +13,7 @@ import (
 func TestFleetImports(t *testing.T) {
 	const module = "github.com/dantech2000/refresh/"
 	// allowed are the refresh packages that the package may import.
-	allowed := []string{"internal/apidoc", "internal/awsx", "internal/fanout", "internal/fleet/fleetdata"}
+	allowed := []string{"internal/domain", "internal/apidoc", "internal/awsx", "internal/fanout", "internal/fleet/fleetdata"}
 	// testOnly are the ones that only its tests may import.
 	testOnly := []string{"internal/awsx/awsxtest", "internal/fleet", "internal/fleet/fleettest", "internal/kube/kubetest"}
 	pkg, err := build.ImportDir(".", 0)

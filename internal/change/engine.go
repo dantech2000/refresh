@@ -570,7 +570,7 @@ func hopWords(ph Phase) string {
 // on from there. A run derives its plan from live state, so the same
 // command resumes it. It is "" for every other run.
 func (r *runner) resumeHint(res Result) string {
-	if res.Plan == nil || res.Plan.Kind.independent() || len(res.Clusters) != 1 {
+	if res.Plan == nil || independent(res.Plan.Kind) || len(res.Clusters) != 1 {
 		return ""
 	}
 	statuses := map[StepRef]StepStatus{}

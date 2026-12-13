@@ -56,6 +56,12 @@ func (c *call) ec2Filters() []ec2Filter {
 // passes a filter, and ok=false for a filter name the fake does not model,
 // which fails the request so a test never reads a filter that was ignored.
 func ec2Select[T any](c *call, items []T, idKey, notFound string, id func(T) string, match func(T, ec2Filter) (keep, ok bool)) ([]T, error) {
+	return ec2SelectVisible(c, items, idKey, notFound, id, match, func(T) bool { return true })
+}
+
+// ec2SelectVisible checks region visibility before evaluating IDs or filters.
+// Only matching items are copied out of the source slice.
+func ec2SelectVisible[T any](c *call, items []T, idKey, notFound string, id func(T) string, match func(T, ec2Filter) (keep, ok bool), visible func(T) bool) ([]T, error) {
 	var asked []string
 	if idKey != "" {
 		asked = c.in.list(idKey)
@@ -68,7 +74,7 @@ func ec2Select[T any](c *call, items []T, idKey, notFound string, id func(T) str
 		return nil, newError("InvalidParameterCombination", "The parameter "+idKey+" cannot be used with the parameter maxResults")
 	}
 	for _, want := range asked {
-		if !slices.ContainsFunc(items, func(it T) bool { return id(it) == want }) {
+		if !slices.ContainsFunc(items, func(it T) bool { return visible(it) && id(it) == want }) {
 			return nil, newError(notFound, "The ID '"+want+"' does not exist")
 		}
 	}
@@ -80,6 +86,9 @@ func ec2Select[T any](c *call, items []T, idKey, notFound string, id func(T) str
 	}
 	var out []T
 	for _, it := range items {
+		if !visible(it) {
+			continue
+		}
 		if len(asked) > 0 && !slices.Contains(asked, id(it)) {
 			continue
 		}
@@ -141,16 +150,14 @@ func ec2DescribeImages(c *call) (any, error) {
 
 func ec2DescribeInstances(c *call) (any, error) {
 	var instances []fleettest.Instance
+	var err error
 	c.world.View(func(s *fleettest.State) {
-		for _, i := range s.Instances {
-			if !c.sees(i.Region) {
-				continue
-			}
-			i.Tags = maps.Clone(i.Tags)
-			instances = append(instances, i)
+		instances, err = ec2SelectVisible(c, s.Instances, "InstanceId", "InvalidInstanceID.NotFound", func(i fleettest.Instance) string { return i.ID }, matchInstance, func(i fleettest.Instance) bool { return c.sees(i.Region) })
+		// The world can mutate tags as soon as View returns.
+		for i := range instances {
+			instances[i].Tags = maps.Clone(instances[i].Tags)
 		}
 	})
-	instances, err := ec2Select(c, instances, "InstanceId", "InvalidInstanceID.NotFound", func(i fleettest.Instance) string { return i.ID }, matchInstance)
 	if err != nil {
 		return nil, err
 	}

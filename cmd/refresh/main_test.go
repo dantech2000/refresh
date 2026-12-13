@@ -445,3 +445,18 @@ func TestLogs(t *testing.T) {
 		})
 	}
 }
+
+func TestTimingsStayOnStderr(t *testing.T) {
+	for _, args := range [][]string{{"version", "-o", "json"}, {"status", "--timeout=-1s"}} {
+		invoke := func(args []string) (int, string, string) {
+			f, _, out, diag := cmdutiltest.NewFactory()
+			code := execute(t.Context(), args, f)
+			return code, out.String(), diag.String()
+		}
+		code, out, diag := invoke(args)
+		got, stdout, stderr := invoke(append(args, "--timings"))
+		if got != code || stdout != out || !strings.HasPrefix(stderr, diag+"Performance\n") || !strings.Contains(stderr, "AWS calls: 0") {
+			t.Fatalf("%v: exit %d stdout %q stderr %q", args, got, stdout, stderr)
+		}
+	}
+}

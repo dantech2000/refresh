@@ -2,6 +2,7 @@ exit: 3
 error: 1 blocking insight(s): Deprecated APIs removed in Kubernetes v1.33
 --- stdout ---
 Plan   [X] Blocked   ClusterUpgrade
+  1 blocking insight(s): Deprecated APIs removed in Kubernetes v1.33
 
 PLAN
   operation       ClusterUpgrade

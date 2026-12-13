@@ -73,7 +73,7 @@ func planRoll(ctx context.Context, d Deps, req RollRequest) (*Plan, error) {
 // matches nothing.
 func planRollCluster(ctx context.Context, d Deps, req RollRequest, t Target) (*ClusterPlan, error) {
 	clients := d.AWS.Clients(t.Region)
-	snap, err := d.Fetch.Fetch(ctx, clients, t.Cluster, fleet.Need{Nodegroups: true, Addons: true, AMI: true, InstanceIDs: true})
+	snap, err := d.Fetch.Fetch(ctx, clients, t.Cluster, fleet.RollRead())
 	if err != nil {
 		return nil, &ClusterReadError{Target: Target{Region: clients.Region, Cluster: t.Cluster}, Err: err}
 	}

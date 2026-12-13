@@ -13,6 +13,7 @@ import (
 	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/cmd/fleetcmd"
 	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fanout"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
@@ -41,7 +42,7 @@ type listOptions struct {
 
 	// health holds the results of --show-health for each cluster, by
 	// region and name, and the failures of its checks.
-	health map[string]clusterHealth
+	health map[domain.ClusterRef]clusterHealth
 }
 
 // clusterHealth is what --show-health found for one cluster.
@@ -50,27 +51,32 @@ type clusterHealth struct {
 	failures []apidoc.Failure
 }
 
-// healthKey is the key of a cluster in the results of --show-health: its
-// region and its name.
-func healthKey(c fleet.Cluster) string {
-	return c.Region + "/" + c.Name
-}
-
 // checkHealth runs the checks that need no Kubernetes access on every
-// cluster of snaps that was read, with the clients of its region, all at
-// once. The caller passes the clusters that the filters select.
-func (o *listOptions) checkHealth(ctx context.Context, provider *awsx.Provider, snaps []*fleet.Snapshot) map[string]clusterHealth {
-	results := fanout.ForEach(ctx, snaps, max(len(snaps), 1), func(ctx context.Context, snap *fleet.Snapshot) clusterHealth {
+// selected cluster. Bound live jobs separately from the AWS request slots
+// so a queued check never holds a slot that its own requests need.
+func (o *listOptions) checkHealth(ctx context.Context, provider *awsx.Provider, snaps []*fleet.Snapshot) map[domain.ClusterRef]clusterHealth {
+	limit := provider.MaxInFlight()
+	if limit <= 0 {
+		limit = fanout.DefaultConcurrency
+	}
+	checks := health.AWSOnly()
+	results, started := fanout.ForEachIn(ctx, make(chan struct{}, min(limit, len(snaps))), snaps, func(ctx context.Context, snap *fleet.Snapshot) clusterHealth {
 		if snap.Have.Cluster != fleet.Collected {
 			return clusterHealth{}
 		}
-		rs := health.Run(ctx, health.AWSOnly(), &health.Input{Snapshot: snap, Clients: provider.Clients(snap.Cluster.Region), Now: snap.FetchedAt, NoKube: "cluster list connects to no cluster"})
+		rs := health.Run(ctx, checks, &health.Input{Snapshot: snap, Clients: provider.Clients(snap.Cluster.Region), Now: snap.FetchedAt, NoKube: "cluster list connects to no cluster"})
 		return clusterHealth{doc: health.Doc(rs), failures: health.Failures(rs)}
 	})
-	out := make(map[string]clusterHealth, len(snaps))
+	out := make(map[domain.ClusterRef]clusterHealth, len(snaps))
 	for i, snap := range snaps {
 		if snap.Have.Cluster == fleet.Collected {
-			out[healthKey(snap.Cluster)] = results[i]
+			if i >= started {
+				f := apidoc.NewFailure(apidoc.FailureCluster, snap.Cluster.Name, apidoc.ReasonNotAttempted, "health checks did not start before the request ended")
+				f.Region = snap.Cluster.Region
+				results[i].failures = []apidoc.Failure{f}
+				results[i].doc = apidoc.Health{Summary: apidoc.HealthUnreadable, Checks: []apidoc.HealthResult{}}
+			}
+			out[snap.Cluster.Ref()] = results[i]
 		}
 	}
 	return out
@@ -110,7 +116,7 @@ Exit codes:
   refresh cluster list -r us-east-1 -r eu-west-1 --sort version --desc
 
   # Every region, only the production clusters that are being updated
-  refresh cluster list -A -f name=prod-* -f status=UPDATING
+  refresh cluster list -A -f 'name=prod-*' -f status=UPDATING
 
   # Names and versions for a script
   refresh cluster list -o json | jq -r '.clusters[] | "\(.name) \(.version)"'`,
@@ -153,7 +159,8 @@ func (o *listOptions) run(ctx context.Context, ios *cmdutil.IOStreams) error {
 
 	// The name and the region are known before any describe call, so
 	// those filters save the calls for the clusters they drop.
-	early := o.filters.Only(keyName, keyRegion)
+	regions = fleetcmd.FilterRegions(regions, o.filters)
+
 	// A watch redraws the whole screen for each read, so it shows no rows
 	// before the read is done.
 	progress := fleetcmd.NewProgress(ios, o.output == cmdutil.FormatTable && !o.watch, len(regions.Names),
@@ -164,19 +171,12 @@ func (o *listOptions) run(ctx context.Context, ios *cmdutil.IOStreams) error {
 	fetcher := fleet.Fetcher{Now: o.f.Now}
 	var need fleet.Need
 	if o.showHealth {
-		need = fleet.Need{Nodegroups: true, InstanceIDs: true}
+		need = fleet.ClusterNodesRead()
 	}
 	res := fetcher.Sweep(ctx, provider, regions, fleet.SweepOptions{
-		Need: need,
-		Match: func(region, name string) bool {
-			return early.Match(func(key string) []string {
-				if key == keyRegion {
-					return []string{region}
-				}
-				return []string{name}
-			})
-		},
-		OnRegion: progress.Add,
+		Need:      need,
+		MatchName: o.filters.Predicate(keyName),
+		OnRegion:  progress.Add,
 	})
 	progress.Clear()
 	if err := fleetcmd.SweepError(ctx, provider, res); err != nil {
@@ -244,7 +244,7 @@ func (o *listOptions) rows(snaps []*fleet.Snapshot) []apidoc.Cluster {
 	rows := make([]apidoc.Cluster, len(selected))
 	for i, snap := range selected {
 		rows[i] = snap.ClusterDoc()
-		if h, ok := o.health[healthKey(snap.Cluster)]; ok {
+		if h, ok := o.health[snap.Cluster.Ref()]; ok {
 			doc := h.doc
 			rows[i].Health = &doc
 			rows[i].Incomplete = rows[i].Incomplete || len(h.failures) > 0

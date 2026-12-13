@@ -47,7 +47,7 @@ PodDisruptionBudgets. The Kubernetes version of a nodegroup never changes
 here; "cluster upgrade" does that.
 
 With no name, every nodegroup of the cluster is a target. A name is exact.
--f selects by pattern, such as -f name=web-*, and the confirmation lists
+-f selects by pattern, such as -f 'name=web-*', and the confirmation lists
 the matches. A nodegroup that is on the latest AMI is left alone, unless
 --reroll asks for a roll anyway. A nodegroup with a custom AMI is never
 rolled: publish a new launch template version for it.
@@ -96,7 +96,7 @@ ignores all three.
   refresh nodegroup update web api -c prod --yes
 
   # Roll the nodegroups that match a pattern
-  refresh nodegroup update -c prod -f name=web-*
+  refresh nodegroup update -c prod -f 'name=web-*'
 
   # Roll every cluster of two regions
   refresh nodegroup update --all-clusters -r us-east-1,us-west-2 --yes`,
@@ -149,7 +149,7 @@ func (o *updateOptions) validate() error {
 	case o.allClusters && o.cluster != "":
 		return errors.New("--all-clusters and -c/--cluster cannot be used together: one names every cluster and the other names one")
 	case o.allClusters && len(o.nodegroups) > 0:
-		return errors.New("--all-clusters takes no nodegroup name: a name belongs to one cluster. Select with -f, such as -f name=web-*")
+		return errors.New("--all-clusters takes no nodegroup name: a name belongs to one cluster. Select with -f, such as -f 'name=web-*'")
 	case o.allClusters && o.f.Global.KubeContext != "":
 		return errors.New("--all-clusters and --kube-context cannot be used together: each cluster has its own kubeconfig context, matched by its endpoint")
 	case o.changelog && !o.change.DryRun:

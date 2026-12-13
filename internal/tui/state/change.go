@@ -3,58 +3,104 @@ package state
 import (
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/change"
-	"github.com/dantech2000/refresh/internal/fleet"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/noderoll"
 )
 
 // ChangeID names one change that the UI started or watches.
 type ChangeID uint64
 
-// Action is what a key proposes: the kind, the cluster, and the parts
-// that the kind takes. The kinds are change.NodegroupUpdate (a roll of one
-// nodegroup), change.AddonUpdate (every add-on), change.ClusterUpgrade,
-// and change.ClusterRollback.
-type Action struct {
-	Kind    change.Kind
-	Cluster Key
-	// Nodegroup is the one nodegroup of a roll.
-	Nodegroup string
-	// To is the version of an upgrade: the next minor, or the live version
-	// for a catch-up of the nodegroups and the add-ons.
-	To fleet.Version
-	// Only limits an upgrade to these parts, as --only does. Empty means
-	// every part.
-	Only []change.Part
+// Action describes one proposed change.
+type Action interface {
+	action()
+	Kind() change.Kind
+	Target() Key
+	Describe(withCluster bool) string
 }
 
-// Describe names the action for a notice, such as "the upgrade of prod to
-// 1.34". Without the cluster, for a line that names the cluster beside
-// it, it is "the upgrade to 1.34".
-func (a Action) Describe(withCluster bool) string {
-	c := a.Cluster.Name
-	switch a.Kind {
-	case change.NodegroupUpdate:
-		if withCluster {
-			return "the roll of " + a.Nodegroup + " in " + c
-		}
-		return "the roll of nodegroup " + a.Nodegroup
-	case change.AddonUpdate:
-		if withCluster {
-			return "the add-on update of " + c
-		}
-		return "the update of the add-ons"
-	case change.ClusterUpgrade:
-		if withCluster {
-			return "the upgrade of " + c + " to " + a.To.String()
-		}
-		return "the upgrade to " + a.To.String()
-	case change.ClusterRollback:
-		if withCluster {
-			return "the rollback of " + c
-		}
-		return "the rollback"
+// RollNodegroup proposes a roll of one managed nodegroup.
+type RollNodegroup domain.NodegroupRef
+
+func (RollNodegroup) action() {}
+
+// Kind identifies the change operation.
+func (RollNodegroup) Kind() change.Kind { return change.NodegroupUpdate }
+
+// Target returns the cluster of the proposed change.
+func (a RollNodegroup) Target() Key { return a.Cluster }
+
+// Describe names the action for a notice, optionally including the cluster.
+func (a RollNodegroup) Describe(withCluster bool) string {
+	c := string(a.Cluster.Name)
+	if withCluster {
+		return "the roll of " + string(a.Name) + " in " + c
 	}
-	return string(a.Kind)
+	return "the roll of nodegroup " + string(a.Name)
+}
+
+// UpdateAddons proposes an update of every installed add-on.
+type UpdateAddons struct{ Cluster Key }
+
+func (UpdateAddons) action() {}
+
+// Kind identifies the change operation.
+func (UpdateAddons) Kind() change.Kind { return change.AddonUpdate }
+
+// Target returns the cluster of the proposed change.
+func (a UpdateAddons) Target() Key { return a.Cluster }
+
+// Describe names the action for a notice, optionally including the cluster.
+func (a UpdateAddons) Describe(withCluster bool) string {
+	c := string(a.Cluster.Name)
+	if withCluster {
+		return "the add-on update of " + c
+	}
+	return "the update of the add-ons"
+}
+
+// UpgradeCluster proposes an upgrade or a catch-up at the current version.
+type UpgradeCluster struct {
+	Cluster   Key
+	To        domain.Version
+	Only      []change.Part
+	Nodegroup domain.NodegroupName
+}
+
+func (UpgradeCluster) action() {}
+
+// Kind identifies the change operation.
+func (UpgradeCluster) Kind() change.Kind { return change.ClusterUpgrade }
+
+// Target returns the cluster of the proposed change.
+func (a UpgradeCluster) Target() Key { return a.Cluster }
+
+// Describe names the action for a notice, optionally including the cluster.
+func (a UpgradeCluster) Describe(withCluster bool) string {
+	c := string(a.Cluster.Name)
+	if withCluster {
+		return "the upgrade of " + c + " to " + a.To.String()
+	}
+	return "the upgrade to " + a.To.String()
+}
+
+// RollbackCluster proposes a control plane rollback.
+type RollbackCluster struct{ Cluster Key }
+
+func (RollbackCluster) action() {}
+
+// Kind identifies the change operation.
+func (RollbackCluster) Kind() change.Kind { return change.ClusterRollback }
+
+// Target returns the cluster of the proposed change.
+func (a RollbackCluster) Target() Key { return a.Cluster }
+
+// Describe names the action for a notice, optionally including the cluster.
+func (a RollbackCluster) Describe(withCluster bool) string {
+	c := string(a.Cluster.Name)
+	if withCluster {
+		return "the rollback of " + c
+	}
+	return "the rollback"
 }
 
 // Proposal is a dry run that the dialog shows. Starting it is consent to

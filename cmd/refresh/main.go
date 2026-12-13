@@ -94,7 +94,11 @@ func execute(ctx context.Context, args []string, f *cmdutil.Factory) int {
 			log.SetFlags(flags)
 		}()
 	}
-	return exitCode(ctx, f.IOStreams.ErrOut, cmd.ExecuteContext(ctx))
+	code := exitCode(ctx, f.IOStreams.ErrOut, cmd.ExecuteContext(ctx))
+	if f.Timings != nil {
+		_, _ = fmt.Fprint(f.IOStreams.ErrOut, f.Timings.String())
+	}
+	return code
 }
 
 // exitCode prints err once on errOut and returns the exit code for it. An

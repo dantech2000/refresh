@@ -2,6 +2,7 @@ exit: 3
 error: dry run: a real run would be blocked
 --- stdout ---
 Plan   [X] Blocked   NodegroupUpdate
+  DrainBlockers: PDB default/web allows 0 disruptions on the target nodegroups; the roll would stall on eviction
 
 PLAN
   operation  NodegroupUpdate

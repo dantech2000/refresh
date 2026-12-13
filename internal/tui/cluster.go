@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -18,109 +17,30 @@ func (m Model) clusterScreen(w, h int) Block {
 	if c.Name == "" {
 		return Block{{}, {sp(1), m.heading("Cluster")}, {}, {sp(1), dim("No cluster selected. The fleet screen lists them.")}}
 	}
-	head := Line{sp(1), m.heading(c.Name), sp(2), sub(c.Region), sp(2), tx(c.Version.String()), sp(2)}
+	head := Line{sp(1), m.heading(string(c.Name)), sp(2), sub(string(c.Region)), sp(2), tx(c.Version.String()), sp(2)}
 	head = append(head, m.supportSeg(c)...)
 	right := Line{m.tok(c.Status, statusText(c)), sp(1)}
 	top := Block{{}, joinRight(head, right, w), append(Line{sp(1)}, hrule(w-2, m.bd)...)}
 	bodyH := h - len(top)
-	lw := w * 48 / 100
+	// Give full release identifiers room while keeping the readiness
+	// pane at least 54 cells wide on larger terminals.
+	lw := max(w*48/100, min(98, w-55))
 	rw := w - lw - 1
 	return append(top, hjoin(bodyH, col{m.resources(c.Snapshot, lw, bodyH), lw}, vrule(bodyH, m.bd), col{m.readinessPane(rw, bodyH), rw})...)
 }
 
 // resources lists the nodegroups and the add-ons of the snapshot.
 func (m Model) resources(snap *fleet.Snapshot, w, h int) Block {
-	out := append(Block{{}}, m.nodegroupRows(snap, w)...)
+	if snap == nil {
+		return Block{{sp(1), dim("Cluster data unavailable")}}.fit(w, h)
+	}
+	tables := m.tables(snap, w, h)
+	out := append(Block{{}}, tables.nodegroups(m)...)
 	out = append(out, Line{})
-	out = append(out, m.addonRows(snap.Addons, w)...)
+	if len(out) < h {
+		out = append(out, tables.addons(m)...)
+	}
 	return out.fit(w, h)
-}
-
-// nodegroupRows is the nodegroup table of the cluster screen, with its
-// heading.
-func (m Model) nodegroupRows(snap *fleet.Snapshot, w int) Block {
-	out := Block{{sp(1), m.heading("Nodegroups"), sp(2), dim(plural(len(snap.Nodegroups), "nodegroup"))}}
-	if len(snap.Nodegroups) == 0 {
-		out = append(out, Line{sp(1), dim("none")})
-	}
-	nameW := len("NAME")
-	for _, n := range snap.Nodegroups {
-		nameW = max(nameW, width(n.Name))
-	}
-	nameW = min(nameW, 28) + 2
-	out = append(out, Line{sp(1), bold(view.RoleDim, padRight("NAME", nameW)+padRight("VERSION", 9)+padRight("STATUS", 10)+padRight("AMI", 10)+"SIZE")})
-	for _, n := range snap.Nodegroups {
-		l := append(Line{sp(1)}, Line{tx(n.Name)}.Fit(nameW)...)
-		if n.State != fleet.Collected {
-			out = append(out, append(l, m.tok(view.Unknown, "could not be read")).Fit(w))
-			continue
-		}
-		version := Line{tx(n.Version.String())}
-		if behindCP(snap, n) {
-			version = Line{statusSeg(view.Warn, n.Version.String())}
-		}
-		l = append(l, version.Fit(9)...)
-		l = append(l, Line{m.tok(view.StatusOf(n.Status), strings.ToLower(string(n.Status)))}.Fit(10)...)
-		l = append(l, Line{m.amiSeg(n)}.Fit(10)...)
-		sizes := "?"
-		if n.SizesKnown {
-			sizes = fmt.Sprintf("%d (%d-%d)", n.Desired, n.Min, n.Max)
-		}
-		out = append(out, append(l, sub(sizes)).Fit(w))
-	}
-	return out
-}
-
-// addonRows is the add-on table of the cluster screen, with its heading.
-func (m Model) addonRows(addons []fleet.Addon, w int) Block {
-	out := Block{{sp(1), m.heading("Add-ons"), sp(2), dim(plural(len(addons), "add-on"))}}
-	if len(addons) == 0 {
-		out = append(out, Line{sp(1), dim("none")})
-	}
-	nameW := len("NAME")
-	for _, a := range addons {
-		nameW = max(nameW, width(a.Name))
-	}
-	nameW = min(nameW, 28) + 2
-	out = append(out, Line{sp(1), bold(view.RoleDim, padRight("NAME", nameW)+padRight("VERSION", 24)+padRight("STATUS", 10)+"LATEST")})
-	for _, a := range addons {
-		l := append(Line{sp(1)}, Line{tx(a.Name)}.Fit(nameW)...)
-		if a.State != fleet.Collected {
-			out = append(out, append(l, m.tok(view.Unknown, "could not be read")).Fit(w))
-			continue
-		}
-		l = append(l, Line{sub(a.Version)}.Fit(24)...)
-		l = append(l, Line{m.tok(view.StatusOf(a.Status), strings.ToLower(string(a.Status)))}.Fit(10)...)
-		switch behind, known := a.Behind(); {
-		case !known:
-			l = append(l, dim("unknown"))
-		case behind:
-			l = append(l, m.tok(view.Warn, a.Latest))
-		default:
-			l = append(l, m.tok(view.Healthy, "current"))
-		}
-		out = append(out, l.Fit(w))
-	}
-	return out
-}
-
-// amiSeg is the AMI cell of a nodegroup.
-func (m Model) amiSeg(n fleet.Nodegroup) Seg {
-	status, known := n.AMIStatus()
-	if !known {
-		return dim("unknown")
-	}
-	switch status {
-	case apidoc.AMILatest:
-		return m.tok(view.Healthy, "latest")
-	case apidoc.AMIOutdated:
-		return m.tok(view.Warn, "outdated")
-	case apidoc.AMIUpdating:
-		return m.tok(view.Progress, "updating")
-	case apidoc.AMICustom:
-		return sub("custom")
-	}
-	return dim("n/a")
 }
 
 // checks are the results of the last readiness run of the selected
@@ -182,9 +102,10 @@ func (m Model) readinessPane(w, h int) Block {
 // checkRows is one row for each check of a readiness run, with the marker
 // on the selected one.
 func (m Model) checkRows(checks []health.Result, w int) Block {
-	nameW := len("CHECK")
+	nameW, markW := len("CHECK"), 0
 	for _, ch := range checks {
 		nameW = max(nameW, width(ch.Name))
+		markW = max(markW, width(m.th.Mark(view.HealthStatus(ch.Outcome))))
 	}
 	nameW += 2
 	out := make(Block, 0, len(checks))
@@ -193,9 +114,15 @@ func (m Model) checkRows(checks []health.Result, w int) Block {
 		if i == m.checkSel {
 			marker = role(view.RoleAccent, m.bd.Marker+" ")
 		}
-		l := Line{sp(1), marker, m.mark(outcomeStatus(ch.Outcome)), sp(1)}
-		l = append(l, Line{tx(ch.Name)}.Fit(nameW)...)
-		l = append(l, sub(ch.Message)).Fit(w)
+		status := view.HealthStatus(ch.Outcome)
+		mark := m.mark(status)
+		l := Line{sp(1), marker, mark, sp(markW - width(mark.Text) + 1)}
+		name, message := tx(ch.Name), sub(ch.Message)
+		if ch.Outcome == health.Skipped {
+			name, message = dim(ch.Name), dim(ch.Message)
+		}
+		l = append(l, Line{name}.Fit(nameW)...)
+		l = append(l, message).Fit(w)
 		if i == m.checkSel {
 			l = l.WithBG(view.RoleSurface)
 		}
@@ -269,15 +196,11 @@ func insightCounts(rep *health.ReadinessReport) string {
 
 // outcomeStatus maps the outcome of a check to the status that paints it.
 func outcomeStatus(o health.Outcome) view.Status {
-	switch o {
-	case health.Pass:
-		return view.Healthy
-	case health.Warn:
-		return view.Warn
-	case health.Fail:
-		return view.Fail
-	case health.Skipped:
+	if o == health.Skipped {
 		return view.Neutral
+	}
+	if status := view.HealthStatus(o); status != view.NoStatus {
+		return status
 	}
 	return view.Unknown
 }

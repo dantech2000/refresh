@@ -13,9 +13,9 @@ import (
 // current nodegroup and one current add-on, all read.
 func findingsSnapshot() *Snapshot {
 	return &Snapshot{
-		Cluster: Cluster{Name: "prod", Region: "us-east-1", Status: "ACTIVE", Version: Version{1, 33},
+		Cluster: Cluster{Name: "prod", Region: "us-east-1", Status: "ACTIVE", Version: Version{Major: 1, Minor: 33},
 			Support: Support{Tier: apidoc.SupportStandard}},
-		Nodegroups: []Nodegroup{{Name: "web", State: Collected, Status: "ACTIVE", Version: Version{1, 33},
+		Nodegroups: []Nodegroup{{Name: "web", State: Collected, Status: "ACTIVE", Version: Version{Major: 1, Minor: 33},
 			AMIType: "AL2023_x86_64_STANDARD", AMI: AMI{State: Collected, Current: "ami-1", Latest: "ami-1"}}},
 		Addons: []Addon{{Name: "vpc-cni", State: Collected, Status: "ACTIVE",
 			Version: "v1.20.0-eksbuild.1", Latest: "v1.20.0-eksbuild.1", LatestState: Collected}},
@@ -135,7 +135,7 @@ func TestFindings(t *testing.T) {
 		},
 		{
 			name: "a nodegroup behind the control plane",
-			edit: func(s *Snapshot) { s.Nodegroups[0].Version = Version{1, 32} },
+			edit: func(s *Snapshot) { s.Nodegroups[0].Version = Version{Major: 1, Minor: 32} },
 			want: func(f *Findings) { f.BehindNodegroups = 1 }, standing: StandingNeedsAttention,
 		},
 		{
@@ -198,7 +198,7 @@ func TestFindings(t *testing.T) {
 		{
 			name: "something to do wins over incomplete",
 			edit: func(s *Snapshot) {
-				s.Nodegroups[0].Version = Version{1, 32}
+				s.Nodegroups[0].Version = Version{Major: 1, Minor: 32}
 				s.Failures = []apidoc.Failure{readFailure}
 			},
 			want:     func(f *Findings) { f.BehindNodegroups, f.Incomplete = 1, true },

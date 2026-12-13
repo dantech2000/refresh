@@ -2,6 +2,7 @@ exit: 3
 error: prod is busy (cluster UPDATING); nothing was started. Run it again once that finishes
 --- stdout ---
 Plan   [X] Blocked   AddonUpdate
+  prod is busy (cluster UPDATING); nothing was started. Run it again once that finishes
 
 PLAN
   operation  AddonUpdate

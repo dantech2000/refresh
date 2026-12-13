@@ -19,10 +19,12 @@ func TestMemo_DedupesConcurrentLookupsPerKey(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
+	var hits atomic.Int32
+	ctx := WithMemoHit(t.Context(), func() { hits.Add(1) })
 	results := make([]int, 8)
 	for i := range results {
 		wg.Go(func() {
-			v, err := m.Get(context.Background(), "k", lookup)
+			v, err := m.Get(ctx, "k", lookup)
 			if err != nil {
 				t.Errorf("Get: %v", err)
 			}
@@ -32,6 +34,9 @@ func TestMemo_DedupesConcurrentLookupsPerKey(t *testing.T) {
 	close(release)
 	wg.Wait()
 
+	if got := hits.Load(); got != 7 {
+		t.Errorf("memo hits = %d, want 7", got)
+	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("lookups = %d, want 1", n)
 	}

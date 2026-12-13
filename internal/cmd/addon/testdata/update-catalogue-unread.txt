@@ -2,6 +2,7 @@ exit: 4
 error: could not read the versions of add-on vpc-cni that Kubernetes 1.33 can run; could not read every add-on of prod, so nothing shows that no change is running
 --- stdout ---
 Plan   [X] Blocked   AddonUpdate
+  could not read the versions of add-on vpc-cni that Kubernetes 1.33 can run
 
 PLAN
   operation  AddonUpdate

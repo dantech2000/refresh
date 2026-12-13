@@ -13,6 +13,11 @@ demand, and the changes of the cluster commands: their dry runs, their health
 gates, and their progress while they run. It reads the fleet with the same
 code as `refresh status`, every `--interval` and on ++ctrl+r++.
 
+Each background sweep reads current cluster, nodegroup and add-on state.
+The UI reuses recommended AMIs and compatible add-on versions for up to five
+minutes and support dates for up to six hours. Press ++ctrl+r++ to refresh
+these lookups immediately. Readiness checks and changes use fresh reads.
+
 !!! note "Read-only unless you say otherwise"
     Without `--allow-changes` the UI starts nothing. The change keys still
     run the dry run and show the plan with the command that makes the same

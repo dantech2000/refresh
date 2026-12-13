@@ -22,9 +22,8 @@ type Regions struct {
 // SweepOptions say what a sweep reads.
 type SweepOptions struct {
 	Need Need
-	// Match, when set, selects clusters by region and name before any
-	// describe call.
-	Match func(region, name string) bool
+	// MatchName selects names before any describe call.
+	MatchName func(string) bool
 	// OnRegion, when set, gets the snapshots of each region that answers,
 	// as soon as the region is done. Calls do not overlap. It must not
 	// block.
@@ -78,6 +77,9 @@ func (f *Fetcher) Sweep(ctx context.Context, p *awsx.Provider, r Regions, opts S
 			clients = p.SweepClients(region).Clients
 		}
 		snaps, err := f.sweepRegion(ctx, clients, p.MaxInFlight(), opts)
+		if err == nil {
+			p.Timings().RegionDone(len(snaps))
+		}
 		if err == nil && opts.OnRegion != nil {
 			report.Lock()
 			opts.OnRegion(region, snaps)
@@ -114,8 +116,8 @@ func (f *Fetcher) sweepRegion(ctx context.Context, c *awsx.Clients, limit int, o
 	if err != nil {
 		return nil, err
 	}
-	if opts.Match != nil {
-		names = slices.DeleteFunc(names, func(name string) bool { return !opts.Match(c.Region, name) })
+	if opts.MatchName != nil {
+		names = slices.DeleteFunc(names, func(name string) bool { return !opts.MatchName(name) })
 	}
 	slices.Sort(names)
 	if limit <= 0 {

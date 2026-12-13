@@ -28,6 +28,21 @@ against a fake fleet, with no account.
 When a check fails, fix the code. Do not edit an `imports_test.go`, a pinned
 command list, or `test/conventions` to make a change pass.
 
+## Code map
+
+- `internal/domain` holds comparable resource identities and Kubernetes
+  versions. It uses only the standard library.
+- `internal/fleet/reads.go` defines the data each view requests. Callers
+  choose when to use a fresh fetcher. The background sweep skips AMI age,
+  compute details and update history.
+- `internal/tui/state/change.go` defines the four actions the UI can
+  propose. The backend builds the same change requests as the CLI.
+- `internal/view/columns.go` identifies columns independently of their
+  headings. The order passed to `FitColumns` determines which columns
+  disappear first.
+- `//exhaustive:enforce` marks switches over internal decisions checked
+  by lint. AWS status values can expand independently of a release.
+
 ## Design rules that no check holds
 
 - A partial result is never a success. A read that fails becomes a failure

@@ -10,13 +10,17 @@ import (
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fanout"
 )
+
+// UpdateID identifies an EKS update in cluster history.
+type UpdateID = domain.UpdateID
 
 // Update is one EKS update of the cluster itself, as far as the rollback
 // window needs it.
 type Update struct {
-	ID string
+	ID UpdateID
 	// Type and Status are the EKS values, such as VersionUpdate and
 	// Successful.
 	Type   string
@@ -129,7 +133,7 @@ func (f *Fetcher) fetchUpdates(ctx context.Context, c *awsx.Clients, cluster str
 // newUpdate copies what DescribeUpdate returned. A version that does not
 // parse stays the zero value: not known.
 func newUpdate(in *ekstypes.Update) Update {
-	u := Update{ID: aws.ToString(in.Id), Type: string(in.Type), Status: apidoc.UpdateStatus(in.Status), CreatedAt: aws.ToTime(in.CreatedAt)}
+	u := Update{ID: UpdateID(aws.ToString(in.Id)), Type: string(in.Type), Status: apidoc.UpdateStatus(in.Status), CreatedAt: aws.ToTime(in.CreatedAt)}
 	for _, p := range in.Params {
 		if p.Type == ekstypes.UpdateParamTypeVersion {
 			u.Version, _ = ParseVersion(aws.ToString(p.Value))

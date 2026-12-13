@@ -109,7 +109,7 @@ func (o *describeOptions) run(ctx context.Context) error {
 	ios := o.ios
 	ctx, cancel := cmdutil.WithTimeout(ctx, o.f.Global.Timeout)
 	defer cancel()
-	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, fleet.Need{Nodegroups: true, InstanceIDs: true, Addons: true, Support: true, VPC: true})
+	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, fleet.ClusterOverviewRead())
 	if err != nil {
 		return err
 	}
@@ -255,7 +255,7 @@ func addonsSection(addons []apidoc.Addon) view.Section {
 		s.Items = append(s.Items, view.Item{Name: a.Name, Fields: []view.Field{
 			{Name: "version", Value: view.OrUnknown(a.Incomplete, a.Version)},
 			{Name: "status", Value: view.OrUnknown(a.Incomplete, a.Status), Status: view.StatusOf(a.Status)},
-			{Name: "health", Value: view.OrUnknown(a.Incomplete, string(a.Health))},
+			{Name: "health", Value: view.OrUnknown(a.Incomplete, string(a.Health)), Status: view.AddonHealthStatus(a.Health)},
 		}})
 	}
 	return s

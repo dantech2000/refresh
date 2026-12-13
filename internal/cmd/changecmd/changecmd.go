@@ -175,12 +175,10 @@ func planExit(plan *change.Plan) error {
 // does not exist gets the names that are close to it and the command that
 // lists them all.
 func planError(ctx context.Context, d change.Deps, err error) error {
-	var read *change.ClusterReadError
-	if errors.As(err, &read) {
+	if read, ok := errors.AsType[*change.ClusterReadError](err); ok {
 		return fleetcmd.ClusterError(ctx, d.Fetch, d.AWS.Clients(read.Region), read.Cluster, read.Err)
 	}
-	var missing *change.NotFoundError
-	if errors.As(err, &missing) {
+	if missing, ok := errors.AsType[*change.NotFoundError](err); ok {
 		what, list := "nodegroup", "refresh nodegroup list -c "
 		if missing.Kind == change.StepAddon {
 			what, list = "add-on", "refresh addon list -c "
@@ -189,8 +187,7 @@ func planError(ctx context.Context, d change.Deps, err error) error {
 	}
 	// No region of a fleet answered. The sweep tells bad credentials from
 	// regions that are closed, as the read commands do.
-	var discovery *change.DiscoveryError
-	if errors.As(err, &discovery) {
+	if discovery, ok := errors.AsType[*change.DiscoveryError](err); ok {
 		if sweepErr := fleetcmd.SweepError(ctx, d.AWS, discovery.Sweep); sweepErr != nil {
 			return sweepErr
 		}

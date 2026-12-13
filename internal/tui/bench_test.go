@@ -17,14 +17,14 @@ import (
 const maxFrameAllocs = 4000
 
 // maxChangeFrameAllocs is the gate of one frame of the Change screen with
-// a 60-node roll and a log at the cap. The log lines are worded for every
-// entry before the newest fit: the first measurement was about 11,000.
-const maxChangeFrameAllocs = 16000
+// a 60-node roll and a full history after the first render.
+const maxChangeFrameAllocs = 3500
 
 func fleetModel(w, h int) Model {
 	m := New(context.Background(), &scripted{}, colorTheme)
 	m.w, m.h = w, h
 	m.st, m.loaded, m.now = fleetState(200), true, now
+	m.metrics = measureFleet(m.st.Clusters)
 	m.sel = 100
 	return m
 }
@@ -87,5 +87,39 @@ func TestFrameAllocations(t *testing.T) {
 	m = changeModel(231, 64)
 	if got := testing.AllocsPerRun(20, func() { _ = m.render() }); got > maxChangeFrameAllocs {
 		t.Fatalf("a Change frame with a log at the cap makes %.0f allocations, want at most %d", got, maxChangeFrameAllocs)
+	}
+}
+
+func BenchmarkFleetThousand(b *testing.B) {
+	m := fleetModel(146, 37)
+	m.st = fleetState(1000)
+	m.metrics = measureFleet(m.st.Clusters)
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = m.render()
+	}
+}
+
+func BenchmarkNarrowResources(b *testing.B) {
+	m := fleetModel(120, 37)
+	snap := m.st.Clusters[0].Snapshot
+	base := snap.Nodegroups[0]
+	for i := len(snap.Nodegroups); i < 100; i++ {
+		n := base
+		n.Name = fmt.Sprintf("nodegroup-%03d", i)
+		snap.Nodegroups = append(snap.Nodegroups, n)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = m.resources(snap, 54, 27)
+	}
+}
+
+func TestChangeLogAllocationBudget(t *testing.T) {
+	m := Model{history: &logHistory{}, th: colorTheme}
+	small, large := notices(64), notices(4096)
+	cost := func(c state.Change) float64 { return testing.AllocsPerRun(10, func() { _ = m.changeLog(c, 64, 30) }) }
+	if a, b := cost(small), cost(large); b > a+5 {
+		t.Errorf("allocations grew with history: %.0f to %.0f", a, b)
 	}
 }

@@ -66,7 +66,7 @@ Columns:
              Kubernetes version, of all nodegroups, with the age of the
              oldest such AMI; and the nodegroups on an older version than
              the control plane
-  ADDONS     the add-ons with a newer compatible version
+  ADD-ONS    the add-ons with a newer compatible version
   HEALTH     the health issues that EKS reports for the control plane,
              the nodegroups, and the add-ons; a resource in a failed
              status with no issue listed counts as one: a FAILED control
@@ -113,9 +113,6 @@ Exit codes:
 	return cmd
 }
 
-// need is what the command reads of each cluster.
-var need = fleet.Need{AMI: true, AMIAge: true, LatestAddons: true, Support: true, Compute: true}
-
 func (o *options) validate() error {
 	return fleetcmd.ValidateSweepFlags(&o.f.Global, o.allRegions)
 }
@@ -131,7 +128,8 @@ func (o *options) run(ctx context.Context) error {
 
 	// The name and the region are known before any describe call, so
 	// those filters save the calls for the clusters they drop.
-	early := o.filters.Only(keyName, keyRegion)
+	regions = fleetcmd.FilterRegions(regions, o.filters)
+
 	progress := fleetcmd.NewProgress(o.ios, o.output == cmdutil.FormatTable, len(regions.Names),
 		func(snaps []*fleet.Snapshot, answered int) []string {
 			width, _ := o.ios.Size()
@@ -142,16 +140,9 @@ func (o *options) run(ctx context.Context) error {
 		})
 	fetcher := fleet.Fetcher{Now: o.f.Now}
 	res := fetcher.Sweep(ctx, provider, regions, fleet.SweepOptions{
-		Need:     need,
-		OnRegion: progress.Add,
-		Match: func(region, name string) bool {
-			return early.Match(func(key string) []string {
-				if key == keyRegion {
-					return []string{region}
-				}
-				return []string{name}
-			})
-		},
+		Need:      fleet.StatusRead(),
+		OnRegion:  progress.Add,
+		MatchName: o.filters.Predicate(keyName),
 	})
 	progress.Clear()
 	if err := fleetcmd.SweepError(ctx, provider, res); err != nil {
@@ -291,7 +282,7 @@ func (o *options) view(rows []row, failures []apidoc.Failure, regions int) view.
 			{Title: "SUPPORT", Truncate: view.TruncateNever, Value: func(r row) string { return orUnknown(r, view.SupportCell(r.Support)) }},
 			{Title: "COMPUTE", Truncate: view.TruncateNever, Value: func(r row) string { return orUnknown(r, computeText(r.Cluster)) }},
 			{Title: "STALE AMI", MinWidth: 9, Value: func(r row) string { return orUnknown(r, staleText(r, now)) }},
-			{Title: "ADDONS", MinWidth: 6, MaxWidth: 32, Value: func(r row) string { return orUnknown(r, addonsText(r)) }},
+			{Title: "ADD-ONS", PlainTitle: "ADDONS", MinWidth: 6, MaxWidth: 32, Value: func(r row) string { return orUnknown(r, addonsText(r)) }},
 			{Title: "HEALTH", Truncate: view.TruncateNever, Value: func(r row) string { return orUnknown(r, healthText(r)) }},
 		},
 	}

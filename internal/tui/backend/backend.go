@@ -78,15 +78,16 @@ type Live struct {
 	mu sync.Mutex
 	// closed is set when Run stops: from then on no goroutine starts, so
 	// that wg.Go never races with the wg.Wait of Run.
-	closed       bool
-	version      uint64
-	changed      chan struct{} // closed and replaced by bump
-	sweep        state.Sweep
-	rowsByRegion map[string][]state.Cluster
-	clusters     []state.Cluster
-	previous     map[state.Key]summary // the rows of the sweep before, for the feed
-	readiness    map[state.Key]*state.Readiness
-	feed         []state.Line
+	closed        bool
+	version       uint64
+	changed       chan struct{} // closed and replaced by bump
+	sweep         state.Sweep
+	rowsByRegion  map[string][]state.Cluster
+	clusters      []state.Cluster
+	publishedRows []state.Cluster       // invalidate on row, readiness or running-change changes
+	previous      map[state.Key]summary // the rows of the sweep before, for the feed
+	readiness     map[state.Key]*state.Readiness
+	feed          []state.Line
 	// skippedBefore are the skipped regions of the sweep before: a feed
 	// line names them when the list changes.
 	skippedBefore []string
@@ -159,15 +160,18 @@ func (b *Live) Run() {
 		b.mu.Unlock()
 		b.wg.Wait()
 	}()
+	var discovery fleet.Discovery
 	for {
-		b.doSweep()
+		b.doSweep(discovery.Next(b.deps.Fetch))
 		for {
 			select {
 			case <-b.ctx.Done():
 				return
 			case <-b.opts.After(b.opts.Interval):
 			case <-b.refresh:
+				discovery = fleet.Discovery{}
 			case key := <-b.refetch:
+				discovery = fleet.Discovery{}
 				b.refetchCluster(key)
 				continue
 			}
@@ -217,14 +221,17 @@ func (b *Live) bump() {
 // cluster without a write to a published slice; the snapshots behind them
 // are shared, and never written to.
 func (b *Live) build() state.State {
-	clusters := slices.Clone(b.clusters)
-	for i := range clusters {
-		c := &clusters[i]
-		c.Readiness = b.readiness[c.Key]
-		if c.Readiness != nil && c.Readiness.Report != nil {
-			c.Rollback = c.Readiness.Report.Rollback
+	if b.publishedRows == nil {
+		clusters := slices.Clone(b.clusters)
+		for i := range clusters {
+			c := &clusters[i]
+			c.Readiness = b.readiness[c.Key]
+			if c.Readiness != nil && c.Readiness.Report != nil {
+				c.Rollback = c.Readiness.Report.Rollback
+			}
+			c.Change = b.running(c.Key)
 		}
-		c.Change = b.running(c.Key)
+		b.publishedRows = clusters
 	}
 	return state.State{
 		Version:  b.version,
@@ -233,7 +240,7 @@ func (b *Live) build() state.State {
 		Profile:  cmp.Or(b.opts.ProfileInEffect, b.opts.Profile),
 		Context:  b.opts.Context,
 		Sweep:    b.sweep,
-		Clusters: clusters,
+		Clusters: b.publishedRows,
 		Changes:  b.changes(),
 		Feed:     b.feed,
 	}

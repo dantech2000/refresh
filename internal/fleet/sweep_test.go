@@ -111,7 +111,7 @@ func TestSweep_MatchSavesTheDescribeCalls(t *testing.T) {
 	_, srv, provider := newFleet(t, 8, east+"/prod-a", east+"/dev-a", east+"/prod-b")
 	var fetcher fleet.Fetcher
 	res := fetcher.Sweep(testContext(t), provider, fleet.Regions{Names: []string{east}}, fleet.SweepOptions{
-		Match: func(_, name string) bool { return name != "dev-a" },
+		MatchName: func(name string) bool { return name != "dev-a" },
 	})
 	if diff := cmp.Diff([]string{east + "/prod-a", east + "/prod-b"}, names(res.Snapshots)); diff != "" {
 		t.Errorf("Snapshots (-want +got):\n%s", diff)
@@ -508,4 +508,37 @@ func TestSweep_RequestLimitCountsRequests(t *testing.T) {
 	if got := srv.PeakConcurrency("", east); got != limit {
 		t.Errorf("peak requests in flight = %d, want %d", got, limit)
 	}
+}
+
+func TestDiscoveryExpiryAndFreshReads(t *testing.T) {
+	world, srv, provider := addonWorld(t)
+	now := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	world.Edit(func(s *fleettest.State) {
+		s.ClusterVersions = []fleettest.ClusterVersion{{Version: "1.33", EndOfStandardSupport: now.AddDate(0, 3, 0), EndOfExtendedSupport: now.AddDate(1, 3, 0)}}
+		s.AddonVersions = []fleettest.AddonVersion{{Addon: "vpc-cni", Version: "v1.20.0-eksbuild.1", ClusterVersions: []string{"1.33"}}}
+	})
+	base := &fleet.Fetcher{Now: func() time.Time { return now }}
+	var cache fleet.Discovery
+	read := func(f *fleet.Fetcher, wantVersions, wantCalendar int) {
+		t.Helper()
+		before := len(srv.Requests())
+		snap, err := f.Fetch(testContext(t), provider.Clients(east), "prod", fleet.Need{OnlyAddons: []string{"vpc-cni"}, LatestAddons: true, Support: true})
+		if err != nil || snap.Incomplete() {
+			t.Fatalf("%v: %v", err, snap.Failures)
+		}
+		counts := map[fleettest.Operation]int{}
+		for _, r := range srv.Requests()[before:] {
+			counts[r.Operation]++
+		}
+		if counts[fleettest.EKSDescribeAddonVersions] != wantVersions || counts[fleettest.EKSDescribeClusterVersions] != wantCalendar || counts[fleettest.EKSDescribeAddon] != 1 || counts[fleettest.EKSDescribeCluster] != 1 {
+			t.Fatalf("requests: %v", counts)
+		}
+	}
+	read(cache.Next(base), 1, 1)
+	read(cache.Next(base), 0, 0)
+	read(cache.Next(base).Fresh(), 1, 1)
+	now = now.Add(5 * time.Minute)
+	read(cache.Next(base), 1, 0)
+	now = now.Add(6 * time.Hour)
+	read(cache.Next(base), 1, 1)
 }

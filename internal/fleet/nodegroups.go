@@ -20,6 +20,7 @@ import (
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fanout"
 	"github.com/dantech2000/refresh/internal/fleet/fleetdata"
 )
@@ -57,6 +58,10 @@ func (f *Fetcher) fetchNodegroups(ctx context.Context, c *awsx.Clients, cluster 
 		}
 	}
 
+	if need.MatchNodegroupName != nil {
+		names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !need.MatchNodegroupName(name) })
+	}
+
 	type described struct {
 		nodegroup Nodegroup
 		err       error
@@ -88,6 +93,9 @@ func (f *Fetcher) fetchNodegroups(ctx context.Context, c *awsx.Clients, cluster 
 			fail(FailureFromError(apidoc.FailureNodegroup, names[i], r.err))
 		}
 		res.nodegroups[i] = r.nodegroup
+	}
+	if need.MatchNodegroup != nil {
+		res.nodegroups = slices.DeleteFunc(res.nodegroups, func(n Nodegroup) bool { return !need.MatchNodegroup(n) })
 	}
 	slices.SortFunc(res.nodegroups, func(a, b Nodegroup) int { return cmp.Compare(a.Name, b.Name) })
 
@@ -160,7 +168,7 @@ func newNodegroup(name string, in *ekstypes.Nodegroup) Nodegroup {
 // nodegroup's own: an AMI update keeps a nodegroup on its minor version, so
 // the AMI for the version of the cluster may be one it cannot reach.
 type amiKey struct {
-	region  string
+	region  domain.Region
 	version Version
 	amiType string
 }
@@ -386,8 +394,8 @@ func (n *Nodegroup) setAMI(l lookup, members []string, instances map[string]Inst
 // SSM parameter at path. Every nodegroup of the run with the same region,
 // version, and AMI type shares one call.
 func (f *Fetcher) latestAMI(ctx context.Context, c *awsx.Clients, n *Nodegroup, path string) (string, error) {
-	key := amiKey{region: c.Region, version: n.Version, amiType: n.AMIType}
-	return f.latestAMIs.Get(ctx, key, func(ctx context.Context) (string, error) {
+	key := amiKey{region: domain.Region(c.Region), version: n.Version, amiType: n.AMIType}
+	return f.releases().amis.Get(ctx, key, func(ctx context.Context) (string, error) {
 		out, err := c.SSM.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String(path)})
 		if err != nil {
 			return "", err
@@ -544,7 +552,7 @@ func imageAges(ctx context.Context, c *awsx.Clients, nodegroups []Nodegroup) {
 	if len(ids) == 0 {
 		return
 	}
-	created := map[string]time.Time{}
+	created := map[domain.AMIID]time.Time{}
 	for chunk := range slices.Chunk(ids, filterValuesPerCall) {
 		images, err := awsx.ListAll(ctx,
 			func(ctx context.Context, token *string) (*ec2.DescribeImagesOutput, error) {
@@ -561,13 +569,13 @@ func imageAges(ctx context.Context, c *awsx.Clients, nodegroups []Nodegroup) {
 		}
 		for _, image := range images {
 			if t, err := time.Parse(time.RFC3339, aws.ToString(image.CreationDate)); err == nil {
-				created[aws.ToString(image.ImageId)] = t
+				created[domain.AMIID(aws.ToString(image.ImageId))] = t
 			}
 		}
 	}
 	for i := range nodegroups {
 		if status, _ := nodegroups[i].AMIStatus(); status == apidoc.AMIOutdated {
-			nodegroups[i].AMI.CurrentCreatedAt = created[nodegroups[i].AMI.Current]
+			nodegroups[i].AMI.CurrentCreatedAt = created[domain.AMIID(nodegroups[i].AMI.Current)]
 		}
 	}
 }

@@ -68,7 +68,7 @@ To keep the report and never fail the job, add `--exit-zero`.
 ## Patch nodegroups by pattern
 
 ```bash
-refresh nodegroup update -c prod -f name=web-*
+refresh nodegroup update -c prod -f 'name=web-*'
 ```
 
 The confirmation lists the nodegroups that match.

@@ -54,7 +54,7 @@ exits `1`.
 refresh cluster list -r us-east-1 -r eu-west-1 --sort version --desc
 
 # Every region, only the production clusters that are being updated
-refresh cluster list -A -f name=prod-* -f status=UPDATING
+refresh cluster list -A -f 'name=prod-*' -f status=UPDATING
 ```
 
 ## describe

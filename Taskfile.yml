@@ -165,6 +165,40 @@ tasks:
     cmds:
       - go test -count=1 ./test/parity/...
 
+  bench:status:
+    desc: Benchmark the status CLI against 10, 100 and 1000 simulated clusters
+    cmds:
+      - go test -run='^$' -bench='^BenchmarkStatus$' -benchmem -benchtime=1x ./tools/fakefleet {{.CLI_ARGS}}
+
+  bench:compare:
+    desc: Compare two saved benchmark runs with benchstat (pass files after --)
+    requires:
+      vars: [CLI_ARGS]
+    cmds:
+      - go run golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce {{.CLI_ARGS}}
+
+  profile:cpu:
+    desc: Capture a CPU profile of the 1000-cluster terminal view
+    cmds:
+      - mkdir -p {{.BUILD_DIR}}
+      - go test -run='^$' -bench='^BenchmarkFleetThousand$' -benchtime=3s -o {{.BUILD_DIR}}/tui.test -cpuprofile={{.BUILD_DIR}}/cpu.pprof ./internal/tui
+
+  profile:memory:
+    desc: Capture an allocation profile of the 1000-cluster terminal view
+    cmds:
+      - mkdir -p {{.BUILD_DIR}}
+      - go test -run='^$' -bench='^BenchmarkFleetThousand$' -benchtime=3s -o {{.BUILD_DIR}}/tui.test -memprofile={{.BUILD_DIR}}/memory.pprof ./internal/tui
+
+  test:performance:
+    desc: Check request counts, catalogue reuse and terminal allocation limits offline
+    cmds:
+      - go test -count=1 -run='StatusRequestBudget|BackgroundRefresh|FrameAllocations|AllocationBudget|Timing|DiscoveryLifetime' ./tools/fakefleet ./internal/tui/... ./internal/awsx ./internal/fleet ./cmd/refresh
+
+  test:resilience:
+    desc: Exercise offline cancellation, retries, credentials and partial results
+    cmds:
+      - go test -count=1 -run='StatusRequestBudget|Expiry|Expired|Throttl|Backoff|Stall|Timeout|Cancel|Interrupt|ClosedRegion|Partial|NoRegion|Recovery|SessionEnds|Waiter|RefreshFailure' ./internal/awsx ./internal/fanout ./internal/fleet ./internal/change ./internal/cmd/status ./internal/tui/backend ./tools/fakefleet
+
   bench:
     desc: Run the benchmarks (offline, on the fake world)
     cmds:

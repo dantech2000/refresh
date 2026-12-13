@@ -33,7 +33,7 @@ The full documentation is at [drod.dev/refresh](https://drod.dev/refresh/).
 
 - **A health gate before every change.** Nodes, capacity, control plane,
   system workloads, PodDisruptionBudgets that would stop a drain, and the EC2
-  vCPU quota. A gate that blocks exits `3`, and nothing changed.
+  vCPU quota. A blocked step exits with code `3`. Other steps may have succeeded.
 - **A dry run for every change.** `--dry-run` prints the plan and the verdict
   of the health gate. Its exit code says what the real run would do.
 - **Fleet status.** `refresh status -A` reads every region. Data that could
@@ -155,7 +155,7 @@ Every command follows one contract:
 | `0` | OK |
 | `1` | Error or interrupt |
 | `2` | Needs attention: warnings or items that are out of date |
-| `3` | Blocked or unsupported: a gate stopped the change, and nothing changed |
+| `3` | Blocked or unsupported: check individual results because other steps may have succeeded |
 | `4` | Incomplete data or partial failure |
 | `5` | The change was applied, and the check after it found issues |
 
@@ -179,6 +179,45 @@ The code follows the standard Go project layout: `cmd/refresh` is the binary,
 and the product code is under `internal/`. The commands are cobra commands
 with a `Factory` and `IOStreams`, as `gh` and `kubectl` write them. See
 [`CLAUDE.md`](CLAUDE.md) for the architecture and the conventions.
+
+### Measuring performance
+
+Add `--timings` to a command to get a summary on stderr when it exits.
+For example, `refresh status -A --timings -o json >status.json` keeps the
+JSON document separate. For `refresh ui --timings`, quit to see the summary.
+
+- Elapsed time starts in the command pre-run hook. It includes time spent
+  waiting for input. First region ready measures the first completed
+  regional batch, which can be empty. Counts accumulate across refreshes.
+- AWS calls are completed service operations through the Refresh provider.
+  Approximate p50 and p95 include SDK retries and backoff. Failed calls
+  count final errors. Credential loading and Kubernetes requests are
+  outside those service counts.
+- Memo hits include callers sharing a successful in-flight lookup.
+  Only aggregates are retained. The report contains no resource names,
+  endpoints, request bodies or credentials.
+
+Run the following checks against simulated clusters without AWS credentials.
+
+```bash
+task test:performance
+task test:resilience
+task bench:status -- -count=6 >before.txt
+# Repeat after a change and save the second run as after.txt.
+task bench:compare -- before.txt after.txt
+task profile:cpu
+task profile:memory
+go tool pprof -top dist/cpu.pprof
+go tool pprof -top -alloc_space dist/memory.pprof
+```
+
+The status benchmarks exercise the command tree and SDK with 10, 100 and
+1,000 clusters. Timing excludes fixture creation and output verification.
+Allocation counts include the in-process fake server. The slow scenario
+delays one region and the retry scenario throttles one list call with
+zero retry backoff. The profile tasks render the 1,000-cluster fleet
+screen. Compare runs on the same machine with the same Go toolchain.
+The tests enforce request and allocation budgets independently of wall time.
 
 ## Release process
 

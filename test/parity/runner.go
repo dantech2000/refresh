@@ -358,7 +358,7 @@ func stopWhenDone(ctx context.Context, exited <-chan struct{}, process *os.Proce
 // network. Nothing is inherited, so no AWS_* or REFRESH_* variable, proxy,
 // profile, or kubeconfig of the machine can reach it.
 func environment(url, dir, emptyFile, kubeconfig string) []string {
-	return []string{
+	env := []string{
 		"HOME=" + dir,
 		"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"),
 		"XDG_CACHE_HOME=" + filepath.Join(dir, "cache"),
@@ -386,6 +386,13 @@ func environment(url, dir, emptyFile, kubeconfig string) []string {
 		"HTTPS_PROXY=" + deadProxy,
 		"NO_PROXY=127.0.0.1,localhost",
 	}
+	// Only the repeated stress jobs opt out of the race runtime's one
+	// second exit delay per child. The coverage run keeps the default.
+	// Never pass through an arbitrary GORACE setting from the host.
+	if os.Getenv("REFRESH_PARITY_FAST_EXIT") == "1" {
+		env = append(env, "GORACE=atexit_sleep_ms=0")
+	}
+	return env
 }
 
 // deadProxy is a proxy address on which nothing listens.

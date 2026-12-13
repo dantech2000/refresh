@@ -70,18 +70,21 @@ var screenNames = []string{"Fleet", "Cluster", "Change"}
 
 // Model is the Bubble Tea model.
 type Model struct {
-	ctx context.Context //nolint:containedctx // the context of the session, for the commands the model starts
-	b   Backend
-	th  view.Theme
-	bd  view.Border
-	p   *painter
+	ctx         context.Context //nolint:containedctx // the context of the session, for the commands the model starts
+	b           Backend
+	th          view.Theme
+	bd          view.Border
+	p           *painter
+	tablesCache *resourceTables
+	history     *logHistory
 	// ascii replaces the glyphs of the labels and the texts that a
 	// terminal without Unicode cannot show, each with one ASCII cell, so
 	// a frame keeps its width. Nil with Unicode.
 	ascii *strings.Replacer
 
-	st     state.State
-	loaded bool
+	metrics fleetMetrics
+	st      state.State
+	loaded  bool
 	// now is the clock of the elapsed-time displays: the time of the
 	// last tick, or of the last state.
 	now time.Time
@@ -155,7 +158,11 @@ const answerDelay = time.Second
 
 // New returns a model over b that draws with th. Calls to b use ctx.
 func New(ctx context.Context, b Backend, th view.Theme) Model {
-	m := Model{ctx: ctx, b: b, th: th, bd: th.Border(), p: newPainter(th), feedAll: true, tick: tick, crash: &crash{}}
+	m := Model{
+		ctx: ctx, b: b, th: th, bd: th.Border(), p: newPainter(th),
+		tablesCache: &resourceTables{}, history: &logHistory{},
+		feedAll: true, tick: tick, crash: &crash{},
+	}
 	if !th.Unicode {
 		m.ascii = strings.NewReplacer("…", m.bd.Ellipsis, "·", "-", "→", ">", "←", "<", "↑", "^", "↓", "v", "×", "x")
 	}
@@ -313,6 +320,10 @@ func (m Model) applyState(msg stateMsg) (tea.Model, tea.Cmd) {
 	}
 	selected := m.cluster().Key
 	shown, hadChange := m.change()
+	old, rows := m.st.Clusters, msg.st.Clusters
+	if len(old) != len(rows) || (len(rows) > 0 && &old[0] != &rows[0]) {
+		m.metrics = measureFleet(rows)
+	}
 	m.st = msg.st
 	m.loaded = true
 	if msg.st.Now.After(m.now) {

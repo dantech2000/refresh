@@ -20,11 +20,12 @@ func (b *Live) Readiness(_ context.Context, key state.Key) error {
 	case b.closed:
 		return ErrClosing
 	case !slices.ContainsFunc(b.clusters, func(c state.Cluster) bool { return c.Key == key }):
-		return ErrUnknownCluster
+		return &ClusterError{key, ErrUnknownCluster}
 	}
 	if r := b.readiness[key]; r != nil && r.Running() {
 		return ErrReadinessRunning
 	}
+	b.publishedRows = nil
 	b.readiness[key] = &state.Readiness{StartedAt: b.opts.Now()}
 	b.bumpLocked()
 	// Under the lock that Run takes to close: the goroutine is one that
@@ -38,7 +39,7 @@ func (b *Live) Readiness(_ context.Context, key state.Key) error {
 func (b *Live) runReadiness(key state.Key) {
 	ctx, cancel := b.withTimeout()
 	defer cancel()
-	report, err := health.CheckReadiness(ctx, b.provider.Clients(key.Region), b.deps.Fetch.Fresh(), key.Name, "")
+	report, err := health.CheckReadiness(ctx, b.provider.Clients(string(key.Region)), b.deps.Fetch.Fresh(), string(key.Name), "")
 
 	b.mu.Lock()
 	// The entry is replaced, never written: a published state holds the
@@ -52,6 +53,7 @@ func (b *Live) runReadiness(key state.Key) {
 		done.Report = &report
 		b.say(key, view.ReadinessStatus(report.Readiness), "readiness: "+strings.ToLower(string(report.Readiness)))
 	}
+	b.publishedRows = nil
 	b.readiness[key] = &done
 	b.mu.Unlock()
 	b.bump()

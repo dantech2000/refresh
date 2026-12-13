@@ -107,8 +107,33 @@ func (fs Filters) Only(keys ...string) Filters {
 // matches reports whether value matches the pattern, in any case. Without
 // a "*" the pattern must equal the whole value.
 func (f Filter) matches(value string) bool {
-	value = strings.ToLower(value)
-	parts := strings.Split(strings.ToLower(f.Pattern), "*")
+	return matchesParts(strings.ToLower(value), strings.Split(strings.ToLower(f.Pattern), "*"))
+}
+
+// Predicate compiles filters for a single-valued key before a read starts.
+// Nil means the caller can skip filtering entirely.
+func (fs Filters) Predicate(key string) func(string) bool {
+	var patterns [][]string
+	for _, f := range fs {
+		if f.Key == key {
+			patterns = append(patterns, strings.Split(strings.ToLower(f.Pattern), "*"))
+		}
+	}
+	if len(patterns) == 0 {
+		return nil
+	}
+	return func(value string) bool {
+		value = strings.ToLower(value)
+		for _, parts := range patterns {
+			if !matchesParts(value, parts) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+func matchesParts(value string, parts []string) bool {
 	if len(parts) == 1 {
 		return value == parts[0]
 	}

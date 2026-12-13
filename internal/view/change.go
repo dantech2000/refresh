@@ -13,7 +13,10 @@ const changeTimeLayout = "2006-01-02 15:04:05 UTC"
 
 // DecisionStatus returns the status that draws the decision of a plan.
 func DecisionStatus(d apidoc.PlanDecision) Status {
+	//exhaustive:enforce
 	switch d {
+	case apidoc.PlanNothingToDo:
+		return Neutral
 	case apidoc.PlanProceed:
 		return Healthy
 	case apidoc.PlanAsk:
@@ -26,7 +29,10 @@ func DecisionStatus(d apidoc.PlanDecision) Status {
 
 // RunStatus returns the status that draws how a run ended.
 func RunStatus(s apidoc.RunStatus) Status {
+	//exhaustive:enforce
 	switch s {
+	case apidoc.RunDeclined, apidoc.RunStopped, apidoc.RunIncomplete, apidoc.RunInterrupted:
+		return Warn
 	case apidoc.RunSucceeded, apidoc.RunNothingToDo:
 		return Healthy
 	case apidoc.RunStarted:
@@ -39,7 +45,10 @@ func RunStatus(s apidoc.RunStatus) Status {
 
 // StepStatus returns the status that draws the result of a step.
 func StepStatus(s apidoc.StepStatus) Status {
+	//exhaustive:enforce
 	switch s {
+	case apidoc.StepNotAttempted:
+		return Unknown
 	case apidoc.StepSucceeded:
 		return Healthy
 	case apidoc.StepStarted, apidoc.StepInProgress:
@@ -62,6 +71,17 @@ func PlanView(doc apidoc.Plan) Description {
 	for _, c := range doc.Clusters {
 		if decisionRank(c.Decision) > decisionRank(worst) {
 			worst = c.Decision
+		}
+		if c.Decision == apidoc.PlanBlocked && d.blocker == "" {
+			switch {
+			case len(c.Blockers) > 0:
+				d.blocker = c.Blockers[0].Message
+			case c.Gate != nil && c.Gate.Decision == apidoc.GateBlock && len(c.Gate.Reasons) > 0:
+				d.blocker = c.Gate.Reasons[0]
+			}
+			if d.blocker != "" && len(doc.Clusters) > 1 {
+				d.blocker = c.Cluster + " (" + c.Region + ") · " + d.blocker
+			}
 		}
 		d.Sections = append(d.Sections, planSections(doc.Operation, c, sectionSuffix(len(doc.Clusters), c.Cluster))...)
 	}
@@ -171,6 +191,7 @@ func blockerItems(cluster string, blockers []apidoc.Blocker) []Item {
 // GateStatus returns the status that draws the decision of a health
 // gate. A decision this build does not know is Unknown.
 func GateStatus(d apidoc.GateDecision) Status {
+	//exhaustive:enforce
 	switch d {
 	case apidoc.GateGo:
 		return Healthy
@@ -397,7 +418,7 @@ func PlanLines(th Theme, doc apidoc.Plan) []string {
 			width = max(width, Width(hopStepName(s.Kind, s.Name, s.Hop)))
 		}
 		for _, s := range c.Steps {
-			line := pad(hopStepName(s.Kind, s.Name, s.Hop), width, false) + columnGap + planStepText(s)
+			line := pad(hopStepName(s.Kind, s.Name, s.Hop), width, false) + ColumnGap + planStepText(s)
 			switch s.Action {
 			case apidoc.ActionSubmit, apidoc.ActionAttach, apidoc.ActionVerify:
 				out = append(out, indent+line)

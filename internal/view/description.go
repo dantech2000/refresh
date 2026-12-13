@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/dantech2000/refresh/internal/apidoc"
 )
 
@@ -22,6 +24,9 @@ type Description struct {
 	// add-on.
 	Subtitle string
 	Sections []Section
+	// A table-only preview of the first blocking reason. The full
+	// details remain in the corresponding sections in every format.
+	blocker string
 	// Failures are listed in a section at the end of the table. Plain
 	// output does not have them: the command writes them to stderr.
 	Failures []apidoc.Failure
@@ -70,6 +75,15 @@ func (d Description) Render(th Theme, width int) []string {
 		head += "   " + th.Dim(d.Subtitle)
 	}
 	out := []string{head}
+	if d.blocker != "" {
+		reason := plainCell(d.blocker)
+		if width > len(indent) {
+			reason = ansi.Wrap(reason, width-len(indent), "")
+		}
+		for _, line := range strings.Split(reason, "\n") {
+			out = append(out, indent+th.paint(colorRed, line, true))
+		}
+	}
 	for _, s := range d.Sections {
 		fields := present(s.Fields)
 		if len(fields) == 0 && len(s.Items) == 0 {
@@ -80,7 +94,7 @@ func (d Description) Render(th Theme, width int) []string {
 			heading += "  " + th.Dim(strconv.Itoa(len(s.Items)))
 		}
 		out = append(out, "", heading)
-		out = append(out, fieldLines(th, fields)...)
+		out = append(out, fieldLines(th, fields, width)...)
 		for _, line := range itemTable(s.Items).table(th, max(width-len(indent), 0)) {
 			out = append(out, indent+line)
 		}
@@ -104,21 +118,26 @@ func present(fields []Field) []Field {
 
 // fieldLines returns the fields as lines of a name and a value, with the
 // values in one column. A value of several lines keeps its lines.
-func fieldLines(th Theme, fields []Field) []string {
+func fieldLines(th Theme, fields []Field, width int) []string {
 	nameWidth := 0
 	for _, f := range fields {
 		nameWidth = max(nameWidth, Width(f.Name))
 	}
 	var out []string
 	for _, f := range fields {
-		lines := strings.Split(strings.TrimRight(f.Value, "\n"), "\n")
+		value := strings.TrimRight(f.Value, "\n")
+		room := width - len(indent) - nameWidth - len(ColumnGap) - glyphWidth(th.Mark(f.Status))
+		if room > 0 && !strings.Contains(value, "\n") && Width(value) > room {
+			value = ansi.Wrap(value, room, "")
+		}
+		lines := strings.Split(value, "\n")
 		first := lines[0]
 		if f.Status != NoStatus {
 			first = th.Token(f.Status, first)
 		}
-		out = append(out, indent+th.Dim(pad(f.Name, nameWidth, false))+columnGap+first)
+		out = append(out, indent+th.Dim(pad(f.Name, nameWidth, false))+ColumnGap+first)
 		for _, line := range lines[1:] {
-			out = append(out, indent+strings.Repeat(" ", nameWidth)+columnGap+line)
+			out = append(out, indent+strings.Repeat(" ", nameWidth)+ColumnGap+line)
 		}
 	}
 	return out

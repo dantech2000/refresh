@@ -12,10 +12,10 @@ import (
 // A resource in flight marks the column of its kind and no other, and the
 // STATUS column names it.
 func TestFleetInFlightMarksItsColumn(t *testing.T) {
-	cols := map[apidoc.StepKind]string{
-		apidoc.StepControlPlane: "VERSION",
-		apidoc.StepNodegroup:    "NODEGROUPS",
-		apidoc.StepAddon:        "ADD-ONS",
+	cols := map[apidoc.StepKind]view.ColumnID{
+		apidoc.StepControlPlane: view.ColumnVersion,
+		apidoc.StepNodegroup:    view.ColumnNodegroups,
+		apidoc.StepAddon:        view.ColumnAddons,
 	}
 	tests := []struct {
 		f      state.InFlight
@@ -35,10 +35,10 @@ func TestFleetInFlightMarksItsColumn(t *testing.T) {
 			for kind, col := range cols {
 				before, after := h.m.fleetCell(col, idle).Plain(), h.m.fleetCell(col, busy).Plain()
 				if changed := before != after; changed != (kind == tt.f.Kind) {
-					t.Errorf("%s: cell %q with nothing in flight, %q with %s in flight; want a change only in the column of its kind", col, before, after, tt.f)
+					t.Errorf("%v: cell %q with nothing in flight, %q with %s in flight; want a change only in the column of its kind", col, before, after, tt.f)
 				}
 			}
-			if got := h.m.fleetCell("STATUS", busy).Plain(); !strings.Contains(got, tt.status) {
+			if got := h.m.fleetCell(view.ColumnStatus, busy).Plain(); !strings.Contains(got, tt.status) {
 				t.Errorf("STATUS = %q, want it to contain %q", got, tt.status)
 			}
 		})
@@ -51,8 +51,8 @@ func TestFleetInFlightMarksItsColumn(t *testing.T) {
 func TestFleetNodegroupsSayUnknown(t *testing.T) {
 	h := newHarness(t, 140, 40, colorTheme)
 	st := fleetState(1)
-	current := h.m.fleetCell("NODEGROUPS", st.Clusters[0]).Plain()
-	unread := h.m.fleetCell("NODEGROUPS", incomplete(st.Clusters[0])).Plain()
+	current := h.m.fleetCell(view.ColumnNodegroups, st.Clusters[0]).Plain()
+	unread := h.m.fleetCell(view.ColumnNodegroups, incomplete(st.Clusters[0])).Plain()
 	if !strings.Contains(unread, "? 1 unknown") || unread == current {
 		t.Errorf("the nodegroups cell of a cluster with an unread nodegroup = %q, and of a current one %q; want it to say 1 unknown", unread, current)
 	}
@@ -122,5 +122,16 @@ func TestKeyBarNeverCutsAWord(t *testing.T) {
 		if bar := h.m.keyBar(w).Plain(); strings.Contains(bar, "…") {
 			t.Errorf("at %d columns the bar cuts a word: %q", w, bar)
 		}
+	}
+}
+
+func TestFeedUsesAllAvailableRows(t *testing.T) {
+	m := fleetModel(146, 37)
+	m.st.Feed = make([]state.Line, 30)
+	for i := range m.st.Feed {
+		m.st.Feed[i].Text = "fleet event"
+	}
+	if !strings.Contains(m.fleetFeed(54, 22)[21].Plain(), "fleet event") {
+		t.Fatal("unused row in full feed")
 	}
 }

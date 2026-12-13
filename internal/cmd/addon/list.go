@@ -92,7 +92,7 @@ func (o *listOptions) validate() error {
 func (o *listOptions) run(ctx context.Context, ios *cmdutil.IOStreams) error {
 	ctx, cancel := cmdutil.WithTimeout(ctx, o.f.Global.Timeout)
 	defer cancel()
-	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, fleet.Need{Addons: true})
+	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, fleet.AddonListRead())
 	if err != nil {
 		return err
 	}
@@ -120,19 +120,6 @@ func listView(doc apidoc.AddonList) view.List[apidoc.Addon] {
 		Empty:    "No add-ons found",
 		Rows:     doc.Addons,
 		Failures: doc.Failures,
-		Columns: []view.Column[apidoc.Addon]{
-			{Title: "NAME", MinWidth: 8, Value: func(a apidoc.Addon) string { return a.Name }},
-			{Title: "VERSION", MinWidth: 8, Value: func(a apidoc.Addon) string { return view.OrUnknown(a.Incomplete, a.Version) }},
-			{
-				Title: "STATUS", Truncate: view.TruncateNever,
-				Value:  func(a apidoc.Addon) string { return view.OrUnknown(a.Incomplete, a.Status) },
-				Status: func(a apidoc.Addon) view.Status { return view.StatusOf(a.Status) },
-			},
-			{
-				Title: "HEALTH", Truncate: view.TruncateNever,
-				Value:  func(a apidoc.Addon) string { return view.OrUnknown(a.Incomplete, string(a.Health)) },
-				Status: func(a apidoc.Addon) view.Status { return view.AddonHealthStatus(a.Health) },
-			},
-		},
+		Columns:  view.AddonColumns(),
 	}
 }

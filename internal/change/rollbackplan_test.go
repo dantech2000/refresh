@@ -34,7 +34,7 @@ func TestPlanners_EKSValues(t *testing.T) {
 
 // versionUpdate returns a successful update of the control plane to a
 // version, of a type of EKS, in the history of a cluster.
-func versionUpdate(id, typ, to string, created time.Time) fleet.Update {
+func versionUpdate(id fleet.UpdateID, typ, to string, created time.Time) fleet.Update {
 	return fleet.Update{ID: id, Type: typ, Status: "Successful", Version: ver(to), CreatedAt: created}
 }
 

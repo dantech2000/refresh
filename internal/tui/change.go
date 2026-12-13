@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dantech2000/refresh/internal/change"
 	"github.com/dantech2000/refresh/internal/health"
@@ -349,92 +348,6 @@ func (m Model) nodeState(n noderoll.NodeView) Line {
 		l = append(l, sp(1), m.tok(view.Warn, strings.Join(n.Pressure, "+")))
 	}
 	return l
-}
-
-// logLine is one line of the merged log of a change.
-type logLine struct {
-	at     time.Time
-	status view.Status
-	text   string
-}
-
-// changeLog shows the log of the change, newest first: the lifecycle
-// events and the node events of its rolls, merged by time. A frozen pane
-// shows the entries up to the freeze.
-func (m Model) changeLog(c state.Change, w, h int) Block {
-	follow := Line{m.tok(view.Healthy, "following")}
-	if m.frozen != nil {
-		follow = Line{statusSeg(view.Warn, m.th.Mark(view.Warn)+" frozen")}
-	}
-	if m.warnOnly {
-		follow = append(follow, sp(2), m.tok(view.Warn, "warnings only"))
-	}
-	out := Block{{}, joinRight(Line{sp(1), m.heading("Log")}, append(follow, sp(1)), w)}
-	lines := m.logLines(c)
-	shown := 0
-	for i := len(lines) - 1; i >= 0 && shown < h-len(out); i-- {
-		l := lines[i]
-		if m.warnOnly && l.status != view.Warn && l.status != view.Fail {
-			continue
-		}
-		shown++
-		out = append(out, Line{sp(1), dim(clock(l.at)), sp(1), m.mark(l.status), sp(1), sub(l.text)}.Fit(w))
-	}
-	if shown == 0 {
-		out = append(out, Line{sp(1), dim("nothing yet")})
-	}
-	return out.fit(w, h)
-}
-
-// freeze is where space held the log: the lifecycle entries up to seq,
-// and the node events up to at.
-type freeze struct {
-	seq uint64
-	at  time.Time
-}
-
-// freezeLog holds the log of c as it is on screen now. The sequence
-// number is the one of the last entry the state has, which can be above
-// LastSeq of the view; the time is the clock of the screen, or the
-// newest line when that is later.
-func (m Model) freezeLog(c state.Change) freeze {
-	f := freeze{at: m.now}
-	if n := len(c.Log); n > 0 {
-		f.seq = c.Log[n-1].Seq
-	}
-	for _, l := range m.logLines(c) {
-		if l.at.After(f.at) {
-			f.at = l.at
-		}
-	}
-	return f
-}
-
-// logLines merges the log and the node events of a change into lines by
-// time, up to the freeze.
-func (m Model) logLines(c state.Change) []logLine {
-	var lines []logLine
-	for _, e := range c.Log {
-		if m.frozen != nil && e.Seq > m.frozen.seq {
-			break
-		}
-		status, text := eventText(e.Event)
-		if text == "" {
-			continue
-		}
-		lines = append(lines, logLine{at: e.At, status: status, text: text})
-	}
-	for _, events := range c.Nodes {
-		for _, e := range events {
-			if m.frozen != nil && e.At.After(m.frozen.at) {
-				continue
-			}
-			s, text := nodeEventText(e.Kind)
-			lines = append(lines, logLine{at: e.At, status: s, text: e.Node + " " + text})
-		}
-	}
-	slices.SortStableFunc(lines, func(a, b logLine) int { return a.at.Compare(b.at) })
-	return lines
 }
 
 // eventText words one lifecycle event, or "" for one the log does not

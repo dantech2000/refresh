@@ -11,6 +11,7 @@ import (
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fanout"
 )
 
@@ -23,8 +24,9 @@ type addonsResult struct {
 
 // addonKey is the key of the memo for the newest version of an add-on.
 type addonKey struct {
-	region, addon string
-	version       Version
+	region  domain.Region
+	addon   domain.AddonName
+	version Version
 }
 
 // fetchAddons reads the add-ons of a cluster: the ones in need.OnlyAddons,
@@ -211,8 +213,8 @@ func addonCatalogue(ctx context.Context, c *awsx.Clients, addon string, version 
 // for an add-on. EKS documents no order for the versions, so the newest is
 // found by comparison.
 func (f *Fetcher) latestAddon(ctx context.Context, c *awsx.Clients, addon string, version Version) (string, error) {
-	key := addonKey{region: c.Region, addon: addon, version: version}
-	return f.latestAddons.Get(ctx, key, func(ctx context.Context) (string, error) {
+	key := addonKey{region: domain.Region(c.Region), addon: domain.AddonName(addon), version: version}
+	return f.releases().addons.Get(ctx, key, func(ctx context.Context) (string, error) {
 		infos, err := addonCatalogue(ctx, c, addon, version)
 		if err != nil {
 			return "", err

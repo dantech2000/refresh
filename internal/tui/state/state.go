@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
 	"github.com/dantech2000/refresh/internal/view"
 )
 
 // Key names one cluster of the fleet.
-type Key struct{ Region, Name string }
+type Key = domain.ClusterRef
 
 // ProposalID names a dry run that a dialog shows.
 type ProposalID uint64

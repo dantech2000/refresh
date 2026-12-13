@@ -96,8 +96,9 @@ func TestContextCommands(t *testing.T) {
 				},
 				{
 					args: []string{"context", "list"},
-					wantOut: "* prod                 cluster=prod-eks region=us-east-1 profile=prod-admin\n" +
-						"  stage                cluster=stage-eks region=- profile=-\n",
+					wantOut: "CONTEXTS  2\n\nACTIVE  NAME   CLUSTER    REGION     PROFILE\n" +
+						"*       prod   prod-eks   us-east-1  prod-admin\n" +
+						"-       stage  stage-eks  -          -\n",
 				},
 				{
 					args:    []string{"context", "use", "-"},
@@ -141,8 +142,9 @@ func TestContextCommands(t *testing.T) {
 			steps: []step{
 				{
 					args: []string{"ctx", "ls"},
-					wantOut: "* prod                 cluster=prod-eks region=us-east-1 profile=prod-admin\n" +
-						"  stage                cluster=stage-eks region=- profile=-\n",
+					wantOut: "CONTEXTS  2\n\nACTIVE  NAME   CLUSTER    REGION     PROFILE\n" +
+						"*       prod   prod-eks   us-east-1  prod-admin\n" +
+						"-       stage  stage-eks  -          -\n",
 				},
 				{args: []string{"ctx", "rm", "stage"}, wantOut: "Removed context \"stage\"\n"},
 				{args: []string{"context", "delete", "prod"}, wantOut: "Removed context \"prod\"\n"},
@@ -156,8 +158,9 @@ func TestContextCommands(t *testing.T) {
 				{args: []string{"context", "current"}, env: "stage", wantOut: "stage  cluster=stage-eks  region=-  profile=-\n"},
 				{
 					args: []string{"context", "list"}, env: "stage",
-					wantOut: "  prod                 cluster=prod-eks region=us-east-1 profile=prod-admin\n" +
-						"* stage                cluster=stage-eks region=- profile=-\n",
+					wantOut: "CONTEXTS  2\n\nACTIVE  NAME   CLUSTER    REGION     PROFILE\n" +
+						"-       prod   prod-eks   us-east-1  prod-admin\n" +
+						"*       stage  stage-eks  -          -\n",
 				},
 				{
 					// "use" saves the new context, and REFRESH_CONTEXT still
@@ -186,8 +189,9 @@ func TestContextCommands(t *testing.T) {
 					// The list is how the user finds the right name: it
 					// warns, marks no context, and succeeds.
 					args: []string{"context", "list"}, env: "stagee",
-					wantOut: "  prod                 cluster=prod-eks region=us-east-1 profile=prod-admin\n" +
-						"  stage                cluster=stage-eks region=- profile=-\n",
+					wantOut: "CONTEXTS  2\n\nACTIVE  NAME   CLUSTER    REGION     PROFILE\n" +
+						"-       prod   prod-eks   us-east-1  prod-admin\n" +
+						"-       stage  stage-eks  -          -\n",
 					wantErrOut: "warning: unknown context \"stagee\" from REFRESH_CONTEXT; known: prod, stage\n",
 				},
 			},
@@ -316,8 +320,9 @@ func TestContextCommands(t *testing.T) {
 				},
 				{
 					args: []string{"context", "list"},
-					wantOut: "  prod                 cluster=prod-eks region=us-east-1 profile=prod-admin\n" +
-						"  stage                cluster=stage-eks region=- profile=-\n",
+					wantOut: "CONTEXTS  2\n\nACTIVE  NAME   CLUSTER    REGION     PROFILE\n" +
+						"-       prod   prod-eks   us-east-1  prod-admin\n" +
+						"-       stage  stage-eks  -          -\n",
 					wantErrOut: "warning: the current context \"gone\" is not a saved context; choose one with: refresh context use <name>\n",
 				},
 				{

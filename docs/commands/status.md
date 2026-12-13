@@ -19,7 +19,7 @@ refresh status -r us-east-1
 ```text
 FLEET  8
 
-CLUSTER                REGION     VERSION  SUPPORT                     COMPUTE       STALE AMI                ADDONS                      HEALTH
+CLUSTER                REGION     VERSION  SUPPORT                     COMPUTE       STALE AMI                ADD-ONS                     HEALTH
 ▲ dev-orders-32        us-east-1  1.34     standard (49d)*             3 nodegroups  1/3 (130d)               1 (vpc-cni)                 ok
 ▲ dev-orders-56        us-east-1  1.31     extended (43d)* +$0.50/hr   4 nodegroups  1/4 (130d)               0                           ok
 ▲ dev-platform-08      us-east-1  1.34     standard (49d)*             2 nodegroups  1/2 (130d)               0                           ok
@@ -53,7 +53,7 @@ documents have it as `support.extendedSupportPremiumUsdPerHour`.
 | `SUPPORT` | `standard`, `extended`, or `unsupported`, with the days left. A `*` marks dates that `refresh` ships with, because EKS did not report them. A cluster in extended support also shows the premium over standard support, `+$0.50/hr`, unless its upgrade policy is `STANDARD`. |
 | `COMPUTE` | The managed nodegroups, Auto Mode, Karpenter, or none. |
 | `STALE AMI` | "1/3 (130d)": one of three nodegroups does not run the latest AMI for its own Kubernetes version, and the oldest such AMI is 130 days old. "1 behind CP": one nodegroup is on an older Kubernetes version than the control plane. |
-| `ADDONS` | The add-ons that have a newer compatible version. |
+| `ADD-ONS` | The add-ons that have a newer compatible version. |
 | `HEALTH` | The health issues that EKS reports for the control plane, the nodegroups, and the add-ons, as one count, such as `2 issues`. A resource in a failed status with no issue listed counts as one: a `FAILED` control plane; a `DEGRADED`, `CREATE_FAILED`, or `DELETE_FAILED` nodegroup; or an add-on that is `DEGRADED` or whose create, update, or delete failed. A resource with issues counts its issues, not one more for its status. The JSON has each part: `healthIssues` of the cluster and of each nodegroup, and `issues` and `status` of each add-on. |
 
 ## Flags
@@ -94,7 +94,7 @@ refresh status -A --sort stale --desc
 refresh status -A -f support=extended
 
 # The production clusters of two regions
-refresh status -r us-east-1,eu-west-1 -f name=prod-*
+refresh status -r us-east-1,eu-west-1 -f 'name=prod-*'
 
 # The names of the clusters with a stale AMI
 refresh status -o json | jq -r '.clusters[] | select(any(.nodegroups[]?; .ami.status == "Outdated")) | .name'

@@ -41,6 +41,10 @@ type Need struct {
 	// OnlyNodegroups names the nodegroups to read. Fetch describes these
 	// by name and makes no list call. It implies Nodegroups.
 	OnlyNodegroups []string
+	// List views can discard names before DescribeNodegroup and described
+	// rows before AMI enrichment. Changes always need a complete snapshot.
+	MatchNodegroupName func(string) bool
+	MatchNodegroup     func(Nodegroup) bool
 	// Addons reads the add-ons: the list, and every add-on of it.
 	Addons bool
 	// OnlyAddons names the add-ons to read. Fetch describes these by name
@@ -105,12 +109,9 @@ type Fetcher struct {
 	// Now returns the time that a snapshot records. Nil means time.Now.
 	Now func() time.Time
 
-	// latestAMIs shares the latest recommended AMI between the nodegroups
-	// and the clusters of the run. A lookup that failed is not kept.
-	latestAMIs fanout.Memo[amiKey, string]
-	// latestAddons shares the newest version of an add-on for a
-	// Kubernetes version. "" is an answer: EKS publishes none.
-	latestAddons fanout.Memo[addonKey, string]
+	local         recommendations
+	shared        *recommendations
+	calendarCache *calendarCache
 
 	// regionTickets bounds the goroutines of the item fan-outs of each
 	// region. See tickets.

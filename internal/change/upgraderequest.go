@@ -12,8 +12,8 @@ import (
 // The kinds of change whose phases are a sequence: a phase that fails has
 // failed the whole operation.
 const (
-	ClusterUpgrade  Kind = "ClusterUpgrade"
-	ClusterRollback Kind = "ClusterRollback"
+	ClusterUpgrade  = apidoc.OperationClusterUpgrade
+	ClusterRollback = apidoc.OperationClusterRollback
 )
 
 // UpgradeRequest upgrades one cluster to a Kubernetes version: the

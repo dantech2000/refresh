@@ -95,6 +95,7 @@ func UseAWS(f *cmdutil.Factory, cfg aws.Config) {
 			}
 			provider = awsx.NewProvider(cfg, func(o *awsx.ProviderOptions) {
 				o.Backoff = retry.BackoffDelayerFunc(func(int, error) (time.Duration, error) { return 0, nil })
+				o.Timings = f.Timings
 				o.MaxInFlight = f.Global.MaxConcurrency
 			})
 		}

@@ -1,0 +1,61 @@
+name: Go CI
+description: Set up the project toolchain and restore only the caches used by this job.
+inputs:
+  race:
+    description: Restore race-instrumented build objects
+    default: "false"
+outputs:
+  save-modules:
+    description: Module cache key to publish after successful tests, or empty
+    value: ${{ steps.modules.outputs.cache-hit != 'true' && github.event_name == 'push' && steps.modules.outputs.cache-primary-key || '' }}
+  save-race:
+    description: Race cache key to publish after successful tests, or empty
+    value: ${{ steps.race.outputs.cache-hit != 'true' && github.event_name == 'push' && steps.race.outputs.cache-primary-key || '' }}
+  go-version:
+    description: Resolved compiler version
+    value: ${{ steps.go.outputs.go-version }}
+  lint-key:
+    description: Export data key shared by the main branch writer and PR reader
+    value: ${{ steps.keys.outputs.lint-key }}
+  lint-prefix:
+    description: Restore only export data compiled with this toolchain
+    value: ${{ steps.keys.outputs.lint-prefix }}
+runs:
+  using: composite
+  steps:
+    - id: go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    - id: keys
+      shell: bash
+      env:
+        COMPILER: ${{ steps.go.outputs.go-version }}
+        DEPS: ${{ hashFiles('go.mod', 'go.sum') }}
+      run: |
+        suffix="$RUNNER_OS-$RUNNER_ARCH-$COMPILER-"
+        {
+          echo "lint-prefix=go-lint-$suffix"
+          echo "lint-key=go-lint-$suffix$DEPS"
+          echo "race-prefix=go-race-$suffix"
+          echo "race-key=go-race-$suffix$DEPS"
+        } >> "$GITHUB_OUTPUT"
+
+    # Only Test on main publishes these shared caches. A dependency bump
+    # can reuse the last module download and compatible compiled objects.
+    - id: modules
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/pkg/mod
+        key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+        restore-keys: go-mod-${{ runner.os }}-
+
+    - id: race
+      if: inputs.race == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/go-build
+        key: ${{ steps.keys.outputs.race-key }}
+        restore-keys: ${{ steps.keys.outputs.race-prefix }}

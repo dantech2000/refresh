@@ -129,6 +129,17 @@ func fetchUpdates(t *testing.T, world *fleettest.World, c *awsx.Clients) *fleet.
 // the read is advisory: when it fails, the state and the error say so,
 // and the snapshot has no failure.
 func TestFetch_Updates(t *testing.T) {
+	t.Run("future status", func(t *testing.T) {
+		world, _, c := updatesWorld(t)
+		world.Edit(func(s *fleettest.State) { s.Clusters[0].Updates[2].Status = "FutureStatus" })
+		snap := fetchUpdates(t, world, c)
+		if !slices.ContainsFunc(snap.Updates, func(u fleet.Update) bool { return u.ID == "u-3" && u.Status == "FutureStatus" }) {
+			t.Fatalf("lost unknown status in %+v", snap.Updates)
+		}
+		if _, ok := fleet.RollbackWindowOf(snap, world.Now()); ok {
+			t.Fatal("unknown status counted as success")
+		}
+	})
 	t.Run("read", func(t *testing.T) {
 		world, _, c := updatesWorld(t)
 		snap := fetchUpdates(t, world, c)
@@ -137,7 +148,7 @@ func TestFetch_Updates(t *testing.T) {
 		}
 		var got []string
 		for _, u := range snap.Updates {
-			got = append(got, u.ID+" "+u.Type+" "+string(u.Status)+" "+u.Version.String())
+			got = append(got, string(u.ID)+" "+u.Type+" "+string(u.Status)+" "+u.Version.String())
 		}
 		// EKS promises no order.
 		slices.Sort(got)

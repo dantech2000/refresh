@@ -1,0 +1,58 @@
+name: Go tool
+description: Cache a single pinned Go executable independently of the project build.
+inputs:
+  go-version:
+    description: Compiler version from go-ci
+    required: true
+  tool:
+    description: Go tool pinned in Taskfile.yml
+    required: true
+  warm-only:
+    description: Skip downloading an existing tool when seeding the default branch
+    default: "false"
+outputs:
+  version:
+    description: Tool version pinned in Taskfile.yml
+    value: ${{ steps.pin.outputs.version }}
+runs:
+  using: composite
+  steps:
+    # Build tools from source with the same Go version as local development.
+    # In particular, golangci-lint's gofmt uses its compiler's go/printer.
+    - id: pin
+      shell: bash
+      env:
+        TOOL: ${{ inputs.tool }}
+      run: |
+        case "$TOOL" in
+          golangci-lint) pin=GOLANGCI_LINT_VERSION; pkg=github.com/golangci/golangci-lint/v2/cmd/golangci-lint ;;
+          govulncheck)   pin=GOVULNCHECK_VERSION; pkg=golang.org/x/vuln/cmd/govulncheck ;;
+          deadcode)      pin=DEADCODE_VERSION; pkg=golang.org/x/tools/cmd/deadcode ;;
+          kwokctl)       pin=KWOK_VERSION; pkg=sigs.k8s.io/kwok/cmd/kwokctl ;;
+          *) echo "::error::Unknown CI tool"; exit 1 ;;
+        esac
+        version="$(awk -v pin="$pin:" '$1 == pin {print $2}' Taskfile.yml)"
+        [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid $pin"; exit 1; }
+        {
+          echo "version=$version"
+          echo "package=$pkg@$version"
+        } >> "$GITHUB_OUTPUT"
+
+    - id: binary
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/bin/${{ inputs.tool }}
+        key: tool-${{ runner.os }}-${{ runner.arch }}-${{ inputs.go-version }}-${{ inputs.tool }}-${{ steps.pin.outputs.version }}
+        lookup-only: ${{ inputs.warm-only }}
+
+    - if: steps.binary.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        PACKAGE: ${{ steps.pin.outputs.package }}
+      run: GOBIN="$HOME/go/bin" go install "$PACKAGE"
+
+    - if: steps.binary.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/bin/${{ inputs.tool }}
+        key: ${{ steps.binary.outputs.cache-primary-key }}

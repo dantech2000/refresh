@@ -10,17 +10,12 @@ import (
 	"github.com/dantech2000/refresh/internal/view"
 )
 
-// need is what a sweep reads of each cluster: what "refresh status" reads.
-// Not the update history, which costs one call per update of every
-// cluster; the readiness run reads it for one cluster on demand.
-var need = fleet.Need{AMI: true, LatestAddons: true, Support: true}
-
 // row derives the fleet row of a snapshot. It runs once per sweep for
 // each cluster, so the frames that follow read fields and compute
 // nothing.
 func row(snap *fleet.Snapshot) state.Cluster {
 	c := state.Cluster{
-		Key:        state.Key{Region: snap.Cluster.Region, Name: snap.Cluster.Name},
+		Key:        snap.Cluster.Ref(),
 		Snapshot:   snap,
 		Incomplete: snap.Incomplete(),
 		Findings:   snap.Findings(),

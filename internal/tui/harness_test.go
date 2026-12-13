@@ -12,6 +12,7 @@ import (
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/change"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
 	"github.com/dantech2000/refresh/internal/tui/state"
@@ -249,7 +250,7 @@ func cluster(name, region, version string) state.Cluster {
 		},
 		FetchedAt: now,
 	}
-	return state.Cluster{Key: state.Key{Region: region, Name: name}, Snapshot: snap, Findings: snap.Findings(), Status: view.Healthy, Version: v(version), Support: apidoc.SupportStandard}
+	return state.Cluster{Key: state.Key{Region: domain.Region(region), Name: domain.ClusterName(name)}, Snapshot: snap, Findings: snap.Findings(), Status: view.Healthy, Version: v(version), Support: apidoc.SupportStandard}
 }
 
 // stale makes a row need attention: one outdated AMI and one add-on

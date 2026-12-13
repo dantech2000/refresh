@@ -10,13 +10,13 @@ import (
 )
 
 // Decision is the verdict of the gate.
-type Decision string
+type Decision = apidoc.GateDecision
 
 // The decisions.
 const (
-	Go    Decision = "Go"
-	Ask   Decision = "Ask"
-	Block Decision = "Block"
+	Go    = apidoc.GateGo
+	Ask   = apidoc.GateAsk
+	Block = apidoc.GateBlock
 )
 
 // Policy is what the flags of a changing command say to the gate.
@@ -268,7 +268,7 @@ func newFinding(prev, cur []string) bool {
 // GateDoc returns the document form of a verdict.
 func GateDoc(v Verdict, results []Result) apidoc.Gate {
 	return apidoc.Gate{
-		Decision: apidoc.GateDecision(v.Decision),
+		Decision: v.Decision,
 		Reasons:  reasonStrings(v.Reasons),
 		Accepted: reasonStrings(v.Accepted),
 		Forced:   reasonStrings(v.Forced),

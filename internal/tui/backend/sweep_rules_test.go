@@ -30,7 +30,7 @@ func clusterLines(st state.State, status view.Status) []string {
 	var out []string
 	for _, l := range st.Feed {
 		if l.Cluster.Name != "" && l.Status == status {
-			out = append(out, l.Cluster.Name+" "+l.Text)
+			out = append(out, string(l.Cluster.Name)+" "+l.Text)
 		}
 	}
 	return out
@@ -39,7 +39,7 @@ func clusterLines(st state.State, status view.Status) []string {
 func statusOf(t *testing.T, st state.State, name string) view.Status {
 	t.Helper()
 	for _, c := range st.Clusters {
-		if c.Name == name {
+		if string(c.Name) == name {
 			return c.Status
 		}
 	}

@@ -1,6 +1,6 @@
 FLEET  6 in 2 regions
 
-CLUSTER            REGION     VERSION  SUPPORT                    COMPUTE       STALE AMI                ADDONS                     HEALTH
+CLUSTER            REGION     VERSION  SUPPORT                    COMPUTE       STALE AMI                ADD-ONS                    HEALTH
 [X] ancient        eu-west-1  1.29     unsupported                none          n/a                      0                          ok
 [OK] auto          eu-west-1  1.34     standard (243d)            Auto Mode     n/a                      0                          ok
 [OK] karpenter     eu-west-1  1.34     standard (243d)            Karpenter     n/a                      0                          ok

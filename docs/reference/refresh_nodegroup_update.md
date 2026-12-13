@@ -10,7 +10,7 @@ PodDisruptionBudgets. The Kubernetes version of a nodegroup never changes
 here; "cluster upgrade" does that.
 
 With no name, every nodegroup of the cluster is a target. A name is exact.
--f selects by pattern, such as -f name=web-*, and the confirmation lists
+-f selects by pattern, such as -f 'name=web-*', and the confirmation lists
 the matches. A nodegroup that is on the latest AMI is left alone, unless
 --reroll asks for a roll anyway. A nodegroup with a custom AMI is never
 rolled: publish a new launch template version for it.
@@ -74,7 +74,7 @@ refresh nodegroup update [nodegroup...] [flags]
   refresh nodegroup update web api -c prod --yes
 
   # Roll the nodegroups that match a pattern
-  refresh nodegroup update -c prod -f name=web-*
+  refresh nodegroup update -c prod -f 'name=web-*'
 
   # Roll every cluster of two regions
   refresh nodegroup update --all-clusters -r us-east-1,us-west-2 --yes
@@ -114,6 +114,7 @@ refresh nodegroup update [nodegroup...] [flags]
       --profile string          AWS shared-config profile (env: AWS_PROFILE)
   -r, --region strings          AWS region; a command that sweeps regions takes several, repeated or separated by commas (env for a sweep with -A: REFRESH_EKS_REGIONS)
   -t, --timeout duration        Budget for the API calls of a read; in a changing command, for the reads and the requests outside a wait; with --watch, for each refresh; 0 means no limit (env: REFRESH_TIMEOUT) (default 1m0s)
+      --timings[=true|false]    Print elapsed time and AWS call statistics to stderr on exit
       --verbose[=true|false]    Same as --log-level debug
 ```
 

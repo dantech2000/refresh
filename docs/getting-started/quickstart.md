@@ -15,7 +15,7 @@ refresh status -r us-east-1
 ```text
 FLEET  8
 
-CLUSTER                REGION     VERSION  SUPPORT           COMPUTE       STALE AMI                ADDONS                      HEALTH
+CLUSTER                REGION     VERSION  SUPPORT           COMPUTE       STALE AMI                ADD-ONS                     HEALTH
 ▲ dev-orders-32        us-east-1  1.34     standard (49d)*   3 nodegroups  1/3 (130d)               1 (vpc-cni)                 ok
 ▲ dev-orders-56        us-east-1  1.31     extended (43d)*   4 nodegroups  1/4 (130d)               0                           ok
 ▲ prod-data-48         us-east-1  1.32     extended (160d)*  4 nodegroups  1/4 (130d), 1 behind CP  1 (eks-pod-identity-agent)  ok

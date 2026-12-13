@@ -7,7 +7,7 @@ Every command uses the same six codes.
 | `0` | OK. |
 | `1` | An error, or an interrupt. |
 | `2` | Needs attention: warnings, or items that are out of date. |
-| `3` | Blocked or unsupported. A gate stopped the change. Nothing changed. When a gate stops a later phase of an upgrade or a rollback, nothing more changed, and the message names the phases that completed. |
+| `3` | Blocked or unsupported. A blocked step made no change. Other clusters or earlier phases may have succeeded. Check each result before retrying. |
 | `4` | Incomplete data, or a partial failure. |
 | `5` | The change was applied, and the check after it found issues. |
 

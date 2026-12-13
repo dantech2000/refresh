@@ -60,7 +60,7 @@ func busyRefusals(snap *fleet.Snapshot, kind Kind, ours []Step) (refuse []Blocke
 		}
 		return ours[i], true
 	}
-	engine := !kind.independent()
+	engine := !independent(kind)
 	var busy, deleting []string
 	if snap.Have.Cluster == fleet.Collected && snap.Cluster.Status != apidoc.ClusterStatusActive {
 		step, ok := mine(StepControlPlane, "")

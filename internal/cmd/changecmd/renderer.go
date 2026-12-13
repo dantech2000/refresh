@@ -79,7 +79,7 @@ func (r *LineRenderer) Render(e change.Event) {
 	case change.PlanReady:
 		doc := e.Plan.Document()
 		r.fleet = len(doc.Clusters) > 1
-		r.phases = doc.Operation == apidoc.Operation(change.ClusterUpgrade) || doc.Operation == apidoc.Operation(change.ClusterRollback)
+		r.phases = doc.Operation == change.ClusterUpgrade || doc.Operation == change.ClusterRollback
 		if !r.quiet {
 			r.lines(view.PlanLines(th, doc))
 		}

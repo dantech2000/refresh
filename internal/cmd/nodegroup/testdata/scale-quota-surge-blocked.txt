@@ -2,6 +2,7 @@ exit: 3
 error: blocked by 1 health check: Quotas: scaling web up by 3 launches 3 t3.medium nodes (6 vCPU) and 4 of 8 vCPU are in use: request a higher EC2 On-Demand vCPU quota, or scale up by fewer nodes; nothing was started
 --- stdout ---
 Plan   [X] Blocked   NodegroupScale
+  Quotas: scaling web up by 3 launches 3 t3.medium nodes (6 vCPU) and 4 of 8 vCPU are in use: request a higher EC2 On-Demand vCPU quota, or scale up by fewer nodes
 
 PLAN
   operation  NodegroupScale

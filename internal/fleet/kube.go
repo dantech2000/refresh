@@ -100,24 +100,42 @@ func (f *Fetcher) fillWorkloads(ctx context.Context, kube kubernetes.Interface, 
 			onNodegroup[nodes.Items[j].Name] = true
 		}
 	}
-	// One list for the whole cluster, filtered by node here: a list per
-	// node would be one call per node, and the client paces its calls.
-	pods, err := kube.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
+	// Count one page at a time. Publish only after the entire consistent
+	// list succeeds, including when the continuation token expires.
+	counts, err := countPods(ctx, onNodegroup, kube.CoreV1().Pods("").List)
 	if err != nil {
 		n.WorkloadsState = Failed
 		snap.Failures = append(snap.Failures, inRegionName(snap, KubeFailure(apidoc.FailureNodegroup, n.Name, "listing pods", err)))
 		return
 	}
-	n.WorkloadsState = Collected
-	for j := range pods.Items {
-		pod := &pods.Items[j]
-		if !onNodegroup[pod.Spec.NodeName] || pod.Status.Phase == corev1.PodSucceeded {
-			continue
+	n.Workloads, n.WorkloadsState = counts, Collected
+}
+
+func countPods(ctx context.Context, nodes map[string]bool, list func(context.Context, metav1.ListOptions) (*corev1.PodList, error)) (Workloads, error) {
+	var counts Workloads
+	opts := metav1.ListOptions{Limit: 500, FieldSelector: "status.phase!=Succeeded"}
+	for {
+		if err := ctx.Err(); err != nil {
+			return Workloads{}, err
 		}
-		n.Workloads.Pods++
-		if pod.Namespace == "kube-system" {
-			n.Workloads.SystemPods++
+		page, err := list(ctx, opts)
+		if err != nil {
+			return Workloads{}, err
 		}
+		for i := range page.Items {
+			pod := &page.Items[i]
+			if !nodes[pod.Spec.NodeName] || pod.Status.Phase == corev1.PodSucceeded {
+				continue
+			}
+			counts.Pods++
+			if pod.Namespace == "kube-system" {
+				counts.SystemPods++
+			}
+		}
+		if page.Continue == "" {
+			return counts, nil
+		}
+		opts.Continue = page.Continue
 	}
 }
 

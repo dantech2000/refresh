@@ -534,3 +534,13 @@ func TestStatus_DumbTerminalDoesNotRedraw(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusRegionFilterBeforeSweep(t *testing.T) {
+	e := cmdtest.NewFake(t, bigFleet(8, eightRegions), east)
+	if err := e.Run(cmdutiltest.Context(t), "status", "-r", strings.Join(eightRegions, ","), "-f", "region=us-east-1", "-o", "json"); err != nil {
+		t.Fatal(err)
+	}
+	if e.Count(fleettest.EKSListClusters) != 1 || e.Count(fleettest.EKSDescribeCluster) != 1 {
+		t.Fatal(e.Operations())
+	}
+}

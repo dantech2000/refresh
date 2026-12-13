@@ -4,10 +4,8 @@ package nodegroup
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/fleet"
-	"github.com/dantech2000/refresh/internal/view"
 )
 
 // NewCmdNodegroup returns the nodegroup command with its subcommands.
@@ -40,33 +38,6 @@ do.`,
 	}
 	cmd.AddCommand(newCmdList(f), newCmdDescribe(f), newCmdUpdate(f), newCmdScale(f))
 	return cmd
-}
-
-// amiText returns the text of the AMI status of a nodegroup: "" when the
-// AMIs were not asked for, and "unknown" when they could not be read.
-func amiText(n apidoc.Nodegroup) string {
-	if n.AMI == nil {
-		return view.OrUnknown(n.Incomplete, "")
-	}
-	return string(n.AMI.Status)
-}
-
-// amiStatus returns the status that draws the AMI of a nodegroup.
-func amiStatus(n apidoc.Nodegroup) view.Status {
-	if n.AMI == nil {
-		return view.Unknown
-	}
-	switch n.AMI.Status {
-	case apidoc.AMILatest:
-		return view.Healthy
-	case apidoc.AMIOutdated:
-		return view.Warn
-	case apidoc.AMIUpdating:
-		return view.Progress
-	case apidoc.AMICustom:
-		return view.Neutral
-	}
-	return view.Unknown
 }
 
 // The keys of --filter and --sort. The first sort key is the default.
