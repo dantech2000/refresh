@@ -1,17 +1,14 @@
 name: Test
 
-# PRs run every job. A push to main runs only the `test` job, because Codecov
-# needs coverage from main as the base for PR patch/project comparisons. The
-# other jobs already passed on the PR, so they skip on push.
+# PRs run every job. On main, the test job verifies the merged code and
+# populates the shared caches for future PRs.
 on:
   push:
     branches: ["main"]
   pull_request:
     branches: ["main"]
 
-# Cancel superseded runs when new commits are pushed to the same PR. A run on
-# main is never cancelled: it uploads the Codecov base and saves the caches,
-# and two merges close together would otherwise cancel the first.
+# Cancel superseded PR runs and let active cache writers on main finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -66,16 +63,7 @@ jobs:
           fi
 
       - name: Test
-        run: go test -race -coverprofile=coverage.out -covermode=atomic ./...
-
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          files: coverage.out
-          flags: unittests
-          fail_ci_if_error: false
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: go test -race ./...
 
       - name: Save the module cache
         if: steps.ci.outputs.save-modules != ''

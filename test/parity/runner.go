@@ -387,7 +387,7 @@ func environment(url, dir, emptyFile, kubeconfig string) []string {
 		"NO_PROXY=127.0.0.1,localhost",
 	}
 	// Only the repeated stress jobs opt out of the race runtime's one
-	// second exit delay per child. The coverage run keeps the default.
+	// second exit delay per child. The regular race run keeps the default.
 	// Never pass through an arbitrary GORACE setting from the host.
 	if os.Getenv("REFRESH_PARITY_FAST_EXIT") == "1" {
 		env = append(env, "GORACE=atexit_sleep_ms=0")
