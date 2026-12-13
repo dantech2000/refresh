@@ -69,7 +69,10 @@ func (l Line) fit(w int, ellipsis string) Line {
 		if lw == w {
 			return l
 		}
-		return append(append(Line(nil), l...), sp(w-lw))
+		out := make(Line, len(l)+1)
+		copy(out, l)
+		out[len(l)] = sp(w - lw)
+		return out
 	}
 	ew := width(ellipsis)
 	if w <= ew {
@@ -149,32 +152,49 @@ func newPainter(th view.Theme) *painter {
 	return p
 }
 
-// Render styles the line with p; segments with no background get bg.
-// Without color nothing is styled, so a frame without color is its plain
-// text.
-func (l Line) Render(p *painter, bg view.Role) string {
-	var b strings.Builder
-	for _, s := range l {
-		if s.Text == "" {
-			continue
+// Render writes the frame into a single buffer. Growing a string for
+// each styled line and then joining them copied most of the frame twice.
+func (b Block) Render(p *painter, bg view.Role) string {
+	var buf strings.Builder
+	size := len(b)
+	for _, line := range b {
+		for _, s := range line {
+			size += len(s.Text)
+			if p.color {
+				size += len(p.fg[s.Role]) + len(p.bg[bg]) + len("\x1b[0m")
+				if s.Bold {
+					size += len("\x1b[1m")
+				}
+			}
 		}
-		if !p.color {
-			b.WriteString(s.Text)
-			continue
-		}
-		segBG := s.BG
-		if segBG == view.RoleNone {
-			segBG = bg
-		}
-		b.WriteString(p.fg[s.Role])
-		b.WriteString(p.bg[segBG])
-		if s.Bold {
-			b.WriteString("\x1b[1m")
-		}
-		b.WriteString(s.Text)
-		b.WriteString("\x1b[0m")
 	}
-	return b.String()
+	buf.Grow(size)
+	for i, l := range b {
+		if i > 0 {
+			buf.WriteByte('\n')
+		}
+		for _, s := range l {
+			if s.Text == "" {
+				continue
+			}
+			if !p.color {
+				buf.WriteString(s.Text)
+				continue
+			}
+			segBG := s.BG
+			if segBG == view.RoleNone {
+				segBG = bg
+			}
+			buf.WriteString(p.fg[s.Role])
+			buf.WriteString(p.bg[segBG])
+			if s.Bold {
+				buf.WriteString("\x1b[1m")
+			}
+			buf.WriteString(s.Text)
+			buf.WriteString("\x1b[0m")
+		}
+	}
+	return buf.String()
 }
 
 // fit pads or cuts the block to exactly w by h.
@@ -213,7 +233,11 @@ func hjoin(h int, cols ...col) Block {
 		fitted[i] = c.b.fit(c.w, h)
 	}
 	for r := range h {
-		var l Line
+		n := 0
+		for _, f := range fitted {
+			n += len(f[r])
+		}
+		l := make(Line, 0, n)
 		for _, f := range fitted {
 			l = append(l, f[r]...)
 		}

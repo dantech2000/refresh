@@ -429,7 +429,7 @@ func readinessSection(reasons []health.Reason) view.Section {
 		s.Fields = []view.Field{{Name: "verdict", Value: "no finding", Status: view.Healthy}}
 	}
 	for i, r := range reasons {
-		s.Fields = append(s.Fields, view.Field{Name: "reason " + strconv.Itoa(i+1), Value: r.String(), Status: view.HealthStatus(apidoc.HealthOutcome(r.Outcome))})
+		s.Fields = append(s.Fields, view.Field{Name: "reason " + strconv.Itoa(i+1), Value: r.String(), Status: view.HealthStatus(r.Outcome)})
 	}
 	return s
 }

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fleet/fleetdata"
 )
 
@@ -344,4 +345,9 @@ func (s *Snapshot) VersionBehind(n Nodegroup) (behind, known bool) {
 		return false, false
 	}
 	return n.Version.Compare(s.Cluster.Version) < 0, true
+}
+
+// Ref is the comparable identity shared by the CLI and the terminal UI.
+func (c *Cluster) Ref() domain.ClusterRef {
+	return domain.ClusterRef{Region: domain.Region(c.Region), Name: domain.ClusterName(c.Name)}
 }

@@ -22,48 +22,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        id: go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: ci
+        uses: ./.github/actions/go-ci
+
+      - name: Install golangci-lint
+        uses: ./.github/actions/go-tool
         with:
-          go-version-file: go.mod
-          # The caches are the explicit steps below.
-          cache: false
-
-      # The test job of test.yml saves this cache on main.
-      - name: Restore the module cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-${{ runner.os }}-
-
-      # The one pin is GOLANGCI_LINT_VERSION in Taskfile.yml.
-      - name: Read the golangci-lint version
-        id: lint-version
-        run: |
-          version="$(awk '$1 == "GOLANGCI_LINT_VERSION:" {print $2}' Taskfile.yml)"
-          echo "version=${version:?no GOLANGCI_LINT_VERSION in Taskfile.yml}" >> "$GITHUB_OUTPUT"
-
-      # The linter is built with the go.mod toolchain instead of downloaded as
-      # a release binary. The gofmt formatter uses the go/printer of the Go
-      # that built the binary, and v2.13+ release binaries are built with Go
-      # 1.27. A build from source keeps CI's gofmt equal to `task fmt` under the
-      # go.mod toolchain. The build takes about a minute, so the binary is
-      # cached by linter version and Go version. The test job of test.yml
-      # saves it on main, where every PR can restore it; a PR saves its own
-      # only on a miss.
-      - name: Restore the golangci-lint binary
-        id: lint-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/bin/golangci-lint
-          key: golangci-lint-${{ runner.os }}-${{ steps.lint-version.outputs.version }}-go${{ steps.go.outputs.go-version }}
-
-      - name: Build golangci-lint
-        if: steps.lint-cache.outputs.cache-hit != 'true'
-        run: go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${{ steps.lint-version.outputs.version }}"
+          go-version: ${{ steps.ci.outputs.go-version }}
+          tool: golangci-lint
 
       # The export data of every package, saved on main by the test job of
       # test.yml. The linter then compiles only what the PR changed.
@@ -71,8 +41,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build-lint
-          key: go-lint-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
-          restore-keys: go-lint-${{ runner.os }}-
+          key: ${{ steps.ci.outputs.lint-key }}
+          restore-keys: ${{ steps.ci.outputs.lint-prefix }}
 
       - name: Run golangci-lint
         env:
@@ -86,4 +56,3 @@ jobs:
           # stale-cache class of the earlier false positives. It is about 1 MB.
           skip-cache: true
           args: --timeout=5m
-

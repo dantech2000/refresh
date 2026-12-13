@@ -686,3 +686,21 @@ func TestList_WatchNeedsATableOnATerminal(t *testing.T) {
 		})
 	}
 }
+
+func TestListRegionFilterAvoidsExcludedRegions(t *testing.T) {
+	for _, region := range []string{"us-east-*", "ap-*"} {
+		e := newEnv(t, newWorld())
+		if err := e.run(testContext(t), "-r", "us-east-1,eu-west-1", "-f", "region="+region, "-o", "json"); err != nil {
+			t.Fatal(err)
+		}
+		requests := e.srv.Requests()
+		if (len(requests) == 0) != (region == "ap-*") {
+			t.Fatalf("%s: %v", region, operations(e))
+		}
+		for _, r := range requests {
+			if r.Region != "us-east-1" {
+				t.Fatalf("excluded region contacted: %s", r.Region)
+			}
+		}
+	}
+}

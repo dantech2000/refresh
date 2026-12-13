@@ -186,3 +186,15 @@ func TestIncompleteError(t *testing.T) {
 		t.Errorf("error = %q, want %q", err.Error(), want)
 	}
 }
+
+func FuzzNamePredicate(f *testing.F) {
+	f.Add("Web*", "*01", "web-01")
+	f.Add("**", "a*b*c", "abC")
+	f.Fuzz(func(t *testing.T, first, second, name string) {
+		fs := cmdutil.Filters{{Key: "name", Pattern: first}, {Key: "name", Pattern: second}}
+		want := fs.Match(func(string) []string { return []string{name} })
+		if got := fs.Predicate("name")(name); got != want {
+			t.Fatalf("predicate = %v, Match = %v", got, want)
+		}
+	})
+}

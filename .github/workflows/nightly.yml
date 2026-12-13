@@ -15,38 +15,31 @@ permissions:
 
 jobs:
   race-deep:
-    name: Race stress (shuffled, x20)
+    name: Race stress (shuffled, x20, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [parity, change, rest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: ci
+        uses: ./.github/actions/go-ci
         with:
-          go-version-file: go.mod
-          # Restore only: the test job of test.yml saves these caches on main.
-          cache: false
-
-      - name: Restore the module cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-${{ runner.os }}-
-
-      - name: Restore the race build cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/go-build
-          key: go-race-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
-          restore-keys: go-race-${{ runner.os }}-
+          race: "true"
 
       # The shuffle seed is printed per package; reproduce a failure with
       # `go test -race -shuffle=<seed> -run <Test> ./<pkg>`.
       - name: Test (race, shuffled, x20)
-        run: go test -race -count=20 -shuffle=on -timeout=60m ./...
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: bash tools/ci/race.sh "$SHARD" 20 60m --include-conventions
 
   fuzz:
     name: Fuzz (60s per target)
@@ -55,20 +48,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          # Restore only: the test job of test.yml saves these caches on main.
-          cache: false
-
-      - name: Restore the module cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-${{ runner.os }}-
+        id: ci
+        uses: ./.github/actions/go-ci
 
       # Same loop as `task fuzz`. A failing input is written under
       # testdata/fuzz/<Target>/; reproduce it with the printed
@@ -92,7 +77,49 @@ jobs:
           path: "**/testdata/fuzz/**"
           if-no-files-found: ignore
 
+  kwok-build:
+    name: Build KWOK and the integration test once
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.tool.outputs.version }}
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        id: ci
+        uses: ./.github/actions/go-ci
+
+      - name: Install kwokctl
+        id: tool
+        uses: ./.github/actions/go-tool
+        with:
+          go-version: ${{ steps.ci.outputs.go-version }}
+          tool: kwokctl
+
+      - name: Compile the tagged test suite
+        env:
+          VERSION: ${{ steps.tool.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/kwok-tools"
+          cp "$HOME/go/bin/kwokctl" "$RUNNER_TEMP/kwok-tools/kwokctl-$VERSION"
+          go test -c -tags kwokcheck -o "$RUNNER_TEMP/kwok-tools/kwok.test" ./test/kwok
+
+      - name: Share the binaries with this run's matrix
+        id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kwok-tools-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kwok-tools/
+          if-no-files-found: error
+          retention-days: 7
+
   kwok:
+    needs: kwok-build
     name: Kubernetes checks (KWOK, ${{ matrix.kube || 'default' }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -108,32 +135,26 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
-          # Restore only: the test job of test.yml saves these caches on main.
-          cache: false
+          persist-credentials: false
 
-      - name: Restore the module cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Download the binaries from the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-${{ runner.os }}-
+          artifact-ids: ${{ needs.kwok-build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/kwok-tools
 
-      # Same command as `task test:kwok`. The script installs kwokctl,
-      # starts a cluster with the binary runtime (no container engine),
-      # and deletes it at the end.
       - name: Test against a KWOK cluster
+        working-directory: test/kwok
         env:
           KWOK_KUBE_VERSION: ${{ matrix.kube }}
+          VERSION: ${{ needs.kwok-build.outputs.version }}
         run: |
-          # The one pin is KWOK_VERSION in Taskfile.yml.
-          version="$(awk '$1 == "KWOK_VERSION:" {print $2}' Taskfile.yml)"
-          sh tools/kwok/run.sh "${version:?no KWOK_VERSION in Taskfile.yml}" "$RUNNER_TEMP/kwok-tools" \
-            go test -tags kwokcheck -count=1 -timeout 40m -run '^TestKwok[A-Z]' ./test/kwok/...
+          tools="$RUNNER_TEMP/kwok-tools"
+          chmod +x "$tools/kwokctl-$VERSION" "$tools/kwok.test"
+          sh ../../tools/kwok/run.sh "$VERSION" "$tools" \
+            "$tools/kwok.test" -test.count=1 -test.timeout=40m -test.run '^TestKwok[A-Z]'
 
   govulncheck:
     name: Run govulncheck
@@ -142,24 +163,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          # Restore only: the test job of test.yml saves these caches on main.
-          cache: false
+        id: ci
+        uses: ./.github/actions/go-ci
 
-      - name: Restore the module cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Install govulncheck
+        uses: ./.github/actions/go-tool
         with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-${{ runner.os }}-
+          go-version: ${{ steps.ci.outputs.go-version }}
+          tool: govulncheck
 
-      - name: govulncheck
-        run: |
-          # The one pin is GOVULNCHECK_VERSION in Taskfile.yml.
-          version="$(awk '$1 == "GOVULNCHECK_VERSION:" {print $2}' Taskfile.yml)"
-          go install "golang.org/x/vuln/cmd/govulncheck@${version:?no GOVULNCHECK_VERSION in Taskfile.yml}"
-          govulncheck ./...
+      - name: Scan current vulnerability database
+        run: govulncheck ./...

@@ -150,7 +150,7 @@ func planAddons(ctx context.Context, d Deps, req AddonUpdateRequest) (*Plan, err
 		return nil, err
 	}
 	clients := d.AWS.Clients(req.Region)
-	need := fleet.Need{Nodegroups: true, Addons: true}
+	need := fleet.InventoryRead()
 	if req.Version == "" {
 		need.LatestAddons, need.LatestFor = req.All, req.Addons
 	}

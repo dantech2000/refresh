@@ -179,7 +179,7 @@ func planScale(ctx context.Context, d Deps, req ScaleRequest) (*Plan, error) {
 		return nil, err
 	}
 	clients := d.AWS.Clients(req.Region)
-	snap, err := d.Fetch.Fetch(ctx, clients, req.Cluster, fleet.Need{Nodegroups: true, Addons: true})
+	snap, err := d.Fetch.Fetch(ctx, clients, req.Cluster, fleet.InventoryRead())
 	if err != nil {
 		return nil, &ClusterReadError{Target: Target{Region: clients.Region, Cluster: req.Cluster}, Err: err}
 	}

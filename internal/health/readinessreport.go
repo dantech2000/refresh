@@ -58,7 +58,7 @@ func CheckReadiness(ctx context.Context, c *awsx.Clients, f *fleet.Fetcher, clus
 	// tier of the control plane.
 	stub := &Input{Snapshot: &fleet.Snapshot{Cluster: fleet.Cluster{Name: cluster, Region: c.Region}}, Clients: c, Now: f.Time()}
 	wg.Go(func() {
-		snap, fetchErr = f.Fetch(ctx, c, cluster, fleet.Need{Nodegroups: true, Addons: true, LatestAddons: true, Support: true, Updates: true})
+		snap, fetchErr = f.Fetch(ctx, c, cluster, fleet.UpgradeAssessmentRead())
 	})
 	wg.Go(func() { insights, listErr = ListInsights(ctx, c, cluster, category) })
 	wg.Go(func() { metrics, cpErr = fetchControlPlaneMetrics(ctx, stub, cluster) })
@@ -95,7 +95,9 @@ func readinessOf(results []Result, support *apidoc.Support) (apidoc.Readiness, [
 	v := Gate(results, Policy{})
 	reasons := slices.Clone(v.Reasons)
 	readiness := apidoc.ReadinessReady
+	//exhaustive:enforce
 	switch v.Decision {
+	case Go: // Keep the initial readiness.
 	case Block:
 		readiness = apidoc.ReadinessIncomplete
 		for _, b := range v.Blockers {

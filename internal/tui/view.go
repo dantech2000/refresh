@@ -26,12 +26,7 @@ func (m Model) View() tea.View {
 
 // render draws the whole screen as a string: exactly m.h rows of m.w cells.
 func (m Model) render() string {
-	b := m.frame()
-	rows := make([]string, len(b))
-	for i, l := range b {
-		rows[i] = l.Render(m.p, view.RoleBase)
-	}
-	out := strings.Join(rows, "\n")
+	out := m.frame().Render(m.p, view.RoleBase)
 	if m.ascii != nil {
 		out = m.ascii.Replace(out)
 	}
@@ -170,7 +165,7 @@ func (m Model) logStrip(w int) Line {
 		}
 		l = append(l, dim(clock(e.At)), sp(1))
 		if e.Cluster.Name != "" && cluster == (state.Key{}) {
-			l = append(l, role(view.RoleInfo, e.Cluster.Name), sp(1))
+			l = append(l, role(view.RoleInfo, string(e.Cluster.Name)), sp(1))
 		}
 		l = append(l, m.mark(e.Status), sp(1), sub(e.Text))
 		break

@@ -11,6 +11,7 @@ import (
 	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/cmd/fleetcmd"
 	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/view"
 )
@@ -83,7 +84,7 @@ func (o *describeOptions) validate() error { return awsx.CheckAddonName(o.addon)
 func (o *describeOptions) run(ctx context.Context) error {
 	ctx, cancel := cmdutil.WithTimeout(ctx, o.f.Global.Timeout)
 	defer cancel()
-	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, fleet.Need{OnlyAddons: []string{o.addon}})
+	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, fleet.AddonDetailRead(domain.AddonName(o.addon)))
 	if err != nil {
 		return err
 	}

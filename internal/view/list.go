@@ -32,7 +32,10 @@ const (
 // a cell, for the table and for plain output, so the two cannot differ in a
 // word. Status can add a glyph and a color in the table and nothing else.
 type Column[T any] struct {
+	ID    ColumnID
 	Title string
+	// PlainTitle preserves a stable TSV header when the display label differs.
+	PlainTitle string
 	// Value returns the text of the cell. "" means an empty cell.
 	Value func(row T) string
 	// Status, when set, returns the status whose glyph stands before the
@@ -69,8 +72,8 @@ type List[T any] struct {
 // put two tabs side by side, which a shell "read" takes as one separator.
 const emptyCell = "-"
 
-// columnGap separates the columns of a table.
-const columnGap = "  "
+// ColumnGap separates the columns of a table.
+const ColumnGap = "  "
 
 // Render returns the lines of the table. width is the width of the
 // terminal: cells are cut to fit it. A width of 0 means that the output is
@@ -98,52 +101,130 @@ func (l List[T]) Render(th Theme, width int) []string {
 
 // table returns the header line and one line for each row.
 func (l List[T]) table(th Theme, width int) []string {
-	if len(l.Columns) == 0 {
-		return nil
+	layout := l.Layout(th, width)
+	// When even the minimum column widths overflow, use the same field
+	// layout as describe. Keep every value, including the row identity.
+	if width > 0 && layout.Width > width && len(l.Rows) > 0 {
+		var out []string
+		for i, row := range l.Rows {
+			if i > 0 {
+				out = append(out, "")
+			}
+			fields := make([]Field, len(l.Columns))
+			for j, col := range l.Columns {
+				fields[j] = Field{Name: col.Title, Value: plainCell(col.Value(row)), Status: layout.Rows[i+1][j].Status}
+			}
+			out = append(out, fieldLines(th, fields, width)...)
+		}
+		return out
 	}
-	text, glyph := l.cells(th)
-	widths := l.columnWidths(text, glyph, width)
-
-	lines := make([]string, 0, len(l.Rows)+1)
-	header := make([]string, len(l.Columns))
-	for j, col := range l.Columns {
-		header[j] = th.Dim(pad(col.Title, widths[j], col.Align == AlignRight))
-	}
-	lines = append(lines, trimLine(strings.Join(header, columnGap)))
-	for i := range l.Rows {
-		cells := make([]string, len(l.Columns))
-		for j, col := range l.Columns {
-			room := widths[j] - glyphWidth(glyph[i][j])
-			cell := pad(truncate(text[i][j], room, th.Unicode), room, col.Align == AlignRight)
-			if text[i][j] == emptyCell {
+	lines := make([]string, 0, len(layout.Rows))
+	for i, row := range layout.Rows {
+		cells := make([]string, len(row))
+		for j, c := range row {
+			cell := c.Text
+			if i == 0 {
+				cell = th.paint(colorWhite, cell, true)
+			} else if c.Empty {
 				cell = th.Dim(cell)
 			}
-			if glyph[i][j] != "" {
-				cell = glyph[i][j] + " " + cell
+			if c.Status != NoStatus {
+				cell = th.Glyph(c.Status) + " " + cell
 			}
 			cells[j] = cell
 		}
-		lines = append(lines, trimLine(strings.Join(cells, columnGap)))
+		lines = append(lines, trimLine(strings.Join(cells, ColumnGap)))
 	}
 	return lines
 }
 
-// cells returns the text of every cell, and the status glyph that stands
-// before it, or "" for none. Both are indexed by row, then by column.
-func (l List[T]) cells(th Theme) (text, glyph [][]string) {
-	text = make([][]string, len(l.Rows))
-	glyph = make([][]string, len(l.Rows))
+// TableCell holds fitted text without terminal styling. Status reserves
+// space for a mark and a space before Text.
+type TableCell struct {
+	Text   string
+	Status Status
+	Empty  bool
+}
+
+// TableLayout includes the header row and the width including column gaps.
+type TableLayout struct {
+	Rows  [][]TableCell
+	Width int
+}
+
+// Layout sizes and aligns a list for both the CLI and interactive screens.
+func (l List[T]) Layout(th Theme, width int) TableLayout {
+	return l.FitColumns(th, width)
+}
+
+// FitColumns measures each value once and drops optional columns in the
+// supplied order only when the minimum widths cannot fit.
+func (l List[T]) FitColumns(th Theme, width int, drop ...ColumnID) TableLayout {
+	if len(l.Columns) == 0 {
+		return TableLayout{}
+	}
+	rows := make([][]TableCell, len(l.Rows)+1)
+	rows[0] = make([]TableCell, len(l.Columns))
 	for i, row := range l.Rows {
-		text[i] = make([]string, len(l.Columns))
-		glyph[i] = make([]string, len(l.Columns))
+		rows[i+1] = make([]TableCell, len(l.Columns))
 		for j, col := range l.Columns {
-			text[i][j] = plainCell(col.Value(row))
+			cell := &rows[i+1][j]
+			cell.Text = plainCell(col.Value(row))
+			cell.Empty = cell.Text == emptyCell
 			if col.Status != nil {
-				glyph[i][j] = th.Glyph(col.Status(row))
+				cell.Status = col.Status(row)
 			}
 		}
 	}
-	return text, glyph
+	widths, floors := l.columnWidths(th, rows[1:], width)
+	if width > 0 {
+		minimum := len(ColumnGap) * (len(l.Columns) - 1)
+		for _, n := range floors {
+			minimum += n
+		}
+		for _, id := range drop {
+			if minimum <= width {
+				break
+			}
+			for j, col := range l.Columns {
+				if col.ID == id && widths[j] > 0 {
+					minimum -= floors[j] + len(ColumnGap)
+					widths[j], floors[j] = 0, 0
+					break
+				}
+			}
+		}
+	}
+	visible := 0
+	for _, n := range widths {
+		if n > 0 {
+			visible++
+		}
+	}
+	total := len(ColumnGap) * max(0, visible-1)
+	if width > 0 {
+		shrink(widths, floors, width-total)
+	}
+	dest := 0
+	for j, col := range l.Columns {
+		if widths[j] == 0 {
+			continue
+		}
+		total += widths[j]
+		right := col.Align == AlignRight
+		rows[0][dest].Text = pad(col.Title, widths[j], right)
+		for _, row := range rows[1:] {
+			row[dest] = row[j]
+			c := &row[dest]
+			room := widths[j] - glyphWidth(th.Mark(c.Status))
+			c.Text = pad(truncate(c.Text, room, th.Unicode), room, right)
+		}
+		dest++
+	}
+	for i := range rows {
+		rows[i] = rows[i][:dest]
+	}
+	return TableLayout{Rows: rows, Width: total}
 }
 
 // columnWidths returns the width of every column: the widest cell with
@@ -151,15 +232,15 @@ func (l List[T]) cells(th Theme) (text, glyph [][]string) {
 // title, and the cells that a glyph takes. On a terminal, where width is
 // above 0, a column stops at its MaxWidth, and the columns shrink to fit
 // width; one with TruncateNever gives up nothing.
-func (l List[T]) columnWidths(text, glyph [][]string, width int) []int {
+func (l List[T]) columnWidths(th Theme, rows [][]TableCell, width int) ([]int, []int) {
 	widths := make([]int, len(l.Columns))
 	floors := make([]int, len(l.Columns))
 	for j, col := range l.Columns {
 		prefix := 0
-		for i := range l.Rows {
-			gw := glyphWidth(glyph[i][j])
+		for _, row := range rows {
+			gw := glyphWidth(th.Mark(row[j].Status))
 			prefix = max(prefix, gw)
-			widths[j] = max(widths[j], gw+Width(text[i][j]))
+			widths[j] = max(widths[j], gw+Width(row[j].Text))
 		}
 		floors[j] = max(col.MinWidth, Width(col.Title), prefix+1)
 		widths[j] = max(widths[j], floors[j])
@@ -170,10 +251,7 @@ func (l List[T]) columnWidths(text, glyph [][]string, width int) []int {
 			floors[j] = widths[j]
 		}
 	}
-	if width > 0 {
-		shrink(widths, floors, width-len(columnGap)*(len(l.Columns)-1))
-	}
-	return widths
+	return widths, floors
 }
 
 // glyphWidth returns the cells that a painted glyph and the space after it
@@ -225,6 +303,9 @@ func (l List[T]) Plain(w io.Writer) error {
 	cells := make([]string, len(l.Columns))
 	for j, col := range l.Columns {
 		cells[j] = col.Title
+		if col.PlainTitle != "" {
+			cells[j] = col.PlainTitle
+		}
 	}
 	var b strings.Builder
 	b.WriteString(strings.Join(cells, "\t"))

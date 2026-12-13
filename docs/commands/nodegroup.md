@@ -116,7 +116,7 @@ here. `cluster upgrade` does that.
 
 - With no name, every nodegroup of the cluster is a target.
 - A name is exact.
-- `-f` selects by pattern, such as `-f name=web-*`. The confirmation lists the
+- `-f` selects by pattern, such as `-f 'name=web-*'`. The confirmation lists the
   matches.
 - A nodegroup that is on the latest AMI is left alone. `--reroll` rolls it
   anyway.

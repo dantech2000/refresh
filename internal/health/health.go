@@ -88,18 +88,18 @@ type Input struct {
 }
 
 // Outcome is what a check found.
-type Outcome string
+type Outcome = apidoc.HealthOutcome
 
 // The outcomes.
 const (
-	Pass Outcome = "Pass"
-	Warn Outcome = "Warn"
-	Fail Outcome = "Fail"
+	Pass = apidoc.HealthPass
+	Warn = apidoc.HealthWarn
+	Fail = apidoc.HealthFail
 	// Skipped: a need of the check is missing, or the check does not
 	// apply to the cluster.
-	Skipped Outcome = "Skipped"
+	Skipped = apidoc.HealthSkipped
 	// Unreadable: a read that the verdict needs failed. Failures names it.
-	Unreadable Outcome = "Unreadable"
+	Unreadable = apidoc.HealthUnreadable
 )
 
 // Result is what one check found. The runner fills Name, Blocking,
@@ -246,7 +246,7 @@ func skip(c Check, in *Input) (Result, bool) {
 func document(r Result) apidoc.HealthResult {
 	return apidoc.HealthResult{
 		Name:     r.Name,
-		Outcome:  apidoc.HealthOutcome(r.Outcome),
+		Outcome:  r.Outcome,
 		Blocking: r.Blocking,
 		Message:  r.Message,
 		Details:  nonNil(r.Details),
@@ -266,7 +266,7 @@ func Documents(results []Result) []apidoc.HealthResult {
 // Doc returns the health part of a describe document: the results and
 // their Summary.
 func Doc(results []Result) apidoc.Health {
-	return apidoc.Health{Summary: apidoc.HealthOutcome(Summary(results)), Checks: Documents(results)}
+	return apidoc.Health{Summary: Summary(results), Checks: Documents(results)}
 }
 
 // Summary returns the worst outcome of results, in the order Fail,

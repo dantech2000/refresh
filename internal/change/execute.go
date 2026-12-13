@@ -83,7 +83,7 @@ func (r *runner) execute(p *Plan) Result {
 func (r *runner) clusterSteps(kind Kind, cp *ClusterPlan, outcome turnOutcome, why string) []StepResult {
 	var steps []StepResult
 	switch {
-	case outcome == turnRun && !kind.independent():
+	case outcome == turnRun && !independent(kind):
 		steps = r.runEngine(cp)
 	case outcome == turnRun:
 		for _, ph := range cp.Phases {

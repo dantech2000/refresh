@@ -5,7 +5,6 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -117,12 +116,16 @@ func (o *listOptions) validate() error {
 func (o *listOptions) run(ctx context.Context, ios *cmdutil.IOStreams) error {
 	ctx, cancel := cmdutil.WithTimeout(ctx, o.f.Global.Timeout)
 	defer cancel()
-	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, fleet.Need{AMI: true})
+	need := fleet.NodegroupListRead(o.filters.Predicate(keyName))
+	if filters := o.filters.Only(keyStatus, keyInstanceType, keyVersion); len(filters) > 0 {
+		need.MatchNodegroup = func(n fleet.Nodegroup) bool { return filters.Match(filterValues(n)) }
+	}
+	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, need)
 	if err != nil {
 		return err
 	}
 	snap := read.Snapshot
-	if o.checkReadiness {
+	if o.checkReadiness && len(snap.Nodegroups) > 0 {
 		access, err := fleetcmd.ConnectKube(o.f.Kube, snap)
 		if err != nil {
 			return err
@@ -146,8 +149,9 @@ func (o *listOptions) run(ctx context.Context, ios *cmdutil.IOStreams) error {
 // rows returns the rows for the nodegroups of snap: filtered, then sorted.
 func (o *listOptions) rows(snap *fleet.Snapshot) []apidoc.Nodegroup {
 	selected := make([]fleet.Nodegroup, 0, len(snap.Nodegroups))
+	late := o.filters.Only(keyAMIStatus)
 	for _, n := range snap.Nodegroups {
-		if o.filters.Match(filterValues(n)) {
+		if late.Match(filterValues(n)) {
 			selected = append(selected, n)
 		}
 	}
@@ -194,23 +198,6 @@ func listView(doc apidoc.NodegroupList) view.List[apidoc.Nodegroup] {
 		Empty:    "No nodegroups found",
 		Rows:     doc.Nodegroups,
 		Failures: doc.Failures,
-		Columns: []view.Column[apidoc.Nodegroup]{
-			{Title: "NAME", MinWidth: 8, Value: func(n apidoc.Nodegroup) string { return n.Name }},
-			{
-				Title: "STATUS", Truncate: view.TruncateNever,
-				Value:  func(n apidoc.Nodegroup) string { return view.OrUnknown(n.Incomplete, n.Status) },
-				Status: func(n apidoc.Nodegroup) view.Status { return view.StatusOf(n.Status) },
-			},
-			{Title: "INSTANCE", MinWidth: 10, MaxWidth: 30, Value: func(n apidoc.Nodegroup) string {
-				return view.OrUnknown(n.Incomplete, strings.Join(n.InstanceTypes, ","))
-			}},
-			{
-				Title: "VERSION", Truncate: view.TruncateNever,
-				Value:  func(n apidoc.Nodegroup) string { return view.OrUnknown(n.Incomplete, n.Version) },
-				Status: view.BehindStatus,
-			},
-			{Title: "AMI", Truncate: view.TruncateNever, Value: amiText, Status: amiStatus},
-			{Title: "NODES", Align: view.AlignRight, Truncate: view.TruncateNever, Value: view.NodesCell},
-		},
+		Columns:  view.NodegroupColumns(),
 	}
 }

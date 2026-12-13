@@ -1,9 +1,9 @@
 FLEET  3
 
-CLUSTER           REGION     VERSION  SUPPORT          COMPUTE      STALE AMI       ADDONS  HEALTH
-[!] degraded-ng   us-east-1  1.34     standard (243d)  1 nodegroup  1 not compared  0       1 issue
-[!] failed-addon  us-east-1  1.34     standard (243d)  1 nodegroup  1 not compared  0       1 issue
-[OK] ok           us-east-1  1.34     standard (243d)  1 nodegroup  1 not compared  0       ok
+CLUSTER           REGION     VERSION  SUPPORT          COMPUTE      STALE AMI       ADD-ONS  HEALTH
+[!] degraded-ng   us-east-1  1.34     standard (243d)  1 nodegroup  1 not compared  0        1 issue
+[!] failed-addon  us-east-1  1.34     standard (243d)  1 nodegroup  1 not compared  0        1 issue
+[OK] ok           us-east-1  1.34     standard (243d)  1 nodegroup  1 not compared  0        ok
 
 [OK] 1 current   [!] 2 need attention
 

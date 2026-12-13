@@ -129,7 +129,7 @@ func (r *runner) decidedRows(cp *ClusterPlan, ph Phase, results []StepResult, re
 // onto the latest AMI, and submitEngineRoll for the roll of an upgrade or
 // a rollback, which moves the nodegroup to another Kubernetes version.
 func (r *runner) startRoll(cp *ClusterPlan, s Step) StepResult {
-	if r.req.kind().independent() {
+	if independent(r.req.kind()) {
 		return r.submitRoll(cp, s)
 	}
 	return r.submitEngineRoll(cp, s)

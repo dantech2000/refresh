@@ -24,6 +24,7 @@ import (
 	uicmd "github.com/dantech2000/refresh/internal/cmd/ui"
 	versioncmd "github.com/dantech2000/refresh/internal/cmd/version"
 	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/fanout"
 )
 
 type options struct {
@@ -34,6 +35,7 @@ type options struct {
 	noColor        bool
 	logLevel       string
 	verbose        bool
+	timings        bool
 	kubeconfig     string
 	kubeContext    string
 }
@@ -80,6 +82,10 @@ skip the confirmation prompts.`,
 			if err := cmdutil.CheckClusterFlag(cmd); err != nil {
 				return err
 			}
+			if o.timings {
+				f.Timings = awsx.NewTimings()
+				cmd.SetContext(fanout.WithMemoHit(cmd.Context(), f.Timings.MemoHit))
+			}
 			return o.complete(cmd.Root().PersistentFlags(), f)
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -109,6 +115,7 @@ skip the confirmation prompts.`,
 	pf.IntVar(&o.maxConcurrency, "max-concurrency", 32, "Limit for AWS requests in flight in one region (env: REFRESH_MAX_CONCURRENCY)")
 	pf.BoolVar(&o.noColor, "no-color", false, "Disable color (env: NO_COLOR)")
 	pf.StringVar(&o.logLevel, "log-level", "warn", "Log level: debug, info, warn, error (env: REFRESH_LOG_LEVEL)")
+	pf.BoolVar(&o.timings, "timings", false, "Print elapsed time and AWS call statistics to stderr on exit")
 	pf.BoolVar(&o.verbose, "verbose", false, "Same as --log-level debug")
 	pf.StringVar(&o.kubeconfig, "kubeconfig", "", "Kubeconfig file (default: $KUBECONFIG, then ~/.kube/config)")
 	pf.StringVar(&o.kubeContext, "kube-context", "", "Kubeconfig context, trusted even when its server is not the cluster endpoint (default: the context whose server is the cluster endpoint; for the cluster of a read command, the current context)")
@@ -380,8 +387,8 @@ var intBits = map[string]int{"int": strconv.IntSize, "int32": 32, "int64": 64}
 // it. name is how to call the value, such as an environment variable; ""
 // means the flag. It returns nil for any other error.
 func numberFlagError(err error, name string) error {
-	var invalid *pflag.InvalidValueError
-	if !errors.As(err, &invalid) {
+	invalid, ok := errors.AsType[*pflag.InvalidValueError](err)
+	if !ok {
 		return nil
 	}
 	bits, ok := intBits[invalid.GetFlag().Value.Type()]

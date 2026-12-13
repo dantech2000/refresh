@@ -248,12 +248,12 @@ func TestKinds(t *testing.T) {
 		}
 	}
 	for _, kind := range []Kind{AddonUpdate, NodegroupScale, NodegroupUpdate} {
-		if !kind.independent() {
+		if !independent(kind) {
 			t.Errorf("%s: the targets are independent", kind)
 		}
 	}
 	for _, kind := range []Kind{ClusterUpgrade, ClusterRollback} {
-		if kind.independent() {
+		if independent(kind) {
 			t.Errorf("%s: the phases are a sequence", kind)
 		}
 	}

@@ -136,7 +136,7 @@ func (r *runner) addFailures(failures []apidoc.Failure) {
 func (r *runner) recheck(cp *ClusterPlan, res StepResult, checks func(snap *fleet.Snapshot) []health.Check) (StepResult, bool) {
 	clients := r.d.AWS.Clients(cp.Region)
 	fetch := r.d.fetcher()
-	snap, err := fetch.Fresh().Fetch(r.readCtx, clients, cp.Cluster, fleet.Need{Nodegroups: true, Addons: true})
+	snap, err := fetch.Fresh().Fetch(r.readCtx, clients, cp.Cluster, fleet.InventoryRead())
 	if err != nil {
 		return r.unsent(cp, res, err), false
 	}

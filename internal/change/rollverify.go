@@ -178,7 +178,7 @@ func verifyFailures(t Target, checks []health.Result, snap *fleet.Snapshot, extr
 // hop: "NodegroupActive/ng-a@1.33". The name of a row is its FIELD in the
 // plain output, and no FIELD is on two rows.
 func (r *runner) verificationRows(ph Phase, names []string, checks []health.Result) []health.Result {
-	if r.req.kind().independent() || len(names) != 1 {
+	if independent(r.req.kind()) || len(names) != 1 {
 		return checks
 	}
 	suffix := "/" + names[0]

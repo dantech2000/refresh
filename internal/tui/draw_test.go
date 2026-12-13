@@ -108,14 +108,14 @@ func TestBlockFitAndHjoin(t *testing.T) {
 // what has a role.
 func TestRenderWithoutColorIsPlain(t *testing.T) {
 	l := Line{bold(view.RoleAccent, "head"), sp(1), chip("q")}
-	if got := l.Render(newPainter(view.Theme{}), view.RoleBase); got != l.Plain() {
+	if got := (Block{l}).Render(newPainter(view.Theme{}), view.RoleBase); got != l.Plain() {
 		t.Errorf("no color: %q", got)
 	}
-	got := l.Render(newPainter(view.Theme{Depth: view.TrueColor}), view.RoleBase)
+	got := Block{l}.Render(newPainter(view.Theme{Depth: view.TrueColor}), view.RoleBase)
 	if !strings.Contains(got, "\x1b[38;2;203;166;247m\x1b[48;2;30;30;46m\x1b[1mhead\x1b[0m") || !strings.Contains(got, "\x1b[48;2;49;50;68m q \x1b[0m") {
 		t.Errorf("true color: %q", got)
 	}
-	got = l.Render(newPainter(view.Theme{Depth: view.Color256}), view.RoleBase)
+	got = Block{l}.Render(newPainter(view.Theme{Depth: view.Color256}), view.RoleBase)
 	if !strings.Contains(got, "\x1b[38;5;") || strings.Contains(got, "38;2;") {
 		t.Errorf("256 colors: %q", got)
 	}

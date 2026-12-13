@@ -27,41 +27,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        id: go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: ci
+        uses: ./.github/actions/go-ci
         with:
-          # Resolve the Go version from go.mod so CI never drifts from the
-          # module's declared toolchain.
-          go-version-file: go.mod
-          # One setup-go cache key for every job meant that the job that ended
-          # first (govulncheck, with no race objects) wrote it, and the race
-          # jobs compiled from nothing. Each job now restores the caches that
-          # fit what it builds:
-          #   go-mod-*   the module cache; every Go job restores it.
-          #   go-race-*  the build cache of -race compiles; this job and
-          #              Race stress restore it.
-          # Only this job saves them, and only on main (a PR cache serves no
-          # other PR), or when nothing at all was restored. restore-keys lets
-          # a PR that changes go.sum start from the cache of main.
-          cache: false
-
-      - name: Restore the module cache
-        id: mod-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-${{ runner.os }}-
-
-      - name: Restore the race build cache
-        id: build-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/go-build
-          key: go-race-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
-          restore-keys: go-race-${{ runner.os }}-
+          race: "true"
 
       # We intentionally do NOT run a separate non-race `go build ./...`. Go's
       # build cache keys on -race, so a non-race build shares zero cached
@@ -105,11 +78,11 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
       - name: Save the module cache
-        if: steps.mod-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || steps.mod-cache.outputs.cache-matched-key == '')
+        if: steps.ci.outputs.save-modules != ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/pkg/mod
-          key: ${{ steps.mod-cache.outputs.cache-primary-key }}
+          key: ${{ steps.ci.outputs.save-modules }}
 
       # A save starts from the cache that restore-keys matched, so each
       # go.sum change added its objects to the old ones: seven bumps in one
@@ -117,47 +90,31 @@ jobs:
       # sets the mtime of an entry it uses, at most once an hour, so an entry
       # older than two hours was not used by this run.
       - name: Drop the objects this run did not use
-        if: steps.build-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || steps.build-cache.outputs.cache-matched-key == '')
+        if: steps.ci.outputs.save-race != ''
         run: find ~/.cache/go-build -type f \( -name '*-a' -o -name '*-d' \) -mmin +120 -delete
 
       - name: Save the race build cache
-        if: steps.build-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || steps.build-cache.outputs.cache-matched-key == '')
+        if: steps.ci.outputs.save-race != ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
-          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+          key: ${{ steps.ci.outputs.save-race }}
 
-      # The golangci-lint binary for lint.yml, built here so that it lands in
-      # the cache scope of main, which every PR can restore. Lint itself does
-      # not run on main. These steps come after the saves above, so the
-      # non-race objects of the linter build stay out of go-race-*.
-      - name: Read the golangci-lint version
+      - name: Warm golangci-lint
         if: github.event_name == 'push'
-        id: lint-version
-        run: |
-          version="$(awk '$1 == "GOLANGCI_LINT_VERSION:" {print $2}' Taskfile.yml)"
-          echo "version=${version:?no GOLANGCI_LINT_VERSION in Taskfile.yml}" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/go-tool
+        with:
+          go-version: ${{ steps.ci.outputs.go-version }}
+          tool: golangci-lint
+          warm-only: "true"
 
-      # Same path and key as the golangci-lint job of lint.yml.
-      - name: Look up the golangci-lint binary
+      - name: Warm deadcode
         if: github.event_name == 'push'
-        id: lint-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/go-tool
         with:
-          path: ~/go/bin/golangci-lint
-          key: golangci-lint-${{ runner.os }}-${{ steps.lint-version.outputs.version }}-go${{ steps.go.outputs.go-version }}
-          lookup-only: true
-
-      - name: Build golangci-lint
-        if: github.event_name == 'push' && steps.lint-cache.outputs.cache-hit != 'true'
-        run: go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${{ steps.lint-version.outputs.version }}"
-
-      - name: Save the golangci-lint binary
-        if: github.event_name == 'push' && steps.lint-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/bin/golangci-lint
-          key: ${{ steps.lint-cache.outputs.cache-primary-key }}
+          go-version: ${{ steps.ci.outputs.go-version }}
+          tool: deadcode
+          warm-only: "true"
 
       # The build cache of lint.yml: the export data that golangci-lint loads,
       # which are not -race objects. Without it the linter compiled every
@@ -170,7 +127,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build-lint
-          key: go-lint-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: ${{ steps.ci.outputs.lint-key }}
           lookup-only: true
 
       - name: Build the lint build cache
@@ -187,9 +144,7 @@ jobs:
           key: ${{ steps.lint-build-cache.outputs.cache-primary-key }}
 
   race-stress:
-    # One job ran 850 CPU-seconds of tests in 7 minutes and was the slowest
-    # check of a PR. Three shards of about equal time end in about 4. The
-    # names are in the `required` list of auto-merge.yml.
+    # Keep the shard names in sync with the required checks in auto-merge.yml.
     name: Race stress (shuffled, x5, ${{ matrix.shard }})
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -201,29 +156,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: ci
+        uses: ./.github/actions/go-ci
         with:
-          go-version-file: go.mod
-          # The caches are the explicit steps below (see the test job).
-          cache: false
-
-      - name: Restore the module cache
-        id: mod-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-${{ runner.os }}-
-
-      - name: Restore the race build cache
-        id: build-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/go-build
-          key: go-race-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
-          restore-keys: go-race-${{ runner.os }}-
+          race: "true"
 
       # Repeated, shuffled runs surface order-dependent tests and data races
       # that one pass in declaration order can hide. The seed is printed in the
@@ -233,15 +173,7 @@ jobs:
       - name: Test (race, shuffled, x5)
         env:
           SHARD: ${{ matrix.shard }}
-        run: |
-          heavy='/test/parity$|/internal/change$|/internal/cmd/cluster$|/internal/cmd/nodegroup$'
-          case "$SHARD" in
-            parity) pkgs="./test/parity/" ;;
-            change) pkgs="./internal/change/ ./internal/cmd/cluster/ ./internal/cmd/nodegroup/" ;;
-            rest)   pkgs="$(go list ./... | grep -Ev "$heavy|/test/conventions$" | tr '\n' ' ')" ;;
-          esac
-          # shellcheck disable=SC2086 # a list of packages
-          go test -race -count=5 -shuffle=on -timeout=20m $pkgs
+        run: bash tools/ci/race.sh "$SHARD" 5 20m
 
   govulncheck:
     name: Run govulncheck
@@ -251,28 +183,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          # The caches are the explicit steps below (see the test job).
-          cache: false
+        id: ci
+        uses: ./.github/actions/go-ci
 
-      - name: Restore the module cache
-        id: mod-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Install govulncheck
+        uses: ./.github/actions/go-tool
         with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-${{ runner.os }}-
+          go-version: ${{ steps.ci.outputs.go-version }}
+          tool: govulncheck
 
-      - name: govulncheck
-        run: |
-          # The one pin is GOVULNCHECK_VERSION in Taskfile.yml.
-          version="$(awk '$1 == "GOVULNCHECK_VERSION:" {print $2}' Taskfile.yml)"
-          go install "golang.org/x/vuln/cmd/govulncheck@${version:?no GOVULNCHECK_VERSION in Taskfile.yml}"
-          govulncheck ./...
+      - name: Scan current vulnerability database
+        run: govulncheck ./...
 
   deadcode:
     name: Run deadcode
@@ -282,21 +207,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          # The caches are the explicit steps below (see the test job).
-          cache: false
+        id: ci
+        uses: ./.github/actions/go-ci
 
-      - name: Restore the module cache
-        id: mod-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Install deadcode
+        uses: ./.github/actions/go-tool
         with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-${{ runner.os }}-
+          go-version: ${{ steps.ci.outputs.go-version }}
+          tool: deadcode
 
       # `-test` counts every test as an entry point, so a seam that only tests
       # call (a fake's helper, a test hook) is not flagged —
@@ -304,9 +226,6 @@ jobs:
       # when it finds something, so fail the step on any output.
       - name: deadcode
         run: |
-          # The one pin is DEADCODE_VERSION in Taskfile.yml.
-          version="$(awk '$1 == "DEADCODE_VERSION:" {print $2}' Taskfile.yml)"
-          go install "golang.org/x/tools/cmd/deadcode@${version:?no DEADCODE_VERSION in Taskfile.yml}"
           out="$(deadcode -test ./...)"
           if [ -n "$out" ]; then
             echo "::error::dead code found (unreachable even from tests):"
@@ -323,14 +242,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # No cache: this is the only non-race build in CI, and its objects
-      # must not go into a build cache that the race jobs restore.
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
-          cache: false
+          persist-credentials: false
+
+      - name: Set up Go
+        id: ci
+        uses: ./.github/actions/go-ci
 
       # The same build and check as `task size:check`: the flags and
       # ldflags of .goreleaser.yml. tools/sizecheck.sh explains the limit.

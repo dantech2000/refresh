@@ -114,8 +114,7 @@ func ResolveCluster(f *Factory, explicit string, readOnly bool) (Target, error) 
 // command line, which the user just typed.
 func checkedTarget(name string, source TargetSource, from string) (Target, error) {
 	if err := awsx.CheckClusterName(name); err != nil {
-		var nameErr *awsx.NameError
-		if errors.As(err, &nameErr) {
+		if nameErr, ok := errors.AsType[*awsx.NameError](err); ok {
 			nameErr.From = from
 		}
 		return Target{}, err
@@ -156,6 +155,14 @@ func CheckClusterFlag(cmd *cobra.Command) error {
 	return errors.New("-c/--cluster is empty: pass a cluster name")
 }
 
+// ResourceNotFoundError identifies a missing resource without parsing a diagnostic.
+type ResourceNotFoundError struct {
+	Resource, Name, Where string
+	message               string
+}
+
+func (e *ResourceNotFoundError) Error() string { return e.message }
+
 // NotFoundError returns the error for a named thing that does not exist:
 //
 //	cluster "prd" not found in us-east-1
@@ -179,7 +186,7 @@ func NotFoundError(what, name, where string, candidates []string, listWith strin
 	if listWith != "" {
 		fmt.Fprintf(&b, "\nList the %ss with: %s", what, listWith)
 	}
-	return errors.New(b.String())
+	return &ResourceNotFoundError{Resource: what, Name: name, Where: where, message: b.String()}
 }
 
 // maxSuggestions is the most names that Suggest returns.

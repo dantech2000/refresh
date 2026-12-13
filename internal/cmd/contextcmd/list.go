@@ -3,11 +3,13 @@ package contextcmd
 import (
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dantech2000/refresh/internal/cmdutil"
 	"github.com/dantech2000/refresh/internal/contexts"
+	"github.com/dantech2000/refresh/internal/view"
 )
 
 type listOptions struct {
@@ -51,10 +53,16 @@ func (o *listOptions) run() error {
 			return err
 		}
 	}
-	for _, name := range file.Names() {
-		if _, err := fmt.Fprintf(o.ios.Out, "%s %-20s %s\n", marker(name, active), name, describe(file.Contexts[name])); err != nil {
-			return err
-		}
+	list := view.List[string]{
+		Title: "CONTEXTS", Subtitle: strconv.Itoa(len(file.Contexts)), Rows: file.Names(),
+		Columns: []view.Column[string]{
+			{Title: "ACTIVE", Value: func(name string) string { return marker(name, active) }},
+			{Title: "NAME", Truncate: view.TruncateNever, Value: func(name string) string { return name }},
+			{Title: "CLUSTER", MinWidth: 8, Value: func(name string) string { return file.Contexts[name].Cluster }},
+			{Title: "REGION", Truncate: view.TruncateNever, Value: func(name string) string { return file.Contexts[name].Region }},
+			{Title: "PROFILE", MinWidth: 7, Value: func(name string) string { return file.Contexts[name].Profile }},
+		},
 	}
-	return nil
+	width, _ := o.ios.Size()
+	return cmdutil.WriteLines(o.ios.Out, list.Render(o.ios.Theme(), width))
 }

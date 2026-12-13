@@ -13,8 +13,11 @@ refresh context list
 ```
 
 ```text
-* prod                 cluster=prod-payments-00 region=us-east-1 profile=prod
-  stage                cluster=staging-data-40 region=us-east-1 profile=-
+CONTEXTS  2
+
+ACTIVE  NAME   CLUSTER           REGION     PROFILE
+*       prod   prod-payments-00  us-east-1  prod
+-       stage  staging-data-40   us-east-1  -
 ```
 
 The `*` marks the active context.

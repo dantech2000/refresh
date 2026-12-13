@@ -34,9 +34,9 @@ type KubeAccess struct {
 func ConnectKube(connect func(kube.Target) (*kube.Client, error), snap *fleet.Snapshot) (KubeAccess, error) {
 	target := kube.Target{Name: snap.Cluster.Name, Region: snap.Cluster.Region, Endpoint: snap.Cluster.Endpoint}
 	client, err := connect(target)
-	var mm *kube.MismatchError
+	mm, mismatch := errors.AsType[*kube.MismatchError](err)
 	switch {
-	case errors.As(err, &mm):
+	case mismatch:
 		access := KubeAccess{NoKube: err.Error(), Warning: "no Kubernetes access to " + target.Name + ": " + err.Error()}
 		if mm.Hint() != "" {
 			access.Warning += "\n  " + mm.Hint()

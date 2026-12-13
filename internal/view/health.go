@@ -9,7 +9,10 @@ import (
 // HealthStatus returns the status that draws an outcome. A Skipped check
 // has none: it is drawn dim, with no glyph.
 func HealthStatus(o apidoc.HealthOutcome) Status {
+	//exhaustive:enforce
 	switch o {
+	case apidoc.HealthSkipped:
+		return NoStatus
 	case apidoc.HealthPass:
 		return Healthy
 	case apidoc.HealthWarn:
@@ -63,12 +66,12 @@ func HealthLines(th Theme, results []apidoc.HealthResult) []string {
 		name := pad(r.Name, width, false)
 		if r.Outcome == apidoc.HealthSkipped {
 			// The space of a glyph, so the names stay in one column.
-			out = append(out, indent+strings.Repeat(" ", glyphs+1)+th.Dim(name+columnGap+r.Message))
+			out = append(out, indent+strings.Repeat(" ", glyphs+1)+th.Dim(name+ColumnGap+r.Message))
 			continue
 		}
 		glyph := th.Glyph(HealthStatus(r.Outcome))
 		glyph += strings.Repeat(" ", glyphs-visibleWidth(glyph))
-		out = append(out, indent+glyph+" "+name+columnGap+r.Message)
+		out = append(out, indent+glyph+" "+name+ColumnGap+r.Message)
 	}
 	return out
 }

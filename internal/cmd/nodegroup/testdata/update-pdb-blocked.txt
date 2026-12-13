@@ -2,6 +2,7 @@ exit: 3
 error: blocked by 1 health check: DrainBlockers: PDB default/web allows 0 disruptions on the target nodegroups; the roll would stall on eviction; nothing was started
 --- stdout ---
 Plan   [X] Blocked   NodegroupUpdate
+  DrainBlockers: PDB default/web allows 0 disruptions on the target nodegroups; the roll would stall on eviction
 
 PLAN
   operation  NodegroupUpdate

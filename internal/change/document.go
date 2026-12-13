@@ -10,7 +10,7 @@ import (
 // Document returns the Plan document of the plan.
 func (p *Plan) Document() apidoc.Plan {
 	doc := apidoc.Plan{
-		Operation:      apidoc.Operation(p.Kind),
+		Operation:      p.Kind,
 		Clusters:       make([]apidoc.ClusterPlan, len(p.Clusters)),
 		SkippedRegions: p.SkippedRegions,
 		Failures:       p.allFailures(),
@@ -90,7 +90,7 @@ func (r Result) Document() apidoc.Document {
 		return r.Plan.Document()
 	}
 	doc := apidoc.Run{
-		Operation: apidoc.Operation(r.Plan.Kind),
+		Operation: r.Plan.Kind,
 		Status:    r.Status,
 		Clusters:  make([]apidoc.ClusterRun, len(r.Clusters)),
 		Failures:  slices.Clone(r.Failures),

@@ -15,6 +15,8 @@ import (
 // Factory gives a command its dependencies. main builds one for the run, and
 // tests build one over buffers.
 type Factory struct {
+	// Timings collects optional diagnostics for this command.
+	Timings   *awsx.Timings
 	IOStreams *IOStreams
 	Build     build.Info
 

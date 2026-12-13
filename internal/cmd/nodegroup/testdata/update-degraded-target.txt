@@ -2,6 +2,7 @@ exit: 3
 error: nodegroup web is DEGRADED, not ACTIVE; it was not rolled
 --- stdout ---
 Plan   [X] Blocked   NodegroupUpdate
+  nodegroup web is DEGRADED, not ACTIVE; it was not rolled
 
 PLAN
   operation  NodegroupUpdate

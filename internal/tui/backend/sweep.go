@@ -24,7 +24,7 @@ type summary struct {
 
 // doSweep sweeps the fleet once and publishes it: each region as it
 // answers, then the summary, the feed lines, and the readiness windows.
-func (b *Live) doSweep() {
+func (b *Live) doSweep(fetcher *fleet.Fetcher) {
 	started := b.opts.Now()
 	b.mu.Lock()
 	b.sweep = state.Sweep{Regions: len(b.opts.Regions.Names), StartedAt: started, Count: b.sweep.Count}
@@ -33,8 +33,7 @@ func (b *Live) doSweep() {
 
 	ctx, cancel := b.withTimeout()
 	defer cancel()
-	fetcher := b.deps.Fetch.Fresh()
-	res := fetcher.Sweep(ctx, b.provider, b.opts.Regions, fleet.SweepOptions{Need: need, OnRegion: b.regionDone})
+	res := fetcher.Sweep(ctx, b.provider, b.opts.Regions, fleet.SweepOptions{Need: fleet.BackgroundRead(), OnRegion: b.regionDone})
 
 	var sweepErr error
 	if len(res.Answered) == 0 && b.ctx.Err() == nil {
@@ -57,20 +56,25 @@ func (b *Live) regionDone(region string, snaps []*fleet.Snapshot) {
 	b.mu.Lock()
 	b.rowsByRegion[region] = rows
 	b.sweep.Answered = append(slices.Clone(b.sweep.Answered), region)
-	b.clusters = b.sorted()
+	b.rebuildRows()
 	b.mu.Unlock()
 	b.bump()
 }
 
-// sorted returns every row of every region, by region and then by name.
+// rebuildRows replaces the fleet in region and cluster name order.
 // The caller holds b.mu.
-func (b *Live) sorted() []state.Cluster {
-	var out []state.Cluster
+func (b *Live) rebuildRows() {
+	b.publishedRows = nil
+	// sweepRegion returns rows in name order. Only the region keys need sorting.
+	n := 0
 	for _, rows := range b.rowsByRegion {
-		out = append(out, rows...)
+		n += len(rows)
 	}
-	slices.SortFunc(out, func(a, c state.Cluster) int { return compareKeys(a.Key, c.Key) })
-	return out
+	out := make([]state.Cluster, 0, n)
+	for _, region := range slices.Sorted(maps.Keys(b.rowsByRegion)) {
+		out = append(out, b.rowsByRegion[region]...)
+	}
+	b.clusters = out
 }
 
 // compareKeys orders two clusters by region, then by name.
@@ -99,7 +103,9 @@ func (b *Live) finish(res *fleet.SweepResult, sweepErr error) {
 	for _, region := range res.Skipped {
 		delete(b.rowsByRegion, region)
 	}
-	b.clusters = b.sorted()
+	if len(res.Failures)+len(res.Skipped) > 0 {
+		b.rebuildRows()
+	}
 	b.sweep.Answered = res.Answered
 	b.sweep.Skipped = res.Skipped
 	b.sweep.Failed = res.Failures
@@ -135,7 +141,7 @@ func (b *Live) refetchCluster(key state.Key) {
 	ctx, cancel := b.withTimeout()
 	defer cancel()
 	fetcher := b.deps.Fetch.Fresh()
-	snap, err := fetcher.Fetch(ctx, b.provider.Clients(key.Region), key.Name, need)
+	snap, err := fetcher.Fetch(ctx, b.provider.Clients(string(key.Region)), string(key.Name), fleet.BackgroundRead())
 	if err != nil {
 		if b.ctx.Err() == nil {
 			b.mu.Lock()
@@ -147,12 +153,12 @@ func (b *Live) refetchCluster(key state.Key) {
 	}
 	fresh := row(snap)
 	b.mu.Lock()
-	rows := b.rowsByRegion[key.Region]
+	rows := b.rowsByRegion[string(key.Region)]
 	if i := slices.IndexFunc(rows, func(c state.Cluster) bool { return c.Key == key }); i >= 0 {
 		rows = slices.Clone(rows)
 		rows[i] = fresh
-		b.rowsByRegion[key.Region] = rows
-		b.clusters = b.sorted()
+		b.rowsByRegion[string(key.Region)] = rows
+		b.rebuildRows()
 		b.previous[key] = summarize(fresh)
 	}
 	b.mu.Unlock()

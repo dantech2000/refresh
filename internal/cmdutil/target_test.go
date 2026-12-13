@@ -1,6 +1,7 @@
 package cmdutil_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -37,6 +38,10 @@ func TestSuggest(t *testing.T) {
 
 func TestNotFoundError(t *testing.T) {
 	err := cmdutil.NotFoundError("cluster", "prd", "us-east-1", []string{"prod", "dev"}, "refresh cluster list")
+	missing, ok := errors.AsType[*cmdutil.ResourceNotFoundError](err)
+	if !ok || missing.Name != "prd" || missing.Resource != "cluster" || missing.Where != "us-east-1" {
+		t.Fatalf("missing resource = %#v", err)
+	}
 	want := "cluster \"prd\" not found in us-east-1\nDid you mean:\n  prod\nList the clusters with: refresh cluster list"
 	if diff := cmp.Diff(want, err.Error()); diff != "" {
 		t.Errorf("error (-want +got):\n%s", diff)

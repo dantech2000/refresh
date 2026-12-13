@@ -13,6 +13,29 @@ import (
 	"github.com/dantech2000/refresh/internal/view"
 )
 
+// fleetMetrics is shared by the table and feed. Recalculate it when
+// the backend publishes different rows, never for a clock tick.
+type fleetMetrics struct {
+	nameWidth, regionWidth int
+	attention, changing    int
+}
+
+func measureFleet(rows []state.Cluster) fleetMetrics {
+	var f fleetMetrics
+	for i := range rows {
+		c := &rows[i]
+		f.nameWidth = max(f.nameWidth, width(string(c.Name)))
+		f.regionWidth = max(f.regionWidth, width(string(c.Region)))
+		switch c.Status {
+		case view.Warn, view.Fail:
+			f.attention++
+		case view.Progress:
+			f.changing++
+		}
+	}
+	return f
+}
+
 // fleetScreen: the cluster table and the selected cluster's card on the
 // left, the fleet feed on the right.
 func (m Model) fleetScreen(w, h int) Block {
@@ -22,8 +45,9 @@ func (m Model) fleetScreen(w, h int) Block {
 }
 
 type fleetCol struct {
-	name string
-	w    int
+	id    view.ColumnID
+	title string
+	w     int
 }
 
 // fleetCols sizes the fleet table's columns to the names in the fleet:
@@ -31,12 +55,9 @@ type fleetCol struct {
 // and STATUS takes the rest. Every cell but the last leaves one space
 // before the next.
 func (m Model) fleetCols(w int) []fleetCol {
-	nameW, regionW := len("CLUSTER"), len("REGION")
-	for _, c := range m.st.Clusters {
-		nameW, regionW = max(nameW, width(c.Name)), max(regionW, width(c.Region))
-	}
+	nameW, regionW := m.metrics.nameWidth, m.metrics.regionWidth
 	nameW, regionW = max(min(nameW, 30), 12)+1, max(min(regionW, 15), 10)+1
-	cols := []fleetCol{{"", 2}, {"CLUSTER", nameW}, {"REGION", regionW}, {"VERSION", 13}, {"NODEGROUPS", 14}, {"ADD-ONS", 11}, {"STATUS", 0}}
+	cols := []fleetCol{{view.ColumnMarker, "", 2}, {view.ColumnCluster, "CLUSTER", nameW}, {view.ColumnRegion, "REGION", regionW}, {view.ColumnVersion, "VERSION", 13}, {view.ColumnNodegroups, "NODEGROUPS", 14}, {view.ColumnAddons, "ADD-ONS", 11}, {view.ColumnStatus, "STATUS", 0}}
 	const statusMin = 14
 	used := func() int {
 		n := 2 // the table's indent and right edge
@@ -48,11 +69,11 @@ func (m Model) fleetCols(w int) []fleetCol {
 	// A narrow pane keeps the names readable: REGION goes first, then
 	// NODEGROUPS and ADD-ONS (the card below shows them for the selected
 	// cluster), and only then does CLUSTER shrink.
-	for _, drop := range []string{"REGION", "NODEGROUPS", "ADD-ONS"} {
+	for _, drop := range []view.ColumnID{view.ColumnRegion, view.ColumnNodegroups, view.ColumnAddons} {
 		if used()+statusMin <= w {
 			break
 		}
-		cols = slices.DeleteFunc(cols, func(c fleetCol) bool { return c.name == drop })
+		cols = slices.DeleteFunc(cols, func(c fleetCol) bool { return c.id == drop })
 	}
 	if over := used() + statusMin - w; over > 0 {
 		cols[1].w = max(12, cols[1].w-over)
@@ -62,23 +83,14 @@ func (m Model) fleetCols(w int) []fleetCol {
 }
 
 func (m Model) fleetTable(w, h int) Block {
-	need, changing := 0, 0
-	for _, c := range m.st.Clusters {
-		switch c.Status {
-		case view.Warn, view.Fail:
-			need++
-		case view.Progress:
-			changing++
-		}
-	}
 	out := Block{
 		{},
-		{sp(1), m.heading("Fleet"), sp(2), dim(fmt.Sprintf("%s · %d need attention · %d changing", plural(len(m.st.Clusters), "cluster"), need, changing))},
+		{sp(1), m.heading("Fleet"), sp(2), dim(fmt.Sprintf("%s · %d need attention · %d changing", plural(len(m.st.Clusters), "cluster"), m.metrics.attention, m.metrics.changing))},
 	}
 	cols := m.fleetCols(w)
 	head := Line{sp(1)}
 	for _, c := range cols {
-		head = append(head, Seg{Text: padRight(c.name, c.w), Role: view.RoleDim, Bold: true})
+		head = append(head, Seg{Text: padRight(c.title, c.w), Role: view.RoleDim, Bold: true})
 	}
 	out = append(out, head, append(Line{sp(1)}, hrule(w-2, m.bd)...))
 	if len(m.st.Clusters) == 0 {
@@ -114,6 +126,18 @@ func (m Model) fleetTable(w, h int) Block {
 	if card != nil {
 		out = append(out, Line{})
 		out = append(out, card.indent(1)...)
+		// Use spare rows without displacing clusters or showing a partial
+		// resource table. The cluster screen has the same tables in full.
+		if snap := m.cluster().Snapshot; snap != nil {
+			if n := len(snap.Nodegroups); n > 0 && h-len(out) >= n+3 {
+				out = append(out, Line{})
+				out = append(out, m.tables(snap, w-1, h).nodegroups(m)...)
+			}
+			if n := len(snap.Addons); n > 0 && h-len(out) >= n+3 {
+				out = append(out, Line{})
+				out = append(out, m.tables(snap, w-1, h).addons(m)...)
+			}
+		}
 	}
 	return out.fit(w, h)
 }
@@ -148,11 +172,14 @@ func (m Model) fleetEmpty(w int) Block {
 // fleetRow is the row of one cluster in the fleet table. The row of the
 // selected cluster has the marker and fills the width of the pane.
 func (m Model) fleetRow(cols []fleetCol, c state.Cluster, selected bool, w int) Line {
-	row := Line{sp(1)}
+	// Most cells contain a value, padding and a separator.
+	row := make(Line, 1, 1+3*len(cols))
+	row[0] = sp(1)
 	for j, fc := range cols {
-		cell := m.fleetCell(fc.name, c)
+		cell := m.fleetCell(fc.id, c)
 		if j > 0 && j < len(cols)-1 {
-			row = append(row, append(cell.Fit(fc.w-1), sp(1))...)
+			row = append(row, cell.Fit(fc.w-1)...)
+			row = append(row, sp(1))
 			continue
 		}
 		row = append(row, cell.Fit(fc.w)...)
@@ -166,23 +193,24 @@ func (m Model) fleetRow(cols []fleetCol, c state.Cluster, selected bool, w int) 
 
 // fleetCell is the cell of one cluster in the named column of the fleet
 // table.
-func (m Model) fleetCell(column string, c state.Cluster) Line {
+func (m Model) fleetCell(column view.ColumnID, c state.Cluster) Line {
 	switch column {
-	case "":
+	case view.ColumnMarker:
 		return Line{sp(2)}
-	case "CLUSTER":
-		return Line{tx(c.Name)}
-	case "REGION":
-		return Line{sub(c.Region)}
-	case "VERSION":
+	case view.ColumnCluster:
+		return Line{tx(string(c.Name))}
+	case view.ColumnRegion:
+		return Line{sub(string(c.Region))}
+	case view.ColumnVersion:
 		return m.versionCell(c)
-	case "NODEGROUPS":
+	case view.ColumnNodegroups:
 		return m.nodegroupsCell(c)
-	case "ADD-ONS":
+	case view.ColumnAddons:
 		return m.addonsCell(c)
-	default:
+	case view.ColumnStatus:
 		return Line{m.tok(c.Status, statusText(c))}
 	}
+	return nil
 }
 
 // versionCell is the VERSION cell: the version of the control plane, with
@@ -275,7 +303,7 @@ func (m Model) clusterCard(w int) Block {
 	if snap != nil && snap.Cluster.ARN != "" {
 		body = append(body, Line{dim(snap.Cluster.ARN)})
 	} else {
-		body = append(body, Line{dim(c.Region)})
+		body = append(body, Line{dim(string(c.Region))})
 	}
 	if c.Incomplete {
 		body = append(body, Line{m.tok(view.Warn, "part of this cluster could not be read · counts may be low")})
@@ -286,9 +314,12 @@ func (m Model) clusterCard(w int) Block {
 	}
 	line = append(line, sp(3), sub("readiness "))
 	line = append(line, m.readinessVerdict(c.Readiness)...)
-	line = append(line, sp(3), sub("support "))
-	line = append(line, m.supportSeg(c)...)
-	body = append(body, line)
+	support := append(Line{sub("support ")}, m.supportSeg(c)...)
+	if line.Width()+3+support.Width() > w-4 {
+		body = append(body, line, support)
+	} else {
+		body = append(body, append(append(line, sp(3)), support...))
+	}
 	stale := staleItems(snap)
 	if len(stale) == 0 && !c.Incomplete {
 		body = append(body, Line{m.tok(view.Healthy, "every nodegroup and add-on is current")})
@@ -298,7 +329,7 @@ func (m Model) clusterCard(w int) Block {
 		body = append(body, Line{m.tok(view.Progress, f.String())})
 	}
 	body = append(body, Line{chip("r"), sp(1), sub("readiness"), sp(2), chip("enter"), sp(1), sub("open the cluster")})
-	return box(Line{bold(view.RoleAccent, c.Name)}, body, w, m.bd)
+	return box(Line{bold(view.RoleAccent, string(c.Name))}, body, w, m.bd)
 }
 
 // staleItem is one nodegroup or add-on that is out of date, and what is
@@ -410,29 +441,24 @@ func (m Model) fleetFeed(w, h int) Block {
 	all := m.feedAll || len(m.st.Clusters) == 0
 	scope := "all clusters"
 	if !all {
-		scope = m.cluster().Name
+		scope = string(m.cluster().Name)
 	}
 	out := Block{{}, joinRight(Line{sp(1), m.heading("Feed")}, Line{dim(scope), sp(1), chip("f"), sp(1)}, w)}
-	nameW := 0
-	for _, c := range m.st.Clusters {
-		nameW = max(nameW, width(c.Name))
-	}
+	nameW := m.metrics.nameWidth
 	sel := m.cluster().Key
-	shown := 0
-	for i := len(m.st.Feed) - 1; i >= 0 && shown < h-len(out); i-- {
+	for i := len(m.st.Feed) - 1; i >= 0 && len(out) < h; i-- {
 		e := m.st.Feed[i]
 		if !all && e.Cluster != sel && e.Cluster.Name != "" {
 			continue
 		}
-		shown++
 		l := Line{sp(1), dim(clock(e.At)), sp(1)}
 		if all && e.Cluster.Name != "" {
-			l = append(l, role(view.RoleInfo, padRight(e.Cluster.Name, nameW)), sp(1))
+			l = append(l, role(view.RoleInfo, padRight(string(e.Cluster.Name), nameW)), sp(1))
 		}
 		l = append(l, m.mark(e.Status), sp(1), sub(e.Text))
 		out = append(out, l)
 	}
-	if shown == 0 {
+	if len(out) == 2 {
 		out = append(out, Line{sp(1), dim("no events yet")})
 	}
 	return out.fit(w, h)

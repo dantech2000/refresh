@@ -354,3 +354,22 @@ func TestPlanView_BlockersAreNamedByTheirCluster(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanBlockerPreview(t *testing.T) {
+	doc := apidoc.Plan{Operation: apidoc.OperationNodegroupUpdate, Clusters: []apidoc.ClusterPlan{
+		{Cluster: "dev", Decision: apidoc.PlanNothingToDo},
+		{Cluster: "prod", Region: "us-east-1", Decision: apidoc.PlanBlocked, Gate: &apidoc.Gate{Decision: apidoc.GateBlock, Reasons: []string{"A disruption budget prevents the drain"}}},
+	}}
+	lines := PlanView(doc).Render(Theme{}, 38)
+	if !strings.HasPrefix(lines[1], "  prod (us-east-1)") {
+		t.Fatal(lines)
+	}
+	for _, line := range lines[1:] {
+		if line == "" {
+			break
+		}
+		if Width(line) > 38 {
+			t.Errorf("preview overflow: %q", line)
+		}
+	}
+}

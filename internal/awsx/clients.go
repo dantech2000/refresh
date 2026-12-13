@@ -52,6 +52,7 @@ type PollClients struct{ *Clients }
 // the credentials of the configuration. A Provider is safe for concurrent
 // use.
 type Provider struct {
+	timings *Timings
 	cfg     aws.Config
 	backoff retry.BackoffDelayer
 
@@ -70,6 +71,8 @@ type clientsKey struct {
 
 // ProviderOptions change how NewProvider builds clients.
 type ProviderOptions struct {
+	// Timings enables per-service SDK call measurements.
+	Timings *Timings
 	// Backoff replaces the delay between the attempts of a call. Nil means
 	// exponential backoff with full jitter, capped at 5 seconds. A test
 	// sets a zero delay.
@@ -90,7 +93,11 @@ func NewProvider(cfg aws.Config, optFns ...func(*ProviderOptions)) *Provider {
 	// Load marks the failures already. A configuration built another
 	// way, such as a test's, gets the mark here.
 	cfg.Credentials = markIdentityFailures(cfg.Credentials)
+	if opts.Timings != nil {
+		cfg.APIOptions = append(slices.Clone(cfg.APIOptions), opts.Timings.add)
+	}
 	return &Provider{
+		timings:     opts.Timings,
 		cfg:         cfg,
 		backoff:     opts.Backoff,
 		maxInFlight: opts.MaxInFlight,
@@ -98,6 +105,9 @@ func NewProvider(cfg aws.Config, optFns ...func(*ProviderOptions)) *Provider {
 		limiters:    map[string]*limiter{},
 	}
 }
+
+// Timings returns the optional session collector.
+func (p *Provider) Timings() *Timings { return p.timings }
 
 // Region returns the region of the configuration: the home region of the
 // run. It is empty when nothing sets a region.

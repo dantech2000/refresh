@@ -34,8 +34,8 @@ NODEGROUPS  2
 
 ADD-ONS  2
   NAME     VERSION             STATUS        HEALTH
-  coredns  v1.11.3-eksbuild.2  [X] DEGRADED  Failed
-  vpc-cni  v1.19.0-eksbuild.1  [OK] ACTIVE   Healthy
+  coredns  v1.11.3-eksbuild.2  [X] DEGRADED  [X] Failed
+  vpc-cni  v1.19.0-eksbuild.1  [OK] ACTIVE   [OK] Healthy
 
 HEALTH  9
   summary  [OK] Pass

@@ -11,7 +11,6 @@ import (
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx/awsxtest"
-	"github.com/dantech2000/refresh/internal/change"
 	"github.com/dantech2000/refresh/internal/cmdutil/cmdutiltest"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/fleet/fleettest"
@@ -119,7 +118,7 @@ func swept(n int) func(state.State) bool {
 func feedText(st state.State) string {
 	var lines []string
 	for _, l := range st.Feed {
-		lines = append(lines, l.Cluster.Name+" "+l.Text)
+		lines = append(lines, string(l.Cluster.Name)+" "+l.Text)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -292,7 +291,7 @@ func TestStartIsRefusedWithoutAllowChanges(t *testing.T) {
 		t.Fatal("a backend without --allow-changes reads as writable")
 	}
 	key := state.Key{Region: east, Name: "prod"}
-	p, err := r.b.Plan(t.Context(), state.Action{Kind: change.AddonUpdate, Cluster: key})
+	p, err := r.b.Plan(t.Context(), state.UpdateAddons{Cluster: key})
 	if err != nil {
 		t.Fatalf("Plan read-only: %v", err)
 	}
@@ -370,5 +369,57 @@ func TestLiveShowsTheProfileInEffect(t *testing.T) {
 	})
 	if st := r.wait(t, 0, func(state.State) bool { return true }); st.Profile != "refresh-e2e" {
 		t.Errorf("profile = %q, want refresh-e2e", st.Profile)
+	}
+}
+
+func TestBackgroundRefreshSharesOnlyCatalogues(t *testing.T) {
+	world := fleettest.New()
+	world.Edit(func(s *fleettest.State) { seed(s); s.Clusters = []*fleettest.Cluster{cluster("prod", east, "1.33")} })
+	r := newRig(t, world, fleet.Regions{Names: []string{east}}, nil)
+	st := r.wait(t, 0, swept(1))
+	world.Edit(func(s *fleettest.State) { s.Clusters[0].Addons[0].Version = "v1.19.0-eksbuild.1" })
+	select {
+	case r.after <- time.Now():
+	case <-time.After(5 * time.Second):
+		t.Fatal("sweep timer did not start")
+	}
+	st = r.wait(t, st.Version, swept(2))
+	if st.Clusters[0].Snapshot.Addons[0].Version != "v1.19.0-eksbuild.1" {
+		t.Fatal("installed version was cached")
+	}
+	check := func(live, catalogues int) {
+		t.Helper()
+		counts := map[fleettest.Operation]int{}
+		for _, req := range r.server.Requests() {
+			counts[req.Operation]++
+		}
+		if counts[fleettest.EKSDescribeAddon] != live || counts[fleettest.EKSDescribeAddonVersions] != catalogues || counts[fleettest.EKSDescribeClusterVersions] != catalogues {
+			t.Fatalf("request counts %v", counts)
+		}
+	}
+	check(2, 1)
+	r.b.Refresh()
+	r.wait(t, st.Version, swept(3))
+	check(3, 2)
+}
+
+func TestRegionalRecovery(t *testing.T) {
+	world := fleettest.New()
+	world.Edit(func(s *fleettest.State) {
+		seed(s)
+		s.Clusters = []*fleettest.Cluster{cluster("east", east, "1.33"), cluster("europe", eu, "1.33")}
+	})
+	scope := fleettest.Scope{Region: eu, Operation: fleettest.EKSListClusters}
+	world.SetScopedFault(scope, fleettest.Fault{Reset: true})
+	r := newRig(t, world, fleet.Regions{Names: []string{east, eu}}, nil)
+	st := r.wait(t, 0, swept(1))
+	if len(st.Sweep.Failed) != 1 || len(st.Clusters) != 1 || st.Clusters[0].Name != "east" {
+		t.Fatalf("partial sweep: %+v", st.Sweep)
+	}
+	world.SetScopedFault(scope, fleettest.Fault{})
+	r.b.Refresh()
+	st = r.wait(t, st.Version, swept(2))
+	if len(st.Clusters) != 2 || len(st.Sweep.Failed) != 0 || len(st.Sweep.Answered) != 2 || st.Sweep.Error != "" {
+		t.Fatalf("recovered sweep: %+v", st.Sweep)
 	}
 }

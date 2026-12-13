@@ -594,3 +594,36 @@ func TestKubeReadFails(t *testing.T) {
 		})
 	}
 }
+
+func TestListFiltersLimitRequests(t *testing.T) {
+	for _, tc := range []struct {
+		filter         string
+		describes, ssm int
+	}{
+		{"name=missing", 0, 0}, {"name=API", 1, 1}, {"version=1.32", 6, 1}, {"status=DELETING", 6, 0},
+	} {
+		t.Run(tc.filter, func(t *testing.T) {
+			e := newFake(t)
+			if err := e.Run(cmdutiltest.Context(t), "nodegroup", "list", "-c", "prod", "-f", tc.filter, "-o", "plain"); err != nil {
+				t.Fatal(err)
+			}
+			var describes, ssm int
+			for _, r := range e.Server.Requests() {
+				switch r.Operation {
+				case fleettest.EKSDescribeNodegroup:
+					describes++
+				case fleettest.SSMGetParameter:
+					ssm++
+				case fleettest.EKSListNodegroups, fleettest.EKSDescribeCluster:
+				default:
+					if tc.ssm == 0 {
+						t.Errorf("unexpected enrichment: %s", r.Operation)
+					}
+				}
+			}
+			if describes != tc.describes || ssm != tc.ssm {
+				t.Errorf("got %d describes and %d SSM calls: %v", describes, ssm, e.Operations())
+			}
+		})
+	}
+}

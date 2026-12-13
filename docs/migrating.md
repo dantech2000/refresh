@@ -37,9 +37,9 @@ The docs of 0.16 and earlier stay at
 | `refresh install-man` | Removed. The Homebrew cask and the release archives carry the man pages. |
 | `refresh status --format json` | `refresh status --output json` (`-o json` works in both) |
 | `refresh status --sort cluster` | `refresh status --sort name` |
-| `refresh status prod` (substring) | `refresh status -f name=*prod*` |
-| `refresh cluster list prod` (substring) | `refresh cluster list -f name=*prod*` |
-| `refresh cluster list -f name=prod` (substring) | `refresh cluster list -f name=*prod*` |
+| `refresh status prod` (substring) | `refresh status -f 'name=*prod*'` |
+| `refresh cluster list prod` (substring) | `refresh cluster list -f 'name=*prod*'` |
+| `refresh cluster list -f name=prod` (substring) | `refresh cluster list -f 'name=*prod*'` |
 | `refresh cluster list -H` | `refresh cluster list --show-health` |
 | `refresh cluster list --tree`, `-o tree` | Removed. Use `refresh status -A`. |
 | `refresh cluster describe -c prod` | `refresh cluster describe prod` |
@@ -58,7 +58,7 @@ The docs of 0.16 and earlier stay at
 | `refresh nodegroup list prod --sort instance` | `refresh nodegroup list -c prod --sort instanceType` |
 | `refresh nodegroup update-ami -c prod` | `refresh nodegroup update -c prod` |
 | `refresh nodegroup update -c prod -n web` | `refresh nodegroup update web -c prod` |
-| `refresh nodegroup update -c prod -n web-` (pattern) | `refresh nodegroup update -c prod -f name=web-*` |
+| `refresh nodegroup update -c prod -n web-` (pattern) | `refresh nodegroup update -c prod -f 'name=web-*'` |
 | `refresh nodegroup update -c prod --health-only` | `refresh nodegroup update -c prod --dry-run` |
 | `refresh nodegroup update -c prod --force` (to re-roll) | `refresh nodegroup update -c prod --reroll` |
 | `refresh nodegroup update -c prod --timeout 1h` | `refresh nodegroup update -c prod --wait-timeout 1h` |
@@ -85,7 +85,7 @@ The docs of 0.16 and earlier stay at
 | `refresh use`, `refresh current` | `refresh context use`, `refresh context current` |
 | `refresh install-man`, `refresh install-manpage` | The man pages of the cask or of the release archive |
 | The aliases `get` (of `describe`) and `update-ami` (of `nodegroup update`), and the hidden `addon update-all` | `describe`, `nodegroup update`, `addon update --all`. The aliases `ng`, `ctx`, `rm`, `delete`, and `ls` stay. |
-| The `[name-pattern]` positional of `status` and `cluster list` | `-f name=*pattern*` |
+| The `[name-pattern]` positional of `status` and `cluster list` | `-f 'name=*pattern*'` |
 | `--sort instance` on `nodegroup list` | `--sort instanceType` |
 | `--simulate` on `nodegroup update`, and `REFRESH_DEV_SIMULATE`, `REFRESH_DEV_SIM_SPEED`, `REFRESH_DEV_SIM_SEED` | `tools/fakefleet` (`task run:sim`, `task run:tui:sim`) |
 | `-v` | `--version` |

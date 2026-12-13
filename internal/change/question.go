@@ -34,7 +34,7 @@ func (r *runner) question(p *Plan, diff []Change, confirmed bool) *Question {
 	if !confirmed && p.fleet() {
 		return fleetQuestion(p)
 	}
-	if !confirmed && !p.Kind.independent() {
+	if !confirmed && !independent(p.Kind) {
 		return r.engineQuestion(p)
 	}
 	if !confirmed {

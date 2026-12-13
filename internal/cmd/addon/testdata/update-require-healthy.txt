@@ -2,6 +2,7 @@ exit: 3
 error: health checks reported 1 warning and --require-healthy is set: Addons: coredns is DEGRADED; the update will try to repair it; nothing was started
 --- stdout ---
 Plan   [X] Blocked   AddonUpdate
+  Addons: coredns is DEGRADED; the update will try to repair it
 
 PLAN
   operation  AddonUpdate

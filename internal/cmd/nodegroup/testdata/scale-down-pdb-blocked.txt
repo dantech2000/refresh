@@ -2,6 +2,7 @@ exit: 3
 error: blocked by 1 health check: DrainBlockers: removing 1 node from web could evict more pods than PDB default/shop allows; nothing was started
 --- stdout ---
 Plan   [X] Blocked   NodegroupScale
+  DrainBlockers: removing 1 node from web could evict more pods than PDB default/shop allows
 
 PLAN
   operation  NodegroupScale

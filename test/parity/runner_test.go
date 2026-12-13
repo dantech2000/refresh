@@ -24,6 +24,26 @@ func stand(mode string) (Runner, []string) {
 	return Runner{Binary: os.Args[0], Grace: 200 * time.Millisecond}, []string{helperArg, mode}
 }
 
+func TestStressExitDelay(t *testing.T) {
+	t.Setenv("GORACE", "exitcode=0")
+	for _, mode := range []string{"", "1"} {
+		t.Setenv("REFRESH_PARITY_FAST_EXIT", mode)
+		var race string
+		for _, entry := range environment("", "", "", "") {
+			if strings.HasPrefix(entry, "GORACE=") {
+				race = entry
+			}
+		}
+		want := ""
+		if mode == "1" {
+			want = "GORACE=atexit_sleep_ms=0"
+		}
+		if race != want {
+			t.Fatalf("mode %q: got %q, want %q", mode, race, want)
+		}
+	}
+}
+
 // TestChildEnvironment checks, in a real child, that nothing of the
 // machine's AWS, refresh, Kubernetes, or proxy setup gets through.
 func TestChildEnvironment(t *testing.T) {

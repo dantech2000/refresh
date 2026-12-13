@@ -71,7 +71,13 @@ func (f *Fetcher) startCalendar(ctx context.Context, c *awsx.Clients) *calendarR
 	f.calendars[c.Region] = read
 	go func() {
 		defer close(read.done)
-		read.live, read.err = readCalendar(ctx, c)
+		if f.calendarCache == nil {
+			read.live, read.err = readCalendar(ctx, c)
+			return
+		}
+		read.live, read.err = f.calendarCache.Get(ctx, c.Region, func(ctx context.Context) (map[Version]window, error) {
+			return readCalendar(ctx, c)
+		})
 	}()
 	return read
 }

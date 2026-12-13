@@ -10,6 +10,7 @@ import (
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/change"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/tui/state"
 	"github.com/dantech2000/refresh/internal/view"
@@ -96,13 +97,13 @@ func (m Model) busyReason() string {
 	c := m.cluster()
 	switch {
 	case c.Change != 0:
-		return c.Name + " has a change in this UI; press 3 to watch it"
+		return string(c.Name + " has a change in this UI; press 3 to watch it")
 	case c.Changing():
 		inFlight := make([]string, len(c.InFlight))
 		for i, f := range c.InFlight {
 			inFlight[i] = f.String()
 		}
-		return c.Name + " is changing (" + strings.Join(inFlight, ", ") + "); wait for it"
+		return string(c.Name) + " is changing (" + strings.Join(inFlight, ", ") + "); wait for it"
 	}
 	return ""
 }
@@ -149,10 +150,10 @@ func patchItems(c state.Cluster) []pickItem {
 		switch {
 		case behindCP(c.Snapshot, n):
 			items = append(items, pickItem{name: n.Name, why: n.Version.String() + " → " + c.Version.String(), note: fmt.Sprintf("%d nodes", n.Desired), status: view.Warn,
-				action: state.Action{Kind: change.ClusterUpgrade, Cluster: c.Key, Nodegroup: n.Name, To: c.Version, Only: []change.Part{change.PartNodegroups}}})
+				action: state.UpgradeCluster{Cluster: c.Key, Nodegroup: domain.NodegroupName(n.Name), To: c.Version, Only: []change.Part{change.PartNodegroups}}})
 		case status == apidoc.AMIOutdated:
 			items = append(items, pickItem{name: n.Name, why: "AMI " + orDash(n.AMI.Current) + " → " + orDash(n.AMI.Latest), note: fmt.Sprintf("%d nodes", n.Desired), status: view.Warn,
-				action: state.Action{Kind: change.NodegroupUpdate, Cluster: c.Key, Nodegroup: n.Name}})
+				action: state.RollNodegroup{Cluster: c.Key, Name: domain.NodegroupName(n.Name)}})
 		}
 	}
 	return items
@@ -166,7 +167,7 @@ func (m *Model) planUpgrade() tea.Cmd {
 	c := m.cluster()
 	next := nextMinor(c.Version)
 	up := func(to fleet.Version, only ...change.Part) state.Action {
-		return state.Action{Kind: change.ClusterUpgrade, Cluster: c.Key, To: to, Only: only}
+		return state.UpgradeCluster{Cluster: c.Key, To: to, Only: only}
 	}
 	hop := c.Version.String() + " → " + next.String()
 	items := []pickItem{
@@ -180,7 +181,7 @@ func (m *Model) planUpgrade() tea.Cmd {
 	if n := len(c.Findings.BehindAddons); n > 0 {
 		items = append(items, pickItem{name: "Catch up the add-ons", why: "newest for " + c.Version.String(), note: plural(n, "add-on") + " behind", status: view.Warn, action: up(c.Version, change.PartAddons)})
 	}
-	m.openPicker(&picker{title: "Upgrade " + c.Name + ": what?", items: items})
+	m.openPicker(&picker{title: "Upgrade " + string(c.Name) + ": what?", items: items})
 	return nil
 }
 
@@ -277,7 +278,7 @@ func dialogBindings() []binding {
 func (m Model) confirmParts(w int) dialogParts {
 	p := m.confirm
 	inner := w - 4
-	title := kindLabel(p.Action.Kind) + " " + p.Action.Cluster.Name
+	title := kindLabel(p.Action.Kind()) + " " + string(p.Action.Target().Name)
 	head := Block{joinRight(Line{bold(view.RoleAccent, title)}, Line{dim("dry run · nothing changed yet")}, inner), {}}
 	var body Block
 	for _, cp := range p.Doc.Clusters {

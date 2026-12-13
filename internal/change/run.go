@@ -228,7 +228,7 @@ func (interruptError) Is(target error) bool { return target == context.Canceled 
 // the same budget. It bounds the waits, the reads and the submits of the
 // later phases, and the verification.
 func (r *runner) waitBudget() (context.Context, *budget) {
-	if !r.req.kind().independent() {
+	if !independent(r.req.kind()) {
 		if r.runWait == nil {
 			r.runWaitCtx, r.runWait = r.d.budget(r.ctx, r.common.Limits.Wait, ErrWaitTimeout)
 			r.runWait.grace = finalPollGrace

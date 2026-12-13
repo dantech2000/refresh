@@ -11,7 +11,6 @@
 #     awsinternal.FormatAWSError instead.
 #   - goconst, godot, perfsprint, prealloc, dupl, gocritic's performance tag:
 #     style / micro-perf noise.
-#   - exhaustive: partial switches on AWS enums are deliberate.
 #   - contextcheck: false positive on runner.Watch's fn().
 #
 # misspell runs with the DEFAULT locale on purpose: a US locale would rewrite
@@ -24,6 +23,7 @@ run:
 
 linters:
   enable:
+    - exhaustive
     - revive          # configurable golint replacement
     - unconvert       # redundant type conversions
     - bodyclose       # HTTP response bodies must be closed
@@ -46,6 +46,8 @@ linters:
     - gocognit        # ratchet
     - forbidigo       # terminal output only from the front ends; see settings
   settings:
+    exhaustive:
+      explicit-exhaustive-switch: true
     revive:
       rules:
         - name: blank-imports

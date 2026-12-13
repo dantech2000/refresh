@@ -161,7 +161,7 @@ func rollNodeTable(th Theme, nodes []noderoll.NodeView) []string {
 			cells[i] = cell + strings.Repeat(" ", widths[i]-visibleWidth(cell))
 		}
 		// The mark stands before the name with one space, as in a list.
-		out = append(out, strings.TrimRight(indent+cells[0]+" "+strings.Join(cells[1:], columnGap), " "))
+		out = append(out, strings.TrimRight(indent+cells[0]+" "+strings.Join(cells[1:], ColumnGap), " "))
 	}
 	return out
 }

@@ -6,7 +6,7 @@ on:
   # The auto-merge job decides once per head commit. When a check fails,
   # it fails too, and a rerun of the check that passes would not merge
   # the PR. The recheck job, below, reruns that decision. It runs when a
-  # check workflow of a Dependabot branch ends, also after a rerun, and
+  # check workflow of a Dependabot branch succeeds, also after a rerun, and
   # once a day.
   workflow_run:
     workflows: [Test, Lint, Docs]
@@ -17,10 +17,10 @@ on:
   workflow_dispatch:
 
 # A new push to the PR starts a new run, which decides on its own head
-# commit; the superseded run stops polling. Rechecks share one group and
-# queue: each one reads every open Dependabot PR again.
+# commit; the superseded run stops polling. Group rechecks by head so one PR
+# cannot displace a pending recheck of another.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'recheck' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.workflow_run.head_sha || 'recheck' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
@@ -231,7 +231,8 @@ jobs:
   # the metadata, the wait for every check, and --match-head-commit. This job checks out
   # nothing and runs no code of a PR: it reads checks and requests reruns.
   recheck:
-    if: github.event_name != 'pull_request'
+    # A failed or superseded check cannot make a PR ready to merge.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -244,16 +245,19 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           SELF: ${{ github.workflow }}
+          COMPLETED_HEAD: ${{ github.event.workflow_run.head_sha }}
         run: |
           # Dependabot rebases a PR with conflicts and pushes, which starts
           # a new auto-merge run; a rerun of the old one would fail again.
-          prs="$(gh pr list --app dependabot --state open --json number,headRefOid,mergeable \
+          prs="$(gh pr list --app dependabot --state open --limit 100 --json number,headRefOid,mergeable \
             --jq '.[] | select(.mergeable != "CONFLICTING") | "\(.number) \(.headRefOid)"')"
           if [ -z "$prs" ]; then
             echo "No open Dependabot PR without conflicts."
             exit 0
           fi
           while read -r pr sha; do
+            # Scheduled and manual runs still reconcile all open PRs.
+            if [[ -n "$COMPLETED_HEAD" && "$sha" != "$COMPLETED_HEAD" ]]; then continue; fi
             checks="$(gh pr checks "$pr" --json name,bucket,workflow \
               --jq "[.[] | select(.workflow != \"$SELF\")]")" || {
               echo "#$pr: could not read the checks; skipped."

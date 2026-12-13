@@ -88,8 +88,8 @@ empty `-c ""` is an error too: it does not fall back to the defaults.
 To select by pattern, use `-f/--filter` on the commands that have it:
 
 ```bash
-refresh cluster list -f name=prod-*
-refresh nodegroup update -c prod -f name=web-*
+refresh cluster list -f 'name=prod-*'
+refresh nodegroup update -c prod -f 'name=web-*'
 ```
 
 - A filter is `key=value`. Repeat the flag for more filters. Every filter
@@ -105,6 +105,14 @@ refresh nodegroup update -c prod -f name=web-*
 | `status` | `name`, `region`, `version`, `support` |
 | `cluster list` | `name`, `region`, `status`, `version` |
 | `nodegroup list`, `nodegroup update` | `name`, `status`, `instanceType`, `amiStatus`, `version` |
+
+For `status` and `cluster list`, region filters narrow the requested regions
+before Refresh lists clusters. Excluded regions make no requests and cannot
+produce read failures. A filter matching no regions returns an empty list.
+
+For `nodegroup list`, a name filter skips descriptions of excluded groups.
+Status, instance type and version filters run before AMI lookups. A change
+still reads the full cluster for its safety checks.
 
 When a filter selects the targets of a change, the confirmation lists the
 matches.

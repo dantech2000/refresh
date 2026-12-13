@@ -13,6 +13,7 @@ import (
 	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/cmd/fleetcmd"
 	"github.com/dantech2000/refresh/internal/cmdutil"
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/kube"
 	"github.com/dantech2000/refresh/internal/view"
@@ -103,11 +104,7 @@ func (o *describeOptions) run(ctx context.Context) error {
 	ios := o.ios
 	ctx, cancel := cmdutil.WithTimeout(ctx, o.f.Global.Timeout)
 	defer cancel()
-	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, fleet.Need{
-		OnlyNodegroups: []string{o.nodegroup},
-		AMI:            true,
-		Instances:      o.showInstances,
-	})
+	read, err := fleetcmd.FetchCluster(ctx, o.f, o.target, fleet.NodegroupDetailRead(domain.NodegroupName(o.nodegroup), o.showInstances))
 	if err != nil {
 		return err
 	}
@@ -205,7 +202,7 @@ func amiSection(n apidoc.Nodegroup) view.Section {
 		return s
 	}
 	s.Fields = append(s.Fields,
-		view.Field{Name: "status", Value: string(n.AMI.Status), Status: amiStatus(n)},
+		view.Field{Name: "status", Value: string(n.AMI.Status), Status: view.AMIStatus(n)},
 		view.Field{Name: "current", Value: n.AMI.Current},
 		view.Field{Name: "latest", Value: n.AMI.Latest},
 	)

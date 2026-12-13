@@ -2,6 +2,7 @@ exit: 3
 error: dry run: a real run would be blocked
 --- stdout ---
 Plan   [X] Blocked   NodegroupUpdate
+  prod (us-east-1) · nodegroup web is DEGRADED, not ACTIVE; it was not rolled
 
 PLAN dev
   operation  NodegroupUpdate

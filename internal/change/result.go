@@ -196,7 +196,7 @@ func (r Result) ExitCode() int {
 		steps = max(steps, exitcode.Incomplete)
 	}
 	switch {
-	case failed && !r.kind().independent():
+	case failed && !independent(r.kind()):
 		// A phase of an upgrade or a rollback failed: 1. A read that
 		// failed beside it does not make the run "incomplete".
 		return max(steps, exitcode.Failure)

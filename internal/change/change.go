@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
@@ -21,14 +22,14 @@ import (
 )
 
 // Kind names a change.
-type Kind string
+type Kind = apidoc.Operation
 
 // The kinds of change whose targets are independent. ClusterUpgrade and
 // ClusterRollback, whose phases are a sequence, are beside their requests.
 const (
-	AddonUpdate     Kind = "AddonUpdate"
-	NodegroupScale  Kind = "NodegroupScale"
-	NodegroupUpdate Kind = "NodegroupUpdate"
+	AddonUpdate     = apidoc.OperationAddonUpdate
+	NodegroupScale  = apidoc.OperationNodegroupScale
+	NodegroupUpdate = apidoc.OperationNodegroupUpdate
 )
 
 // independent reports whether the steps of a change of kind k are
@@ -37,8 +38,15 @@ const (
 // roll, and the clusters of a fleet. An upgrade and a rollback are not:
 // their phases are a sequence, and a failed phase has failed the whole
 // operation.
-func (k Kind) independent() bool {
-	return k == AddonUpdate || k == NodegroupScale || k == NodegroupUpdate
+func independent(k Kind) bool {
+	//exhaustive:enforce
+	switch k {
+	case AddonUpdate, NodegroupScale, NodegroupUpdate:
+		return true
+	case ClusterRollback, ClusterUpgrade:
+		return false
+	}
+	return false
 }
 
 // Request is one of the request types of this package: AddonUpdateRequest,

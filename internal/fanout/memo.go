@@ -6,6 +6,13 @@ import (
 	"sync"
 )
 
+type memoHitKey struct{}
+
+// WithMemoHit observes successful reuse, including callers sharing an in-flight lookup.
+func WithMemoHit(ctx context.Context, hit func()) context.Context {
+	return context.WithValue(ctx, memoHitKey{}, hit)
+}
+
 // Memo memoizes successful lookups per key. It is safe for concurrent use,
 // and concurrent callers for the same key share one in-flight lookup, so a
 // parallel fan-out costs one call per distinct key. The zero value is ready
@@ -58,6 +65,9 @@ func (m *Memo[K, V]) Get(ctx context.Context, key K, lookup func(context.Context
 			return zero, ctx.Err()
 		}
 		if e.err == nil {
+			if hit, ok := ctx.Value(memoHitKey{}).(func()); ok && hit != nil {
+				hit()
+			}
 			return e.value, nil
 		}
 		// The owner's ctx ended, but ours is still live: look it up again

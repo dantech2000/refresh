@@ -41,7 +41,10 @@ updates:
   # these: a person reviews each one, because the release job runs actions with
   # write access and GH_PAT, and no PR check runs the release job.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/go-ci"
+      - "/.github/actions/go-tool"
     schedule:
       interval: "weekly"
       day: "monday"

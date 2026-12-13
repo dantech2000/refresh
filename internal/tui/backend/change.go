@@ -25,6 +25,15 @@ var (
 	ErrUnknownChange = errors.New("the change is not one of this UI")
 )
 
+// ClusterError associates a backend failure with its target.
+type ClusterError struct {
+	Key state.Key
+	Err error
+}
+
+func (e *ClusterError) Error() string { return e.Err.Error() }
+func (e *ClusterError) Unwrap() error { return e.Err }
+
 // keptFinished is how many finished changes the backend keeps, own and
 // watched apart. Older ones are dropped with their logs.
 const keptFinished = 20
@@ -85,28 +94,32 @@ func (b *Live) limits(kind change.Kind) change.Limits {
 // the UI has no --force, no --require-healthy, and no --skip-health-check,
 // and it never sets --yes.
 func (b *Live) request(a state.Action) (change.Request, error) {
-	target := change.Target{Region: a.Cluster.Region, Cluster: a.Cluster.Name}
+	key := a.Target()
+	target := change.Target{Region: string(key.Region), Cluster: string(key.Name)}
 	common := func(kind change.Kind) change.Common {
 		return change.Common{Policy: health.Policy{}, Nodes: true, Limits: b.limits(kind)}
 	}
-	switch a.Kind {
-	case change.NodegroupUpdate:
-		if a.Nodegroup == "" {
+	switch a := a.(type) {
+	case state.RollNodegroup:
+		if a.Name == "" {
 			return nil, errors.New("a roll names one nodegroup")
 		}
-		return change.RollRequest{Common: common(change.NodegroupUpdate), Target: target, Nodegroups: []string{a.Nodegroup}}, nil
-	case change.AddonUpdate:
+		return change.RollRequest{Common: common(change.NodegroupUpdate), Target: target, Nodegroups: []string{string(a.Name)}}, nil
+	case state.UpdateAddons:
 		return change.AddonUpdateRequest{Common: common(change.AddonUpdate), Target: target, All: true}, nil
-	case change.ClusterUpgrade:
-		req := change.UpgradeRequest{Common: common(change.ClusterUpgrade), Target: target, To: a.To, Only: a.Only}
+	case state.UpgradeCluster:
+		req := change.UpgradeRequest{Common: common(change.ClusterUpgrade), Target: target, To: a.To, Only: slices.Clone(a.Only)}
 		if a.Nodegroup != "" {
-			req.Nodegroups = []string{a.Nodegroup}
+			if len(a.Only) != 1 || a.Only[0] != change.PartNodegroups {
+				return nil, errors.New("a targeted upgrade must select only nodegroups")
+			}
+			req.Nodegroups = []string{string(a.Nodegroup)}
 		}
 		return req, nil
-	case change.ClusterRollback:
+	case state.RollbackCluster:
 		return change.RollbackRequest{Common: common(change.ClusterRollback), Target: target}, nil
 	}
-	return nil, fmt.Errorf("unknown action %q", a.Kind)
+	return nil, fmt.Errorf("unknown action %T", a)
 }
 
 // command is the CLI command that makes the change of req, with the
@@ -135,11 +148,21 @@ func (b *Live) depsFor(region string) change.Deps {
 // command, under the read budget. It changes nothing. The proposal it
 // returns is the one that Start accepts, until the next Plan.
 func (b *Live) Plan(ctx context.Context, a state.Action) (state.Proposal, error) {
+	// Keep a value snapshot for the lifetime of the proposal.
+	switch v := a.(type) {
+	case state.UpgradeCluster:
+		v.Only = slices.Clone(v.Only)
+		a = v
+	case state.RollNodegroup, state.UpdateAddons, state.RollbackCluster:
+	default:
+		return state.Proposal{}, fmt.Errorf("invalid action %T", a)
+	}
+	key := a.Target()
 	b.mu.Lock()
-	known := slices.ContainsFunc(b.clusters, func(c state.Cluster) bool { return c.Key == a.Cluster })
+	known := slices.ContainsFunc(b.clusters, func(c state.Cluster) bool { return c.Key == key })
 	b.mu.Unlock()
 	if !known {
-		return state.Proposal{}, ErrUnknownCluster
+		return state.Proposal{}, &ClusterError{key, ErrUnknownCluster}
 	}
 	req, err := b.request(a)
 	if err != nil {
@@ -147,7 +170,7 @@ func (b *Live) Plan(ctx context.Context, a state.Action) (state.Proposal, error)
 	}
 	ctx, cancel := b.withTimeoutOf(ctx)
 	defer cancel()
-	plan, err := change.NewPlan(ctx, b.depsFor(a.Cluster.Region), req)
+	plan, err := change.NewPlan(ctx, b.depsFor(string(key.Region)), req)
 	if err != nil {
 		return state.Proposal{}, err
 	}
@@ -159,7 +182,7 @@ func (b *Live) Plan(ctx context.Context, a state.Action) (state.Proposal, error)
 	b.mu.Lock()
 	b.nextProposal++
 	p := &proposal{Proposal: state.Proposal{
-		ID: b.nextProposal, Action: a, Plan: plan, Doc: plan.Document(), Command: b.command(a.Cluster.Region, req),
+		ID: b.nextProposal, Action: a, Plan: plan, Doc: plan.Document(), Command: b.command(string(key.Region), req),
 		Blocked: plan.Decision() == change.DecisionBlocked,
 	}, request: req}
 	b.proposal = p
@@ -186,17 +209,17 @@ func (b *Live) Start(_ context.Context, id state.ProposalID) (state.ChangeID, er
 		return 0, ErrStaleProposal
 	case p.Blocked:
 		return 0, errors.New("the dry run is blocked; nothing can start")
-	case len(b.byCluster[p.Action.Cluster]) > 0:
-		return 0, ErrClusterBusy
+	case len(b.byCluster[p.Action.Target()]) > 0:
+		return 0, &ClusterError{p.Action.Target(), ErrClusterBusy}
 	case b.closed || b.ctx.Err() != nil:
 		// Run waits, or will wait, for no goroutine any more.
 		return 0, ErrClosing
 	}
 	b.proposal = nil
-	h := change.Start(b.ctx, b.depsFor(p.Action.Cluster.Region), change.WithExpect(p.request, p.Plan))
-	e := b.add(h, p.Action.Cluster, false, change.Resource{})
+	h := change.Start(b.ctx, b.depsFor(string(p.Action.Target().Region)), change.WithExpect(p.request, p.Plan))
+	e := b.add(h, p.Action.Target(), false, change.Resource{})
 	e.command = p.Command
-	b.say(p.Action.Cluster, view.Progress, "started "+p.Action.Describe(false))
+	b.say(p.Action.Target(), view.Progress, "started "+p.Action.Describe(false))
 	b.bumpLocked()
 	return e.id, nil
 }
@@ -208,6 +231,7 @@ func (b *Live) add(h *change.Handle, key state.Key, elsewhere bool, r change.Res
 	b.nextChange++
 	e := &entry{id: b.nextChange, key: key, handle: h, elsewhere: elsewhere, resource: r, view: h.View()}
 	b.entries = append(b.entries, e)
+	b.publishedRows = nil
 	b.byCluster[key] = append(b.byCluster[key], e.id)
 	// The watch may have attached already: a state that shows its steps
 	// has its line in the feed too.
@@ -320,6 +344,7 @@ func appendLog(log, entries []change.LogEntry) []change.LogEntry {
 // gone, or a change that the UI does not show. The resource is idle until
 // a sweep no longer shows it UPDATING. The caller holds b.mu.
 func (b *Live) releaseLocked(e *entry) {
+	b.publishedRows = nil
 	b.byCluster[e.key] = slices.DeleteFunc(b.byCluster[e.key], func(id state.ChangeID) bool { return id == e.id })
 	if !e.elsewhere {
 		b.ended[e.key] = b.opts.Now()
@@ -387,7 +412,7 @@ func (b *Live) adopt() {
 		if snap == nil || snap.Have.Cluster != fleet.Collected {
 			continue
 		}
-		target := change.Target{Region: c.Region, Cluster: c.Name}
+		target := change.Target{Region: string(c.Region), Cluster: string(c.Name)}
 		var resources []change.Resource
 		if snap.Cluster.Status == apidoc.ClusterStatusUpdating {
 			resources = append(resources, change.Resource{Target: target, Kind: change.StepControlPlane})
@@ -418,7 +443,7 @@ func (b *Live) adopt() {
 				kind = change.ClusterUpgrade
 			}
 			// The node view is for one roll, as the run has it.
-			h := change.Watch(b.ctx, b.depsFor(c.Region), r, change.WatchOptions{Nodes: rolling == 1, Limits: b.limits(kind)})
+			h := change.Watch(b.ctx, b.depsFor(string(c.Region)), r, change.WatchOptions{Nodes: rolling == 1, Limits: b.limits(kind)})
 			b.add(h, c.Key, true, r)
 		}
 	}

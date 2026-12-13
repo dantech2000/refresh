@@ -147,7 +147,6 @@ func TestList_Widths(t *testing.T) {
 		{"a wide terminal: only MaxWidth cuts", unicode, 200, "a-very-long-cluster-name  ● ACTIVE  a note that…  111"},
 		{"a narrow terminal: the widest column gives way first", unicode, 40, "a-very-lon…  ● ACTIVE  a note that…  111"},
 		{"three dots without Unicode", ascii, 44, "a-very-lo...  [OK] ACTIVE  a note th...  111"},
-		{"at the floors, the line stays too long", unicode, 10, "a-ver…  ● ACTIVE  a n…  111"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -244,5 +243,27 @@ func TestStatusOf(t *testing.T) {
 		if got := view.StatusOf(in); got != want {
 			t.Errorf("StatusOf(%q) = %d, want %d", in, got, want)
 		}
+	}
+}
+
+// A narrow terminal must retain the row identity and every status.
+func TestListStacked(t *testing.T) {
+	l := newList(row{name: "production", status: "DEGRADED", note: "check nodes", count: 3}, row{name: "test", status: "ACTIVE", count: 1})
+	got := strings.Join(l.Render(ascii, 24), "\n")
+	want := "THINGS  2\n\n  NAME    production\n  STATUS  [X] DEGRADED\n  NOTE    check nodes\n  N       111\n\n  NAME    test\n  STATUS  [OK] ACTIVE\n  NOTE    -\n  N       1"
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Error(diff)
+	}
+}
+
+func TestDropPriorityIndependentOfTitles(t *testing.T) {
+	value := func(s string) string { return s }
+	l := view.List[string]{Rows: []string{"data"}, Columns: []view.Column[string]{
+		{ID: view.ColumnName, Title: "VERSION", Value: value},
+		{ID: view.ColumnVersion, Title: "Release", Value: value},
+	}}
+	table := l.FitColumns(ascii, 8, view.ColumnVersion)
+	if len(table.Rows[0]) != 1 || strings.TrimSpace(table.Rows[0][0].Text) != "VERSION" {
+		t.Fatalf("unexpected header %v", table.Rows[0])
 	}
 }
