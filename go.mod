@@ -11,7 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.4
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.13
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.83.0
-	github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.77.1
+	github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.78.0
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.353.0
 	github.com/aws/aws-sdk-go-v2/service/eks v1.105.6
 	github.com/aws/aws-sdk-go-v2/service/servicequotas v1.43.13
