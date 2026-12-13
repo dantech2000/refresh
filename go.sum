@@ -20,8 +20,8 @@ github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.78.0 h1:fjuGTm2cVd5Jgalz6SreL
 github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.78.0/go.mod h1:Pl3GgqZ3E1cnM6kqvLJjrW00XTcn7o3WI19FdTgg29k=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.353.0 h1:uBBK60w+960+utQc+b1wuOCco/PCz8EJx3ViDiI7CUk=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.353.0/go.mod h1:3xbRIBGZ3YlC119xPhTAVlwJYjnk4soJbEXWAXkWZvQ=
-github.com/aws/aws-sdk-go-v2/service/eks v1.105.6 h1:Uy58lpLYdqznK5ozOITAyGfQOfmYmWw2SxPVZj/FQ9I=
-github.com/aws/aws-sdk-go-v2/service/eks v1.105.6/go.mod h1:494vYQNNS0SK+FQUw8PHIUISgxSerulBuvNVUPeXvx0=
+github.com/aws/aws-sdk-go-v2/service/eks v1.107.0 h1:1+VHdBKjZYLmBo0j1BsVaVJJZ9gauLAL5XX+hu9FctE=
+github.com/aws/aws-sdk-go-v2/service/eks v1.107.0/go.mod h1:xxwcTX1XBtlc7HnunyNDmkv/1fUWP2zsVM3KcRWF3r0=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28 h1:Bqcy3mjd+odq9I2eupgD+ICrIPVY3v4q+n6pulp4Ds0=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28/go.mod h1:buocnz+pLwGovtCwIB8EMt8Rw1InFc7eyl9XlcYN+po=
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16 h1:x0qO3JZt4/+vpTkPmiJb9QF9ObbZI2HqERz/ICq+MD8=
