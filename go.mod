@@ -15,7 +15,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.353.0
 	github.com/aws/aws-sdk-go-v2/service/eks v1.107.0
 	github.com/aws/aws-sdk-go-v2/service/servicequotas v1.44.1
-	github.com/aws/aws-sdk-go-v2/service/ssm v1.85.0
+	github.com/aws/aws-sdk-go-v2/service/ssm v1.85.1
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.1
 	github.com/aws/smithy-go v1.29.0
 	github.com/charmbracelet/colorprofile v0.4.3
