@@ -12,7 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.13
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.83.1
 	github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.78.1
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.353.0
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.354.0
 	github.com/aws/aws-sdk-go-v2/service/eks v1.107.0
 	github.com/aws/aws-sdk-go-v2/service/servicequotas v1.44.1
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.85.0

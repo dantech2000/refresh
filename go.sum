@@ -18,8 +18,8 @@ github.com/aws/aws-sdk-go-v2/service/autoscaling v1.83.1 h1:h1lWEDJsjmurRNYklOLq
 github.com/aws/aws-sdk-go-v2/service/autoscaling v1.83.1/go.mod h1:yGJDvrQt8eeFJhCaaJHBtBmCCce0FhKmQNs+/05AiH4=
 github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.78.1 h1:YU2QA3ZXDMbpKiJNoatJd6j6ad+rY45MIj7H3YYg0Os=
 github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.78.1/go.mod h1:Pl3GgqZ3E1cnM6kqvLJjrW00XTcn7o3WI19FdTgg29k=
-github.com/aws/aws-sdk-go-v2/service/ec2 v1.353.0 h1:uBBK60w+960+utQc+b1wuOCco/PCz8EJx3ViDiI7CUk=
-github.com/aws/aws-sdk-go-v2/service/ec2 v1.353.0/go.mod h1:3xbRIBGZ3YlC119xPhTAVlwJYjnk4soJbEXWAXkWZvQ=
+github.com/aws/aws-sdk-go-v2/service/ec2 v1.354.0 h1:YD8ki6ntaY990KEz6ngGhhXAqgemXmtG7vLaTIIrspI=
+github.com/aws/aws-sdk-go-v2/service/ec2 v1.354.0/go.mod h1:3xbRIBGZ3YlC119xPhTAVlwJYjnk4soJbEXWAXkWZvQ=
 github.com/aws/aws-sdk-go-v2/service/eks v1.107.0 h1:1+VHdBKjZYLmBo0j1BsVaVJJZ9gauLAL5XX+hu9FctE=
 github.com/aws/aws-sdk-go-v2/service/eks v1.107.0/go.mod h1:xxwcTX1XBtlc7HnunyNDmkv/1fUWP2zsVM3KcRWF3r0=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28 h1:Bqcy3mjd+odq9I2eupgD+ICrIPVY3v4q+n6pulp4Ds0=
