@@ -14,8 +14,8 @@ github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.16 h1:bWoYJYpid0zXdCRtVt
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.16/go.mod h1:LycSBK17P+QuhKrRYLk7RQckE8S7LzrVf7uPWQINoO8=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.16 h1:LEhELbIU8qL81hDd0XZDVkD+VxFvJx7rusLpYQ57xtA=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.16/go.mod h1:RYdbHbRBE+qDn85t+mNcuwXWXHC7WGisD8j078jnQ6Y=
-github.com/aws/aws-sdk-go-v2/service/autoscaling v1.83.0 h1:+HFS2IrUQgU2ORDuEyfSuBT1qRZ1PkJ0UrcXdOCelao=
-github.com/aws/aws-sdk-go-v2/service/autoscaling v1.83.0/go.mod h1:yGJDvrQt8eeFJhCaaJHBtBmCCce0FhKmQNs+/05AiH4=
+github.com/aws/aws-sdk-go-v2/service/autoscaling v1.83.1 h1:h1lWEDJsjmurRNYklOLquCojuyNTkgsLx1JqZMGWCxY=
+github.com/aws/aws-sdk-go-v2/service/autoscaling v1.83.1/go.mod h1:yGJDvrQt8eeFJhCaaJHBtBmCCce0FhKmQNs+/05AiH4=
 github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.78.1 h1:YU2QA3ZXDMbpKiJNoatJd6j6ad+rY45MIj7H3YYg0Os=
 github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.78.1/go.mod h1:Pl3GgqZ3E1cnM6kqvLJjrW00XTcn7o3WI19FdTgg29k=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.353.0 h1:uBBK60w+960+utQc+b1wuOCco/PCz8EJx3ViDiI7CUk=
