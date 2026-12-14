@@ -880,8 +880,21 @@ func TestKwokMidRollLateBudget(t *testing.T) {
 	c := connect(t)
 	midrollBase(c)
 	m := c.midroll(t, nil)
+	// The scheduler may put all four pods on one node. Only nodes
+	// hosting shop pods will have their drain blocked by the budget.
+	shop := map[string]string{"app": "shop"}
+	pods, err := c.pods(t.Context(), c.namespace, shop)
+	if err != nil {
+		t.Fatalf("listing shop pods before the roll: %v", err)
+	}
+	var blocked []string
+	for _, name := range m.old {
+		if slices.ContainsFunc(pods, func(p corev1.Pod) bool { return p.Spec.NodeName == name }) {
+			blocked = append(blocked, name)
+		}
+	}
 	m.on.started = func() {
-		c.budget("shop", map[string]string{"app": "shop"}, maxUnavailable(intstr.FromInt32(0)), 4)
+		c.budget("shop", shop, maxUnavailable(intstr.FromInt32(0)), 4)
 	}
 	res := m.roll(3*time.Minute, midrollArgs("-o", "json")...)
 	midrollSee(t, res)
@@ -897,7 +910,7 @@ func TestKwokMidRollLateBudget(t *testing.T) {
 	if doc.Status != apidoc.RunFailed || step.Status != apidoc.StepFailed {
 		t.Errorf("the run is %s and the step %s, want Failed and Failed", doc.Status, step.Status)
 	}
-	const cause = "PodEvictionFailure: Reached max retries while trying to evict pods from nodes in node group web (web-1, web-2)"
+	cause := fmt.Sprintf("PodEvictionFailure: Reached max retries while trying to evict pods from nodes in node group web (%s)", strings.Join(blocked, ", "))
 	if step.Failure == nil || !strings.Contains(step.Failure.Error, cause) || step.Failure.UpdateID != m.updateID {
 		t.Errorf("the failure of the step does not name the cause and the update %s: %+v", m.updateID, step.Failure)
 	}
@@ -915,7 +928,7 @@ func TestKwokMidRollLateBudget(t *testing.T) {
 	if got := m.webNodes(); !slices.Equal(got, []string{"web-1", "web-2", "web-3", "web-4"}) {
 		t.Errorf("the nodes of %s after the roll failed: %q", web, got)
 	}
-	m.c.waitRunning(c.namespace, map[string]string{"app": "shop"}, 4)
+	m.c.waitRunning(c.namespace, shop, 4)
 }
 
 // midrollDeploy creates a deployment in the namespace of the test whose
