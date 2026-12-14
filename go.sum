@@ -26,8 +26,8 @@ github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28 h1:Bqcy3m
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28/go.mod h1:buocnz+pLwGovtCwIB8EMt8Rw1InFc7eyl9XlcYN+po=
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16 h1:x0qO3JZt4/+vpTkPmiJb9QF9ObbZI2HqERz/ICq+MD8=
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16/go.mod h1:8lRrVGhop7/iHvI4dXzEbar88aruEv1dMSdzoC+noQ0=
-github.com/aws/aws-sdk-go-v2/service/servicequotas v1.44.0 h1:byiyTR4HozrgO6iG1s9yFPv5z7VMUynfeGJCbvTCXwM=
-github.com/aws/aws-sdk-go-v2/service/servicequotas v1.44.0/go.mod h1:zOHeObL0PxpSjvFezxQCJhtM2woUv2RAwhoQ3KoLENM=
+github.com/aws/aws-sdk-go-v2/service/servicequotas v1.44.1 h1:WqsTYpRJHfPyXPFfzFlxpkjOIjGFEIMk0OVbJT/kips=
+github.com/aws/aws-sdk-go-v2/service/servicequotas v1.44.1/go.mod h1:zOHeObL0PxpSjvFezxQCJhtM2woUv2RAwhoQ3KoLENM=
 github.com/aws/aws-sdk-go-v2/service/signin v1.15.0 h1:KLnCFWwJU61kKbyd/iNjVmAGGLrDfgNoaK1M2S7Mrpw=
 github.com/aws/aws-sdk-go-v2/service/signin v1.15.0/go.mod h1:3nsTvOqid4yHSqnhz5ltbyH/bcXUjpLp7r+OIllaZuA=
 github.com/aws/aws-sdk-go-v2/service/ssm v1.85.0 h1:lizmNMfJ/ONzB7GqbggonbYXFrG+878prCGFJL1K2XE=
