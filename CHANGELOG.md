@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.19.0](https://github.com/dantech2000/refresh/compare/v0.18.6...v0.19.0) (2026-12-18)
+
+
+### Features
+
+* unify terminal views, add AWS timings and streamline CI ([#720](https://github.com/dantech2000/refresh/issues/720)) ([67cb786](https://github.com/dantech2000/refresh/commit/67cb78674f2025dd2d208418c232cf2c39e5b265))
+
+
+### Bug Fixes
+
+* **deps:** bump github.com/aws/aws-sdk-go-v2 from 1.49.0 to 1.49.1 ([#725](https://github.com/dantech2000/refresh/issues/725)) ([8c4485d](https://github.com/dantech2000/refresh/commit/8c4485d3eb8131dd7aa1120e7ac7ec4cea517618))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/config ([#752](https://github.com/dantech2000/refresh/issues/752)) ([f9fee74](https://github.com/dantech2000/refresh/commit/f9fee7444142f976251988cc4e10ad0a3a790707))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/credentials ([#734](https://github.com/dantech2000/refresh/issues/734)) ([e4dd990](https://github.com/dantech2000/refresh/commit/e4dd990343f5ea7eb41934d8c2bb33ac100605e3))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/credentials ([#746](https://github.com/dantech2000/refresh/issues/746)) ([6512527](https://github.com/dantech2000/refresh/commit/6512527adfe157dd69dab382b86aa427c1838897))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/feature/ec2/imds ([#733](https://github.com/dantech2000/refresh/issues/733)) ([88f8eae](https://github.com/dantech2000/refresh/commit/88f8eae187ae9b2f978feb260c36e34021020f8a))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/internal/v4a ([#738](https://github.com/dantech2000/refresh/issues/738)) ([978265c](https://github.com/dantech2000/refresh/commit/978265ccc3d818df8d4851be0d0720d0e2144bee))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/autoscaling ([#732](https://github.com/dantech2000/refresh/issues/732)) ([2b1ce72](https://github.com/dantech2000/refresh/commit/2b1ce7245117547b49d452f7b3f6e4bee9061195))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/autoscaling ([#749](https://github.com/dantech2000/refresh/issues/749)) ([6593373](https://github.com/dantech2000/refresh/commit/6593373a1f67d72362409d587a7038cb3f5f33dc))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/cloudwatch ([#739](https://github.com/dantech2000/refresh/issues/739)) ([1c449c0](https://github.com/dantech2000/refresh/commit/1c449c0ba221a69f11bc677563a3a6da8a6f1138))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/cloudwatch ([#745](https://github.com/dantech2000/refresh/issues/745)) ([8816647](https://github.com/dantech2000/refresh/commit/881664707647bed2a7882a33cf0d0a2c983d9efb))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/ec2 ([#729](https://github.com/dantech2000/refresh/issues/729)) ([2604592](https://github.com/dantech2000/refresh/commit/260459281a3e954381d0b7d4605dc0c33dead870))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/ec2 ([#755](https://github.com/dantech2000/refresh/issues/755)) ([49d80d4](https://github.com/dantech2000/refresh/commit/49d80d4bf3739b2a2002e7d20159e656d88906ee))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/eks ([#743](https://github.com/dantech2000/refresh/issues/743)) ([7bd4481](https://github.com/dantech2000/refresh/commit/7bd4481da7788e8b2699444175c8fb8850de0df5))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/servicequotas ([#731](https://github.com/dantech2000/refresh/issues/731)) ([ac7c68f](https://github.com/dantech2000/refresh/commit/ac7c68f21f50ddf8401395872834eef3f8e49fce))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/servicequotas ([#754](https://github.com/dantech2000/refresh/issues/754)) ([75a50ad](https://github.com/dantech2000/refresh/commit/75a50ad13f3712be9a3206e00bb430c98957dfd7))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/ssm ([#730](https://github.com/dantech2000/refresh/issues/730)) ([af59389](https://github.com/dantech2000/refresh/commit/af593893cbf08fb0e83844a522cde737deb4b1c9))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/ssm ([#756](https://github.com/dantech2000/refresh/issues/756)) ([2b3f5d6](https://github.com/dantech2000/refresh/commit/2b3f5d655097fc5a0249732ee9f316535b508d22))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/sso ([#723](https://github.com/dantech2000/refresh/issues/723)) ([6c07172](https://github.com/dantech2000/refresh/commit/6c0717227dcee64c1b58013f656484704eea72e4))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/ssooidc ([#726](https://github.com/dantech2000/refresh/issues/726)) ([ff45b8e](https://github.com/dantech2000/refresh/commit/ff45b8ef70d65e5fe05f703a19af4eac56db9dea))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/sts ([#742](https://github.com/dantech2000/refresh/issues/742)) ([013a213](https://github.com/dantech2000/refresh/commit/013a2134b3ba6fde0c32812a04091d64dd4e61d3))
+* **deps:** bump github.com/aws/aws-sdk-go-v2/service/sts ([#757](https://github.com/dantech2000/refresh/issues/757)) ([8864c24](https://github.com/dantech2000/refresh/commit/8864c2489e8117fc6a6af02ab121ff119a32ba5c))
+* **deps:** bump github.com/aws/smithy-go from 1.28.11 to 1.29.0 ([#724](https://github.com/dantech2000/refresh/issues/724)) ([1a1a399](https://github.com/dantech2000/refresh/commit/1a1a39983dea8848e62031c946b4344d0a9440ed))
+* **deps:** bump github.com/google/gnostic-models from 0.7.1 to 0.7.3 ([#753](https://github.com/dantech2000/refresh/issues/753)) ([b2ed7f1](https://github.com/dantech2000/refresh/commit/b2ed7f121d4c705057e4207add590bcb4ccdd1fe))
+* **deps:** bump github.com/mattn/go-runewidth from 0.0.31 to 0.0.32 ([#747](https://github.com/dantech2000/refresh/issues/747)) ([2ed4d15](https://github.com/dantech2000/refresh/commit/2ed4d15a70944ffe2552867f9c5d1058a0920314))
+* **deps:** bump golang.org/x/net from 0.64.0 to 0.65.0 ([#748](https://github.com/dantech2000/refresh/issues/748)) ([c2529df](https://github.com/dantech2000/refresh/commit/c2529dfa6a53d9cf72c34616e8b51e2799f033fc))
+* **deps:** bump golang.org/x/sys from 0.50.0 to 0.51.0 ([#741](https://github.com/dantech2000/refresh/issues/741)) ([ef34cf6](https://github.com/dantech2000/refresh/commit/ef34cf612bb570ba16785f3e6be9283e577a953e))
+* **deps:** bump golang.org/x/term from 0.48.0 to 0.49.0 ([#740](https://github.com/dantech2000/refresh/issues/740)) ([84d7d3d](https://github.com/dantech2000/refresh/commit/84d7d3d4335076b65dabd426375abd6d4c6aed6c))
+* **deps:** bump golang.org/x/text from 0.44.0 to 0.45.0 ([#736](https://github.com/dantech2000/refresh/issues/736)) ([f78a689](https://github.com/dantech2000/refresh/commit/f78a6895e26c1431323faae44b71608819417ec6))
+* **deps:** bump k8s.io/api from 0.37.3 to 0.37.4 ([#728](https://github.com/dantech2000/refresh/issues/728)) ([7e50e8f](https://github.com/dantech2000/refresh/commit/7e50e8fb8b8154cd58647124e4b08bf85d5f6c7a))
+* **deps:** bump k8s.io/client-go from 0.37.3 to 0.37.4 ([#750](https://github.com/dantech2000/refresh/issues/750)) ([d3f2382](https://github.com/dantech2000/refresh/commit/d3f2382e8d48bf45e4b43c295f441948cad39076))
+* **deps:** bump k8s.io/metrics from 0.37.3 to 0.37.4 ([#751](https://github.com/dantech2000/refresh/issues/751)) ([0f86fe7](https://github.com/dantech2000/refresh/commit/0f86fe7052efadcee3844335ad8afd6ce8eddbc6))
+
 ## [0.18.6](https://github.com/dantech2000/refresh/compare/v0.18.5...v0.18.6) (2026-12-09)
 
 
