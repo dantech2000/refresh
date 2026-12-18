@@ -37,7 +37,9 @@ field, and whether the request had it, is part of what a client request token mu
 
 The tests prove that the SDK decodes what the fake sends. They do not prove that AWS
 sends the same. Nothing below was compared with a captured AWS response. A live check
-must settle each item before a test relies on it.
+must settle each item before a test relies on it. Where AWS Emulator answered the same
+question (`task test:emulator`), its answer is noted. It is built from the AWS API
+models, not captured from AWS, so it is a second opinion and settles nothing.
 
 - **Every HTTP status in `service.go`.** The codes and statuses are from the AWS API
   references as the author knows them. The least certain: `ExpiredTokenException` and
@@ -52,15 +54,20 @@ must settle each item before a test relies on it.
   `__type` for every code. That is the modeled form for shapes such as `InvalidNextToken`.
   For codes with no shape in the model (`AccessDenied`, `Throttling`) the namespace AWS
   uses is a guess. The SDK reads the code from `X-Amzn-Query-Error` in both cases.
+  AWS Emulator 1.0.1302 sends `com.amazon.coral.service#InvalidParameterValueException`
+  for a bad `NextToken` of `ListMetrics`.
 - **The Service Quotas `__type` prefix** `com.amazonaws.servicequotas#`. SSM sends the bare
   code in the fake. Both forms decode.
 - **A reused client request token with a different payload** answers
   `InvalidParameterException`. The EKS reference does not say what EKS answers.
 - **`DescribeUpdate` without `nodegroupName` or `addonName`** for an update of one answers
-  `ResourceNotFoundException`, from the reference's "required if" wording.
+  `ResourceNotFoundException`, from the reference's "required if" wording. AWS Emulator
+  1.0.1302 answers the same.
 - **`ResourceInUseException`** for a second update of a resource that has one in progress,
   and for an update of a nodegroup or an add-on while the control plane updates. The
   reverse, a control-plane update while a nodegroup or an add-on updates, is allowed.
+  AWS Emulator 1.0.1302 answers `ResourceInUseException` for an add-on update while the
+  control plane updates.
 - **An add-on shows its target version while it is UPDATING**, and its old version again
   after an update that failed. The legacy code attaches to an add-on that is UPDATING at
   the target version, which is where the first half comes from.

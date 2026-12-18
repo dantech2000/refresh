@@ -22,8 +22,12 @@ contract is silent, do what kubectl, gh, eksctl, and the AWS CLI do.
 
 `task dev:full` runs everything CI runs; `task --list` shows the rest.
 `task test:kwok` runs the Kubernetes checks against a real control plane
-(KWOK); CI runs it nightly only. `task run:sim -- <args>` runs the binary
-against a fake fleet, with no account.
+(KWOK); CI runs it nightly only. `task test:emulator` runs the binary
+against AWS Emulator, a local AWS built from the AWS API models (local
+only, not in CI; Docker on macOS). Its data is invented: hold a check to
+what it seeded, and skip a gap of the emulator with `skipKnown`.
+`task run:sim -- <args>` runs the binary against a fake fleet, with no
+account.
 
 When a check fails, fix the code. Do not edit an `imports_test.go`, a pinned
 command list, or `test/conventions` to make a change pass.
