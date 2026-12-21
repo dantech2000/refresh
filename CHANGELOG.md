@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.19.1](https://github.com/dantech2000/refresh/compare/v0.19.0...v0.19.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** bump github.com/aws/smithy-go from 1.29.0 to 1.31.2 ([#776](https://github.com/dantech2000/refresh/issues/776)) ([a4af4fd](https://github.com/dantech2000/refresh/commit/a4af4fd89692eb01311e53ff2873996eba1b31fd))
+* **deps:** bump github.com/charmbracelet/x/ansi from 0.12.0 to 0.12.1 ([#771](https://github.com/dantech2000/refresh/issues/771)) ([10aa89a](https://github.com/dantech2000/refresh/commit/10aa89aec3cbcd1a3017483f16d5f5ccdf17ef40))
+* **deps:** bump github.com/go-openapi/jsonpointer from 1.0.3 to 1.0.4 ([#759](https://github.com/dantech2000/refresh/issues/759)) ([b4f84eb](https://github.com/dantech2000/refresh/commit/b4f84eb1b8b21ced73594817b6cd61036db38696))
+* **deps:** bump github.com/go-openapi/swag/conv from 0.29.3 to 0.30.1 ([#767](https://github.com/dantech2000/refresh/issues/767)) ([ee916bf](https://github.com/dantech2000/refresh/commit/ee916bfa8572e5e09452192599c1c577778cd283))
+* **deps:** bump github.com/go-openapi/swag/loading from 0.29.3 to 0.30.1 ([#764](https://github.com/dantech2000/refresh/issues/764)) ([7628666](https://github.com/dantech2000/refresh/commit/762866609a4c9b74bb7d855222d5b3a6dbd9fb22))
+* **deps:** bump github.com/go-openapi/swag/mangling ([#763](https://github.com/dantech2000/refresh/issues/763)) ([f2042d8](https://github.com/dantech2000/refresh/commit/f2042d8c6673a5e2f4830f48861e41dd6dd0cb2d))
+* **deps:** bump github.com/go-openapi/swag/netutils ([#760](https://github.com/dantech2000/refresh/issues/760)) ([21dd57a](https://github.com/dantech2000/refresh/commit/21dd57a6e14562b5e17a770fe5c35fc13571ef0d))
+* **deps:** bump github.com/go-openapi/swag/typeutils ([#766](https://github.com/dantech2000/refresh/issues/766)) ([c154b9c](https://github.com/dantech2000/refresh/commit/c154b9ce89e5a9ab1ce6cbf5cceeab2236e4b141))
+
 ## [0.19.0](https://github.com/dantech2000/refresh/compare/v0.18.6...v0.19.0) (2026-12-18)
 
 
