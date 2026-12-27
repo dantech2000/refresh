@@ -164,5 +164,8 @@ func scanProfiles(sc *bufio.Scanner, config bool) []Profile {
 			out[cur].SSO = true
 		}
 	}
+	if sc.Err() != nil {
+		return nil
+	}
 	return out
 }

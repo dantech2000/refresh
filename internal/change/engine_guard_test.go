@@ -523,8 +523,11 @@ func TestEngine_VerifiesAnAttachedRollThatEndedBeforeItsPhase(t *testing.T) {
 // A gate that stops a later phase exits 3, and the message names the
 // phases that completed and the command that goes on.
 func TestEngine_GateStopsALaterPhase(t *testing.T) {
-	// kube-proxy runs a build that 1.33 keeps: its step has no work.
-	world := engineWorld(func(_ *fleettest.State, c *fleettest.Cluster) { c.Addon("kube-proxy").Version = proxy33 })
+	// kube-proxy runs a build listed for both versions. Its step has no work.
+	world := engineWorld(func(state *fleettest.State, c *fleettest.Cluster) {
+		c.Addon("kube-proxy").Version = proxy33
+		state.AddonVersions = append(state.AddonVersions, fleettest.AddonVersion{Addon: "kube-proxy", Version: proxy33, ClusterVersions: []string{"1.32"}})
+	})
 	e := newEnv(t, world)
 	hooks := Hooks{Checkpoint: atCheckpoint(PhaseNodegroups, func() {
 		world.Edit(func(s *fleettest.State) { degradeNodegroup("ng-a")(s, s.Cluster(east, "prod")) })

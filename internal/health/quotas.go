@@ -235,8 +235,11 @@ func runQuotas(ctx context.Context, in *Input, ls launches) Result {
 		return Result{Outcome: Skipped, Message: "the EC2 vCPU quota is not reported"}
 	}
 	var source string
-	if age := in.Now.Sub(newest).Round(time.Second); used && age > quotaStaleAfter {
-		usage, vcpus, source = staleUsage(ctx, in, usage, age, limit, vcpus)
+	if newest.After(in.Now) {
+		used = false
+	}
+	if age := in.Now.Sub(newest); used && age > quotaStaleAfter {
+		usage, vcpus, source = staleUsage(ctx, in, usage, age.Round(time.Second), limit, vcpus)
 	}
 	if !used {
 		var complete bool
@@ -495,7 +498,7 @@ func evaluateLaunches(usage, limit float64, ls launches) (Outcome, string) {
 	if len(counted) == 0 {
 		return Pass, ""
 	}
-	vcpus := func(l launch, nodes int32) float64 { return float64(nodes * l.vcpus) }
+	vcpus := func(l launch, nodes int32) float64 { return float64(nodes) * float64(l.vcpus) }
 	if ls.together && len(counted) > 1 {
 		var likely, most float64
 		var nodesLikely, nodesMost int32
@@ -553,9 +556,9 @@ func launchMessage(what string, usage, limit float64, scale bool) string {
 // reason.
 func launchDetail(l launch) string {
 	line := fmt.Sprintf("rolling %s may launch %s, %d vCPU each (%s vCPU)", l.nodegroup, nodes(l), l.vcpus,
-		spanF(float64(l.likely*l.vcpus), float64(l.most*l.vcpus)))
+		spanF(float64(l.likely)*float64(l.vcpus), float64(l.most)*float64(l.vcpus)))
 	if l.scale {
-		line = fmt.Sprintf("scaling %s up by %d launches %s, %d vCPU each (%d vCPU)", l.nodegroup, l.likely, nodes(l), l.vcpus, l.likely*l.vcpus)
+		line = fmt.Sprintf("scaling %s up by %d launches %s, %d vCPU each (%d vCPU)", l.nodegroup, l.likely, nodes(l), l.vcpus, int64(l.likely)*int64(l.vcpus))
 	}
 	if len(l.types) > 1 {
 		line += fmt.Sprintf("; of its instance types (%s), each node counts as the largest, %s", strings.Join(l.types, ", "), l.largest)
@@ -585,5 +588,8 @@ func span(low, high int32) string {
 }
 
 func spanF(low, high float64) string {
-	return span(int32(low), int32(high))
+	if low == high {
+		return fmt.Sprintf("%.0f", low)
+	}
+	return fmt.Sprintf("%.0f to %.0f", low, high)
 }

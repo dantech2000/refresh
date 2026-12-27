@@ -64,6 +64,9 @@ func (o waitOptions) maxUnseen() int {
 // time left there is no pause: the caller makes one poll, and over ends
 // the wait unless that poll ended it.
 func (o waitOptions) pause(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	d := o.interval()
 	if left, ok := o.budget.left(); ok {
 		d = min(d, left)
@@ -302,21 +305,14 @@ type updateHooks struct {
 // settled with the error of ctx. The answer of the last poll counts: an
 // update that it shows as finished is finished.
 func waitUpdates(ctx context.Context, c awsx.PollClients, polls []*updatePoll, o waitOptions, h updateHooks) {
-	type answer struct {
-		progress     UpdateProgress
-		report, done bool
-		err          error
-	}
 	open := make([]int, len(polls))
 	for i := range polls {
 		open[i] = i
 		polls[i].maxUnseen = o.maxUnseen()
 	}
 	for len(open) > 0 && o.pause(ctx) {
-		answers := fanout.ForEach(ctx, open, len(open), func(ctx context.Context, i int) answer {
-			var a answer
-			a.progress, a.report, a.done, a.err = polls[i].poll(ctx, c)
-			return a
+		answers := fanout.ForEach(ctx, open, len(open), func(ctx context.Context, i int) pollResult {
+			return polls[i].poll(ctx, c)
 		})
 		if h.tick != nil {
 			h.tick()
@@ -324,10 +320,10 @@ func waitUpdates(ctx context.Context, c awsx.PollClients, polls []*updatePoll, o
 		var still []int
 		for n, i := range open {
 			a := answers[n]
-			if a.report {
+			if a.action == pollAgain || a.action == pollFinished {
 				h.progress(i, a.progress)
 			}
-			if a.done {
+			if a.action == pollFinished || a.action == pollLost {
 				h.settled(i, a.err)
 				continue
 			}
@@ -374,48 +370,61 @@ func (p *updatePoll) ended(ctx context.Context) error {
 	return waitEnded(ctx, "update "+p.id+" of "+p.r.String(), p.last)
 }
 
-// poll makes one DescribeUpdate call and judges its answer. done says
-// that the wait for the update is over, with err as its result: nil for a
-// Successful update, an *UpdateError for a Failed or a Cancelled one, an
-// *UnobservedError for a poll error that another poll will not fix, and
-// the error of ctx when ctx ended during the call. Without done the wait
-// goes on. report says that progress is one to show.
-func (p *updatePoll) poll(ctx context.Context, c awsx.PollClients) (progress UpdateProgress, report, done bool, err error) {
+// A worker that never got a slot leaves the zero value. Its caller
+// settles the outstanding update with the cancellation of the round.
+type pollAction uint8
+
+const (
+	pollNotStarted pollAction = iota
+	pollAgain
+	pollFinished
+	pollLost
+)
+
+type pollResult struct {
+	action   pollAction
+	progress UpdateProgress
+	err      error
+}
+
+func (p *updatePoll) poll(ctx context.Context, c awsx.PollClients) pollResult {
 	out, err := c.EKS.DescribeUpdate(ctx, p.in)
-	if err == nil && out.Update == nil {
+	if err == nil && !awsx.MatchesUpdate(p.id, out.Update) {
 		err = errNoAnswer
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return UpdateProgress{}, false, true, p.ended(ctx)
+			return pollResult{action: pollLost, err: p.ended(ctx)}
 		}
 		if !p.seen && awsx.IsNotFound(err) {
 			p.unseen++
 		}
 		if pollStops(err) && (p.seen || !awsx.IsNotFound(err) || p.unseen >= p.maxUnseen) {
-			return UpdateProgress{}, false, true, &UnobservedError{Resource: p.r, UpdateID: p.id, LastStatus: p.last, Err: err}
+			return pollResult{action: pollLost, err: &UnobservedError{Resource: p.r, UpdateID: p.id, LastStatus: p.last, Err: err}}
 		}
-		return UpdateProgress{Resource: p.r, UpdateID: p.id, Status: p.last, PollError: awsx.Summary(err)}, true, false, nil
+		return pollResult{action: pollAgain, progress: UpdateProgress{Resource: p.r, UpdateID: p.id, Status: p.last, PollError: awsx.Summary(err)}}
 	}
 	p.seen, p.last = true, string(out.Update.Status)
 	status := out.Update.Status
-	final := status == ekstypes.UpdateStatusSuccessful || status == ekstypes.UpdateStatusFailed || status == ekstypes.UpdateStatusCancelled
-	progress = UpdateProgress{Resource: p.r, UpdateID: p.id, Status: p.last, Final: final}
+	progress := UpdateProgress{Resource: p.r, UpdateID: p.id, Status: p.last}
 	switch status {
 	case ekstypes.UpdateStatusSuccessful:
-		return progress, true, true, nil
+		progress.Final = true
+		return pollResult{action: pollFinished, progress: progress}
 	case ekstypes.UpdateStatusFailed, ekstypes.UpdateStatusCancelled:
 		e := &UpdateError{Resource: p.r, UpdateID: p.id, Status: apidoc.UpdateStatus(p.last)}
 		for _, d := range out.Update.Errors {
 			e.Issues = append(e.Issues, UpdateIssue{Code: string(d.ErrorCode), Message: aws.ToString(d.ErrorMessage), ResourceIDs: d.ResourceIds})
 		}
-		return progress, true, true, e
+		progress.Final = true
+		return pollResult{action: pollFinished, progress: progress, err: e}
 	}
-	return progress, true, false, nil
+	return pollResult{action: pollAgain, progress: progress}
 }
 
 // settledResource is the state that a poll of a resource saw.
 type settledResource struct {
+	CreatedAt time.Time
 	// Status is the EKS status of the resource.
 	Status string
 	// Version is the Kubernetes version, or the add-on version.
@@ -441,11 +450,25 @@ type settledResource struct {
 // error that another poll will not fix. waitSettled calls the describe
 // operation of its resource and nothing else, and prints nothing.
 func waitSettled(ctx context.Context, c awsx.PollClients, r Resource, done func(settledResource) (bool, error), o waitOptions) (settledResource, error) {
+	return followResource(ctx, c, r, done, o, afterInterval)
+}
+
+type firstRead uint8
+
+const (
+	afterInterval firstRead = iota
+	immediately
+)
+
+// followResource applies the same transition rules to an immediate
+// confirmation and to every subsequent resource observation.
+func followResource(ctx context.Context, c awsx.PollClients, r Resource, done func(settledResource) (bool, error), o waitOptions, first firstRead) (settledResource, error) {
 	var state settledResource
 	for {
-		if !o.pause(ctx) {
+		if ctx.Err() != nil || (first == afterInterval && !o.pause(ctx)) {
 			return state, waitEnded(ctx, r.String(), state.Status)
 		}
+		first = afterInterval
 		got, err := describe(ctx, c.Clients, r)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -506,7 +529,7 @@ func describe(ctx context.Context, c *awsx.Clients, r Resource) (settledResource
 			return settledResource{}, errNoAnswer
 		}
 		s := settledResource{
-			Status: string(out.Nodegroup.Status), Version: aws.ToString(out.Nodegroup.Version),
+			CreatedAt: aws.ToTime(out.Nodegroup.CreatedAt), Status: string(out.Nodegroup.Status), Version: aws.ToString(out.Nodegroup.Version),
 			Release: aws.ToString(out.Nodegroup.ReleaseVersion), AMIType: string(out.Nodegroup.AmiType),
 		}
 		sc := out.Nodegroup.ScalingConfig

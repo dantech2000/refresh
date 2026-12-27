@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/dantech2000/refresh/internal/atomicfile"
 )
 
 // EnvContext names the environment variable that selects the active context
@@ -82,6 +84,14 @@ func (s *Store) Load() (*File, error) {
 		}
 		return nil, fmt.Errorf("parsing %s: %w", s.Path, err)
 	}
+	// Saving this store would silently discard a second YAML document.
+	var extra yaml.Node
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = errors.New("expected a single YAML document")
+		}
+		return nil, fmt.Errorf("parsing %s: %w", s.Path, err)
+	}
 	if f.Contexts == nil {
 		f.Contexts = map[string]Context{}
 	}
@@ -99,19 +109,7 @@ func (s *Store) Save(f *File) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".context-*.yaml")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.Write(b)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), s.Path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
+	if err := atomicfile.Replace(s.Path, b); err != nil {
 		return fmt.Errorf("writing %s: %w", s.Path, err)
 	}
 	return nil
@@ -184,6 +182,8 @@ func (f *File) Use(name string) error {
 	}
 	if old != name {
 		f.Previous = old
+	} else if !f.has(f.Previous) {
+		f.Previous = ""
 	}
 	f.Current = name
 	return nil

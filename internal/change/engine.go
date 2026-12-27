@@ -113,7 +113,7 @@ func (r *runner) runEnginePhase(cp *ClusterPlan, ph Phase, results []StepResult)
 		return true
 	}
 	title := phaseTitle(ph)
-	if r.engineEnded(cp, title) || !r.checkpoint(StepRef{Phase: ph.Ref}, title) || !r.confirmPhase(cp, ph) {
+	if r.engineEnded(cp, title) || !r.checkpoint(StepRef{Phase: ph.Ref}, title) || !r.confirmPhase(cp, &ph) {
 		return false
 	}
 	r.emit(Event{Kind: PhaseStarted, Phase: ph.Ref})
@@ -293,7 +293,7 @@ func rederive(kind Kind, ph Phase, snap *fleet.Snapshot) []Step {
 // at the goal, Attach while the cluster is UPDATING, and Submit otherwise.
 func rederiveControlPlane(kind Kind, s *Step, snap *fleet.Snapshot) {
 	switch {
-	case versionDone(kind, snap.Cluster.Version.String(), s.To):
+	case snap.Have.Cluster == fleet.Collected && snap.Cluster.Status == apidoc.ClusterStatusActive && versionDone(kind, snap.Cluster.Version.String(), s.To):
 		s.Action, s.Reason = Skip, AlreadyAtTarget
 	case snap.Cluster.Status == apidoc.ClusterStatusUpdating:
 		s.Action, s.Reason = Attach, InFlight
@@ -308,20 +308,24 @@ func rederiveControlPlane(kind Kind, s *Step, snap *fleet.Snapshot) {
 func rederiveAddon(kind Kind, s *Step, snap *fleet.Snapshot) {
 	i := slices.IndexFunc(snap.Addons, func(a fleet.Addon) bool { return a.Name == s.Ref.Name })
 	if i < 0 {
-		s.Action, s.Reason = Skip, NoChange
+		// With an unread list the target may still exist. Keep the work
+		// so phaseBusy reports the missing read.
+		if snap.Have.Addons.Listed() {
+			s.Action, s.Reason = Skip, NoChange
+		}
 		return
 	}
 	addon := snap.Addons[i]
 	done, bad := addonDone(kind, s.Ref.Name, addon.Version, s.To)
 	switch {
-	case addon.State != fleet.Collected:
-		// The fresh read of the step decides.
+	case addon.State != fleet.Collected || addon.Status == apidoc.AddonStatusDeleting:
+		// Keep the target for the busy rule.
 	case addon.Status == apidoc.AddonStatusCreating || addon.Status == apidoc.AddonStatusUpdating:
 		s.Action, s.Reason = Attach, InFlight
 	case bad != nil:
 		// A version that does not parse: the fresh read of the
 		// step decides, and blocks it.
-	case done:
+	case done && addon.Status == apidoc.AddonStatusActive && fleet.CompareAddonVersions(addon.Version, s.To) == 0:
 		s.Action, s.Reason = Skip, AlreadyAtTarget
 	default:
 		s.Action = Submit
@@ -337,7 +341,11 @@ func rederiveAddon(kind Kind, s *Step, snap *fleet.Snapshot) {
 func rederiveNodegroup(kind Kind, s *Step, snap *fleet.Snapshot) {
 	i := slices.IndexFunc(snap.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == s.Ref.Name })
 	if i < 0 {
-		s.Action, s.Reason = Skip, NoChange
+		// With an unread list the target may still exist. Keep the work
+		// so phaseBusy reports the missing read.
+		if snap.Have.Nodegroups.Listed() {
+			s.Action, s.Reason = Skip, NoChange
+		}
 		return
 	}
 	nodegroup := snap.Nodegroups[i]
@@ -364,7 +372,7 @@ func rederiveNodegroup(kind Kind, s *Step, snap *fleet.Snapshot) {
 func (r *runner) runEngineStep(cp *ClusterPlan, ph Phase, s Step, snap *fleet.Snapshot) (res StepResult, reported bool) {
 	switch s.Ref.Kind {
 	case StepControlPlane:
-		return r.runControlPlane(cp, s, snap), false
+		return r.runControlPlane(cp, s, snap, ph.Steps[0].Action), false
 	case StepAddon:
 		return r.runEngineAddon(cp, s), false
 	case StepNodegroup:
@@ -377,12 +385,13 @@ func (r *runner) runEngineStep(cp *ClusterPlan, ph Phase, s Step, snap *fleet.Sn
 
 // confirmPhase asks the question of a phase of an upgrade with
 // ConfirmPhases, and reports whether the run may go on. --yes answers it.
-// The question comes before any request of the phase. What was read for
-// it is not used after it: each step reads again, and guardSubmit reads
+// The question comes before any request of the phase. Only steps named in
+// it can run. Each step reads again, and guardSubmit reads
 // once more right before each request.
 // The phase that the start question named is confirmed already. A no ends
 // the run as Declined: nothing of the phase was read or sent.
-func (r *runner) confirmPhase(cp *ClusterPlan, ph Phase) bool {
+func (r *runner) confirmPhase(cp *ClusterPlan, phase *Phase) bool {
+	ph := *phase
 	up, ok := r.req.(UpgradeRequest)
 	if !ok || !up.ConfirmPhases || r.common.Policy.Yes {
 		return true
@@ -397,7 +406,17 @@ func (r *runner) confirmPhase(cp *ClusterPlan, ph Phase) bool {
 	r.newRead(r.common.Limits.Read)
 	if snap, err := r.phaseRead(cp); err == nil {
 		ph.Steps = rederive(r.req.kind(), ph, snap)
+		// A later read may show work again. Never submit for a target
+		// omitted from the question. Preserve the original plan and
+		// the verification obligations of the steps still in scope.
+		phase.Steps = slices.Clone(phase.Steps)
+		for i, s := range ph.Steps {
+			if !s.work() || s.Ref.Kind == StepControlPlane {
+				phase.Steps[i] = s
+			}
+		}
 		if !slices.ContainsFunc(ph.Steps, Step.work) {
+			r.notice(nothingLeft(ph))
 			return true
 		}
 	}
@@ -411,7 +430,7 @@ func (r *runner) confirmPhase(cp *ClusterPlan, ph Phase) bool {
 	}
 	switch a, _ := r.askDuringRun(q); a {
 	case askInterrupted:
-		r.recordInterrupt()
+		r.endAtHook("the question about " + phaseTitle(ph))
 		return false
 	case askFailed:
 		return false
@@ -482,7 +501,7 @@ func phaseText(cp *ClusterPlan, ph Phase) string {
 	case PhaseControlPlane:
 		// The phase has one step.
 		if s := ph.Steps[0]; s.Action == Attach {
-			return fmt.Sprintf("Wait for the control-plane update of %s to %s that is running", cp.Cluster, s.To)
+			return fmt.Sprintf("Wait for the running update of %s and check whether the control plane reaches %s", cp.Cluster, s.To)
 		}
 		return fmt.Sprintf("Upgrade the control plane of %s from %s to %s", cp.Cluster, ph.Steps[0].From, ph.Steps[0].To)
 	case PhaseAddonsBefore:
@@ -575,7 +594,9 @@ func (r *runner) resumeHint(res Result) string {
 	}
 	statuses := map[StepRef]StepStatus{}
 	for _, s := range res.Clusters[0].Steps {
-		statuses[s.Ref] = s.Status
+		if cleanStep(s) {
+			statuses[s.Ref] = s.Status
+		}
 	}
 	var done []string
 	left := false

@@ -55,3 +55,5 @@ refresh context add <name> [flags]
 
 * [refresh context](refresh_context.md)	 - Manage saved contexts
 
+
+<!-- refresh gen-docs -->

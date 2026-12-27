@@ -72,9 +72,15 @@ func evaluatedHop(live, hop fleet.Version) bool {
 // skewBlocked returns a line for each nodegroup that would exceed the
 // kubelet skew against the hop, at its version in versions.
 func skewBlocked(snap *fleet.Snapshot, hop fleet.Version, versions map[string]fleet.Version) []string {
+	if snap.Have.Nodegroups != fleet.Collected {
+		return []string{"could not read every nodegroup to check kubelet skew"}
+	}
 	var skew []string
 	for _, n := range snap.Nodegroups {
-		if v := versions[n.Name]; beyondKubeletSkew(v, hop) {
+		v := versions[n.Name]
+		if n.State != fleet.Collected || v.IsZero() || v.Major != hop.Major {
+			skew = append(skew, fmt.Sprintf("could not check kubelet skew for nodegroup %s against %s", n.Name, hop))
+		} else if beyondKubeletSkew(v, hop) {
 			skew = append(skew, fmt.Sprintf("nodegroup %s at %s would exceed the kubelet skew limit (%d minors) against %s", n.Name, v, fleet.KubeletSkew, hop))
 		}
 	}

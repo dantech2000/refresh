@@ -18,7 +18,8 @@ import (
 type drainCache struct {
 	// start has the number of pods of each node when it was first seen
 	// Draining, so a view can show how many have left.
-	start map[string]int
+	start      map[string]int
+	identities map[string]string
 	// counts and lists are the last read: the pods that each draining
 	// node still has, for the nodes whose pods could be read. at is when
 	// it was read.
@@ -37,6 +38,21 @@ type drainCache struct {
 // the API answered every read, an error answer included: a read with no
 // answer is a sign that the connection is dead.
 func (o *Observer) fillPodEviction(ctx context.Context, snap *Snapshot) (answered bool) {
+	// A replacement can take the old node's name before the cache expires.
+	// A new drain also starts a new denominator after an uncordon.
+	ids := make(map[string]string, snap.Draining)
+	for _, n := range snap.Nodes {
+		if n.Phase == PhaseDraining {
+			ids[n.Name] = trackKey(n)
+		}
+	}
+	for name, old := range o.drains.identities {
+		if ids[name] != old {
+			delete(o.drains.start, name)
+			o.drains.counts = nil
+		}
+	}
+	o.drains.identities = ids
 	counts, lists, answered := o.drainingPods(ctx, drainingNames(snap.Nodes))
 	if o.drains.start == nil {
 		o.drains.start = map[string]int{}
@@ -82,7 +98,7 @@ const (
 // list got no answer from the API.
 func (o *Observer) drainingPods(ctx context.Context, nodes []string) (counts map[string]int, lists map[string][]PodView, answered bool) {
 	d := &o.drains
-	if d.refresh > 0 && d.counts != nil && o.now().Sub(d.at) < d.refresh && sameKeys(d.counts, nodes) {
+	if d.refresh > 0 && d.counts != nil && freshAt(o.now(), d.at, d.refresh) && sameKeys(d.counts, nodes) {
 		return d.counts, d.lists, true
 	}
 	ctx, cancel := context.WithTimeout(ctx, podListTimeout)
@@ -91,8 +107,19 @@ func (o *Observer) drainingPods(ctx context.Context, nodes []string) (counts map
 	read := make([]*corev1.PodList, len(nodes))
 	slots := make(chan struct{}, podListsAtOnce)
 	var wg sync.WaitGroup
+admit:
 	for i, name := range nodes {
-		slots <- struct{}{}
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			unanswered.Store(true)
+			break admit
+		}
+		if ctx.Err() != nil {
+			<-slots
+			unanswered.Store(true)
+			break
+		}
 		wg.Go(func() {
 			defer func() { <-slots }()
 			pods, err := o.client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: podsOnNodeSelector(name), ResourceVersion: "0"})

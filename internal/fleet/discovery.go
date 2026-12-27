@@ -11,6 +11,7 @@ import (
 // expired keys disappear, and no timer or cleanup goroutine is needed.
 // Fresh deliberately inherits neither cache.
 type Discovery struct {
+	lastSweep      time.Time
 	releases       *recommendations
 	releasesUntil  time.Time
 	calendars      *calendarCache
@@ -28,6 +29,11 @@ type calendarCache = fanout.Memo[string, map[Version]window]
 // cluster, including current AMIs and installed versions, is read again.
 func (d *Discovery) Next(base *Fetcher) *Fetcher {
 	now := base.Time()
+	// A clock correction must not extend either catalogue lifetime.
+	if now.Before(d.lastSweep) {
+		*d = Discovery{}
+	}
+	d.lastSweep = now
 	if d.releases == nil || !now.Before(d.releasesUntil) {
 		d.releases = &recommendations{}
 		d.releasesUntil = now.Add(5 * time.Minute)

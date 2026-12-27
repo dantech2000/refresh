@@ -45,8 +45,11 @@ func (l *Live) Draw(lines []string) bool {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
-	// A failed write to a terminal has no one to report to.
-	_, _ = io.WriteString(l.w, b.String())
+	// A partial frame leaves the cursor at an unknown position.
+	if n, err := io.WriteString(l.w, b.String()); err != nil || n != b.Len() {
+		l.rows = 0
+		return false
+	}
 	l.rows = rows
 	return true
 }

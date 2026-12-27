@@ -186,8 +186,9 @@ type (
 	}
 	// startedMsg is the reply of Start.
 	startedMsg struct {
-		id  state.ChangeID
-		err error
+		proposal state.ProposalID
+		id       state.ChangeID
+		err      error
 	}
 )
 
@@ -273,6 +274,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 		m.scroll = m.clampScroll(m.scroll)
+		m.seeQuestions()
 		return m, nil
 	case stateMsg:
 		return m.applyState(msg)
@@ -296,10 +298,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case startedMsg:
 		m.applyStarted(msg)
+		m.seeQuestions()
 		cmd := m.scheduleTick()
 		return m, cmd
 	case tea.KeyPressMsg:
 		next, cmd := m.key(msg.String())
+
 		// A notice that the key said needs the clock to go away.
 		clock := next.scheduleTick()
 		return next, tea.Batch(cmd, clock)
@@ -315,6 +319,9 @@ func (m Model) applyState(msg stateMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	var cmds []tea.Cmd
+	if msg.st.Now.After(m.now) {
+		m.now = msg.st.Now
+	}
 	if m.redrawAfter(msg.st) {
 		cmds = append(cmds, tea.ClearScreen)
 	}
@@ -326,11 +333,8 @@ func (m Model) applyState(msg stateMsg) (tea.Model, tea.Cmd) {
 	}
 	m.st = msg.st
 	m.loaded = true
-	if msg.st.Now.After(m.now) {
-		m.now = msg.st.Now
-	}
+
 	m.seeNotice()
-	m.seeQuestions()
 	// The selection stays on its cluster, wherever the row moved to; the
 	// Change screen stays on its change.
 	for i, c := range m.st.Clusters {
@@ -340,6 +344,9 @@ func (m Model) applyState(msg stateMsg) (tea.Model, tea.Cmd) {
 	}
 	if hadChange {
 		m.chg = m.changeIndex(shown.ID)
+		if m.chg < 0 {
+			m.frozen = nil
+		}
 	}
 	if m.focusAfter != 0 {
 		if i := m.changeIndex(m.focusAfter); i >= 0 {
@@ -348,6 +355,7 @@ func (m Model) applyState(msg stateMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.clamp()
+	m.seeQuestions()
 	cmds = append(cmds, m.next(m.st.Version), m.scheduleTick())
 	return m, tea.Batch(cmds...)
 }
@@ -378,6 +386,9 @@ func (m *Model) applyProposal(msg proposalMsg) {
 // applyStarted takes the reply of Start. On success the dialog closes and
 // the next state that carries the change opens it.
 func (m *Model) applyStarted(msg startedMsg) {
+	if m.inputMode() != startingChange || m.confirm.ID != msg.proposal {
+		return
+	}
 	m.starting = false
 	if msg.err != nil {
 		m.confirmErr = msg.err.Error()
@@ -390,22 +401,17 @@ func (m *Model) applyStarted(msg startedMsg) {
 	}
 }
 
-// seeQuestions records when the model first had each open question, and
-// forgets the ones that closed.
+// seeQuestions measures uninterrupted visibility of the focused question.
 func (m *Model) seeQuestions() {
-	asked := map[question]time.Time{}
-	for _, c := range m.st.Changes {
-		if c.Question == nil {
-			continue
-		}
-		q := question{change: c.ID, id: c.Question.ID}
-		at, ok := m.asked[q]
-		if !ok {
-			at = m.now
-		}
-		asked[q] = at
+	c, ok := m.change()
+	if !ok || m.screen != screenChange || m.inputMode() != browsing || m.tooSmall() || c.Question == nil {
+		m.asked = nil
+		return
 	}
-	m.asked = asked
+	q := question{change: c.ID, id: c.Question.ID}
+	if _, seen := m.asked[q]; !seen {
+		m.asked = map[question]time.Time{q: m.now}
+	}
 }
 
 // answerable reports whether y and n answer the question of c now: the
@@ -491,6 +497,7 @@ func (m Model) cluster() state.Cluster {
 // say shows a notice. Its time starts at the next tick or state: m.now is
 // as old as the last one, which is long ago when the UI is idle.
 func (m *Model) say(s view.Status, format string, args ...any) {
+	m.quitWarning = ""
 	m.notice = fmt.Sprintf(format, args...)
 	m.noticeStatus = s
 	m.noticeTill = time.Time{}

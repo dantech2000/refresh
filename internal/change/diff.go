@@ -97,12 +97,14 @@ type Change struct {
 func diffPlans(prev, cur *Plan) []Change {
 	var out []Change
 	before := map[StepRef]Step{}
+	origins := map[StepRef]*ClusterPlan{}
 	blockers := map[string]bool{}
 	checks := map[Target][]health.Result{}
 	for i := range prev.Clusters {
 		cp := &prev.Clusters[i]
 		for _, s := range cp.Steps() {
 			before[s.Ref] = s
+			origins[s.Ref] = cp
 		}
 		for _, b := range cp.Blockers {
 			blockers[blockerKey(cp.Target, b)] = true
@@ -115,6 +117,13 @@ func diffPlans(prev, cur *Plan) []Change {
 		for _, s := range cp.Steps() {
 			seen[s.Ref] = true
 			old, ok := before[s.Ref]
+			if ok && s.work() && (s.Ref.Kind == StepNodegroup || s.Ref.Kind == StepScale) {
+				a, had := origins[s.Ref].Nodegroup(s.Ref.Name)
+				b, has := cp.Nodegroup(s.Ref.Name)
+				if had && has && !a.CreatedAt.Equal(b.CreatedAt) {
+					out = append(out, Change{Kind: NowBlocked, Step: s.Ref, Message: "nodegroup " + s.Ref.Name + " was replaced since the plan. Plan again"})
+				}
+			}
 			out = append(out, diffStep(old, ok, s)...)
 		}
 		for _, b := range cp.Blockers {

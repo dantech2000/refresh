@@ -74,10 +74,6 @@ func (t *bodyIdleTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		return nil, err
 	}
 	body := &idleBody{body: resp.Body, ctx: ctx, cancel: cancel, idle: t.idle}
-	// The timer runs only inside a Read: the time that the caller takes
-	// between two reads is not the server's.
-	body.timer = time.AfterFunc(t.idle, func() { cancel(errBodyStalled) })
-	body.timer.Stop()
 	resp.Body = body
 	return resp, nil
 }
@@ -89,14 +85,17 @@ type idleBody struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	idle   time.Duration
-	timer  *time.Timer
 }
 
 func (b *idleBody) Read(p []byte) (int, error) {
-	b.timer.Reset(b.idle)
+	// Arm only during a read. If the callback has already started,
+	// wait for its cancellation before allowing the next read.
+	timer := time.AfterFunc(b.idle, func() { b.cancel(errBodyStalled) })
 	n, err := b.body.Read(p)
-	b.timer.Stop()
-	if err != nil && errors.Is(context.Cause(b.ctx), errBodyStalled) {
+	if !timer.Stop() {
+		<-b.ctx.Done()
+	}
+	if errors.Is(context.Cause(b.ctx), errBodyStalled) {
 		// The SDK's own error for a read that took too long. It is a
 		// timeout, so the retryer treats it as transient; the error of
 		// the cancelled request would read as an interrupt.
@@ -106,8 +105,6 @@ func (b *idleBody) Read(p []byte) (int, error) {
 }
 
 func (b *idleBody) Close() error {
-	b.timer.Stop()
-	err := b.body.Close()
 	b.cancel(nil)
-	return err
+	return b.body.Close()
 }

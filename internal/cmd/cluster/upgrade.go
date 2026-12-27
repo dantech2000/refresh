@@ -132,6 +132,7 @@ context. It never comes from the kubeconfig.
 	cmd.Flags().BoolVar(&o.skipVerify, "skip-verify", false, "Skip the verification after each nodegroup roll")
 	cmdutil.AddChangeFlags(cmd, &o.change, cmdutil.ChangeFlagOptions{Wait: change.DefaultWait(change.ClusterUpgrade), WaitFor: "the whole upgrade", Poll: change.DefaultPollInterval, Force: true})
 	cmdutil.AddOutputFlag(cmd, &o.output, cmdutil.FormatTable, cmdutil.FormatJSON, cmdutil.FormatYAML, cmdutil.FormatPlain)
+	cmdutil.RequireFlagValues(cmd, "only", "nodegroup", "skip-addon", "skip-nodegroup")
 	return cmd
 }
 

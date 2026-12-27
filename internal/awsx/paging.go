@@ -19,7 +19,7 @@ func ListAll[O, T any](
 ) ([]T, error) {
 	var all []T
 	var token *string
-	seen := map[string]bool{}
+	var cursor PageCursor
 	for {
 		// Stop between pages when the caller gave up.
 		if err := ctx.Err(); err != nil {
@@ -31,13 +31,16 @@ func ListAll[O, T any](
 		}
 		items, next := extract(out)
 		all = append(all, items...)
-		if next == nil || *next == "" {
+		if next == nil {
 			return all, nil
 		}
-		if seen[*next] {
+		switch cursor.Advance(*next) {
+		case PageComplete:
+			return all, nil
+		case PageRepeated:
 			return nil, fmt.Errorf("the list did not advance: the next page token %q was already used", *next)
 		}
-		seen[*next] = true
+
 		token = next
 	}
 }

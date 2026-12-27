@@ -57,3 +57,5 @@ refresh [flags]
 * [refresh ui](refresh_ui.md)	 - Open the terminal UI for the fleet (experimental)
 * [refresh version](refresh_version.md)	 - Print the version of refresh
 
+
+<!-- refresh gen-docs -->

@@ -329,7 +329,11 @@ func TestActionKeysNeedAFreeCluster(t *testing.T) {
 	}
 	h.contains("is changing")
 	h.keys("down", "p")
-	h.contains("every nodegroup in c-003 is current")
+	h.contains("could not verify every nodegroup in c-003")
+	h.lacks("every nodegroup in c-003 is current")
+	h.state(fleetState(4))
+	h.keys("g", "p")
+	h.contains("every nodegroup in c-000 is current")
 	if len(h.b.plans) != 0 {
 		t.Fatal("a current cluster got a roll")
 	}
@@ -402,6 +406,11 @@ func TestChangeKeysFollowTheControls(t *testing.T) {
 	// answer it; P and S are off.
 	h.tick(now.Add(answerDelay))
 	h.keys("]", "P", "S", "y")
+	if len(h.b.calls) != 2 {
+		t.Fatal("answered hidden question")
+	}
+	h.tick(now.Add(2 * answerDelay))
+	h.keys("y")
 	if want := []string{"pause 4", "stop 4", "answer 5 3 true"}; !slices.Equal(h.b.calls, want) {
 		t.Fatalf("calls = %v, want %v", h.b.calls, want)
 	}

@@ -56,3 +56,5 @@ refresh completion bash
 
 * [refresh completion](refresh_completion.md)	 - Print a shell completion script
 
+
+<!-- refresh gen-docs -->

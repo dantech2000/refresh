@@ -2,6 +2,7 @@ package view
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/mattn/go-runewidth"
 )
@@ -60,4 +61,17 @@ func stripCodes(line string) string {
 		b.WriteByte(line[i])
 	}
 	return b.String()
+}
+
+// TerminalText removes control characters from unstyled external text.
+func TerminalText(s string) string {
+	if strings.IndexFunc(s, unicode.IsControl) < 0 {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
 }

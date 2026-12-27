@@ -18,13 +18,34 @@ import (
 // or none, so a credential source that stalls cannot hang a command that
 // waits for hours.
 func NewAWS(f *Factory) func(ctx context.Context) (*awsx.Provider, error) {
-	var (
-		mu       sync.Mutex
-		provider *awsx.Provider
-	)
-	return func(ctx context.Context) (*awsx.Provider, error) {
+	// Pin selection on first use, including target resolution before AWS.
+	var mu sync.Mutex
+	var pinned *contextSelection
+	f.active = func() (contextSelection, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		if pinned != nil {
+			return *pinned, nil
+		}
+		name, value, ok, err := readActive(f)
+		if err != nil {
+			return contextSelection{}, err
+		}
+		pinned = &contextSelection{name, value, ok}
+		return *pinned, nil
+	}
+	var provider *awsx.Provider
+	slot := make(chan struct{}, 1)
+	return func(ctx context.Context) (*awsx.Provider, error) {
+		select {
+		case slot <- struct{}{}:
+			defer func() { <-slot }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if provider != nil {
 			return provider, nil
 		}

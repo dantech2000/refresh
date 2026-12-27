@@ -3,7 +3,6 @@ package apidoc
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 
@@ -105,22 +104,37 @@ func checkNoNull(data []byte) error {
 	// Without UseNumber the decoder converts each number to float64 and
 	// fails on a valid number that float64 cannot hold.
 	dec.UseNumber()
-	var lastKey string
-	for {
-		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) {
-			return nil
+	// Track the containing field through arrays. A string value must
+	// never be mistaken for a field name in a diagnostic.
+	return checkValue(dec, "")
+}
+
+func checkValue(dec *json.Decoder, field string) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if tok == nil {
+		return fmt.Errorf("null value near %q; use an empty list or map, or omit the key", field)
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return nil
+	}
+	for dec.More() {
+		if delim == '{' {
+			key, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			field, _ = key.(string)
 		}
-		if err != nil {
+		if err := checkValue(dec, field); err != nil {
 			return err
 		}
-		switch v := tok.(type) {
-		case nil:
-			return fmt.Errorf("null value near %q; use an empty list or map, or omit the key", lastKey)
-		case string:
-			lastKey = v
-		}
 	}
+	_, err = dec.Token()
+	return err
 }
 
 // clearStyle removes the flow and quoting styles from n and its children.

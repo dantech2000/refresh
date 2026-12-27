@@ -48,13 +48,19 @@ func ReadLine(ctx context.Context, ios *IOStreams) (string, error) {
 func readLine(r io.Reader) (string, error) {
 	var line []byte
 	buf := make([]byte, 1)
-	for {
+	for empty := 0; ; {
 		n, err := r.Read(buf)
 		if n == 1 {
+			empty = 0
 			if buf[0] == '\n' {
 				return string(line), nil
 			}
 			line = append(line, buf[0])
+		} else if err == nil {
+			empty++
+			if empty >= 100 {
+				return "", io.ErrNoProgress
+			}
 		}
 		if errors.Is(err, io.EOF) {
 			return string(line), nil

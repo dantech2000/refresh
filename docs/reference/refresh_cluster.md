@@ -56,3 +56,5 @@ refresh cluster [flags]
 * [refresh cluster upgrade](refresh_cluster_upgrade.md)	 - Upgrade a cluster to a Kubernetes version
 * [refresh cluster upgrade-check](refresh_cluster_upgrade-check.md)	 - Report whether a cluster is ready for its next upgrade
 
+
+<!-- refresh gen-docs -->

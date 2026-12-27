@@ -141,7 +141,7 @@ func TestConnect_Errors(t *testing.T) {
 		{
 			name: "in-cluster config for another cluster", target: target, mismatch: true,
 			opts: kube.Options{InClusterConfig: func() (*rest.Config, error) { return &rest.Config{Host: "https://10.100.0.1:443"}, nil }},
-			want: "the in-cluster config (server https://10.100.0.1:443) is not known to be EKS cluster prod; set REFRESH_IN_CLUSTER_NAME=prod if this pod runs in it",
+			want: "the in-cluster config (server https://10.100.0.1:443) is not known to be EKS cluster prod; set REFRESH_IN_CLUSTER_NAME=prod and REFRESH_IN_CLUSTER_ENDPOINT to the EKS endpoint if this pod runs in it",
 		},
 	}
 	for _, tt := range tests {
@@ -172,7 +172,18 @@ func TestConnect_InCluster(t *testing.T) {
 	inCluster := func() (*rest.Config, error) { return &rest.Config{Host: "https://10.100.0.1:443"}, nil }
 	// The host of the pod is the service IP, which no endpoint matches;
 	// the name of the cluster in the environment is what vouches for it.
-	client, err := kube.Connect(target, kube.Options{InClusterConfig: inCluster, InClusterName: "prod"})
+	opts := kube.Options{InClusterConfig: inCluster, InClusterName: "prod"}
+	if _, err := kube.Connect(target, opts); err == nil {
+		t.Fatal("name alone accepted")
+	}
+	opts.InClusterEndpoint = endpoint
+	other := target
+	other.Region = "eu-west-1"
+	other.Endpoint = "https://other.example"
+	if _, err := kube.Connect(other, opts); err == nil {
+		t.Fatal("other cluster accepted")
+	}
+	client, err := kube.Connect(target, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

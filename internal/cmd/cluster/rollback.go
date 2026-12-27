@@ -101,6 +101,7 @@ context. It never comes from the kubeconfig.
 	cmd.Flags().DurationVar(&o.rollbackTimeout, "rollback-timeout", 0, "Time that EKS gives the control-plane rollback: whole minutes from 2h to 168h; 0 leaves the default of EKS")
 	cmdutil.AddChangeFlags(cmd, &o.change, cmdutil.ChangeFlagOptions{Wait: change.DefaultWait(change.ClusterRollback), WaitFor: "the whole rollback", Poll: change.DefaultPollInterval, Force: true})
 	cmdutil.AddOutputFlag(cmd, &o.output, cmdutil.FormatTable, cmdutil.FormatJSON, cmdutil.FormatYAML, cmdutil.FormatPlain)
+	cmdutil.RequireFlagValues(cmd, "skip-nodegroup")
 	return cmd
 }
 

@@ -32,6 +32,11 @@ func (r *runner) execute(p *Plan) Result {
 		failures := slices.Concat(planFailures(cp, cr.Steps), r.failures)
 		r.failures = nil
 		cr.Status = statusOf(p.Kind, cr.Steps, failures)
+		if r.interrupted {
+			cr.Status = Interrupted
+		} else if cr.Status == NothingToDo && r.stop != nil && slices.ContainsFunc(cr.Steps, func(s StepResult) bool { return s.Status == StepNotAttempted }) {
+			cr.Status = r.stop.status
+		}
 		res.Clusters = append(res.Clusters, cr)
 		res.Failures = append(res.Failures, failures...)
 	}

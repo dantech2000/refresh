@@ -53,3 +53,5 @@ refresh completion fish [flags]
 
 * [refresh completion](refresh_completion.md)	 - Print a shell completion script
 
+
+<!-- refresh gen-docs -->

@@ -44,7 +44,7 @@ func FollowUpFor(profile, region, kubeconfig, kubeContext string) FollowUp {
 	if kubeContext != "" {
 		suffix = append(suffix, "--kube-context", shellQuote(kubeContext))
 	}
-	return FollowUp{Prefix: strings.Join(prefix, " "), Suffix: strings.Join(suffix, " ")}
+	return FollowUp{Profile: profile, Prefix: strings.Join(prefix, " "), Suffix: strings.Join(suffix, " ")}
 }
 
 // Command returns the command line that makes the change of req, with the
@@ -98,9 +98,12 @@ func Command(f FollowUp, req Request) string {
 		} else {
 			words = append(words, "-c", shellQuote(r.Cluster))
 		}
-		// The text of a selection is its -f flags as the user wrote them.
-		if r.Select != nil && r.Select.Text != "" {
-			words = append(words, r.Select.Text)
+		if r.Select != nil {
+			filters := r.Select.Filters
+			if len(filters) == 0 && r.Select.Text != "" {
+				filters = []string{strings.TrimPrefix(r.Select.Text, "-f ")}
+			}
+			words = appendQuoted(words, "-f", filters)
 		}
 		if r.Reroll {
 			words = append(words, "--reroll")

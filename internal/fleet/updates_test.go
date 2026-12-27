@@ -60,6 +60,8 @@ func TestRollbackWindowOf(t *testing.T) {
 			name: "the newest of two upgrades to the version", live: "1.33", updates: []fleet.Update{upgrade("1.33", 10*day), upgrade("1.33", 2*day)},
 			want: &fleet.Rollback{PreviousVersion: version(t, "1.32"), UpgradedAt: now.Add(-2 * day), AvailableUntil: now.Add(5 * day)},
 		},
+		{name: "future upgrade", live: "1.33", updates: []fleet.Update{upgrade("1.33", -time.Second)}},
+		{name: "ambiguous order", live: "1.33", updates: []fleet.Update{upgrade("1.33", day), rollback("1.33", day)}},
 		{name: "the window ended", live: "1.33", updates: []fleet.Update{upgrade("1.33", 7*day)}},
 		{name: "a rollback after the upgrade", live: "1.33", updates: []fleet.Update{upgrade("1.33", 2*day), rollback("1.33", day)}},
 		{

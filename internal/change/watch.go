@@ -66,12 +66,16 @@ func watch(ctx context.Context, d Deps, r Resource, o WatchOptions, emit func(Ev
 			return watchUpdate(ctx, rctx, read, d, r, o, in, settled, emit, describeAs)
 		}
 	}
-	read.stop()
 	if rctx.Err() != nil {
 		// The budget names why the read ended; the read itself only says
 		// that its context did.
 		err = context.Cause(rctx)
+		if !timedOut(rctx) {
+			read.stop()
+			return Result{Status: Interrupted, Err: interruptError("interrupted before the watch attached"), ended: ending{interrupted: true}}
+		}
 	}
+	read.stop()
 	return watchFailed(r, err)
 }
 
@@ -107,6 +111,7 @@ func watchUpdate(ctx, rctx context.Context, read *budget, d Deps, r Resource, o 
 	}
 
 	wctx, wait := d.budget(ctx, o.Limits.Wait, ErrWaitTimeout)
+	wait.grace = finalPollGrace
 	wait.start()
 	defer wait.stop()
 	opts := waitOptions{Interval: o.Limits.Poll, After: d.After, budget: wait, Progress: func(p UpdateProgress) {
@@ -154,7 +159,21 @@ func watchUpdate(ctx, rctx context.Context, read *budget, d Deps, r Resource, o 
 	if i := slices.IndexFunc(verification, func(v health.Result) bool { return v.Outcome == health.Fail }); i >= 0 {
 		res.VerifyIssue = verification[i].Name + ": " + verification[i].Message
 	}
-	return end(verification, verifyFailures(r.Target, verification, after))
+	// The remote roll succeeded. An interrupt while checking it
+	// ends the watch but cannot change the settled step.
+	if ctx.Err() != nil && !timedOut(ctx) {
+		out := end(verification, nil)
+		out.Status, out.Clusters[0].Status, out.ended.interrupted = Interrupted, Interrupted, true
+		out.Err = interruptError("interrupted while verifying the completed roll")
+		return out
+	}
+	failures := verifyFailures(r.Target, verification, after)
+	if len(failures) == 0 && (timedOut(ctx) || timedOut(wctx)) {
+		f := apidoc.NewFailure(apidoc.FailureNodegroup, r.Name, apidoc.ReasonTimeout, "the deadline passed while verifying the completed roll")
+		f.Cluster, f.Region = r.Cluster, r.Region
+		failures = append(failures, f)
+	}
+	return end(verification, failures)
 }
 
 // watchStep is the one step of a watch: the update in flight on r, as a
@@ -191,7 +210,12 @@ func waitInFlight(ctx context.Context, poll awsx.PollClients, r Resource, in inF
 	if err != nil {
 		return err
 	}
-	if v, g, ok := parseVersions(got.Version, in.Version); !ok || v.Compare(g) != 0 {
+	v, g, ok := parseVersions(got.Version, in.Version)
+	matches := ok && v.Compare(g) == 0
+	if r.Kind == StepAddon {
+		matches = fleet.ValidAddonVersion(got.Version) && fleet.ValidAddonVersion(in.Version) && fleet.CompareAddonVersions(got.Version, in.Version) == 0
+	}
+	if !matches {
 		return fmt.Errorf("update %s reported Successful, but %s reports version %s, not %s", in.ID, r, orUnknown(got.Version), in.Version)
 	}
 	return nil
@@ -255,7 +279,11 @@ func settledFn(r Resource) func(settledResource) (bool, error) {
 
 // watchFailed is the result of a watch whose first read failed.
 func watchFailed(r Resource, err error) Result {
-	f := fleet.FailureFromError(resourceKind(StepRef{Kind: r.Kind, Name: r.Name}), r.Name, err)
+	name := r.Name
+	if r.Kind == StepControlPlane {
+		name = r.Cluster
+	}
+	f := fleet.FailureFromError(resourceKind(StepRef{Kind: r.Kind}), name, err)
 	f.Cluster, f.Region = r.Cluster, r.Region
 	return Result{Status: Failed, Failures: []apidoc.Failure{f}, Err: err, ended: ending{code: exitcode.Failure}}
 }

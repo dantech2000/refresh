@@ -57,3 +57,5 @@ refresh context [flags]
 * [refresh context remove](refresh_context_remove.md)	 - Remove a saved context
 * [refresh context use](refresh_context_use.md)	 - Switch the active context
 
+
+<!-- refresh gen-docs -->

@@ -201,15 +201,17 @@ func planError(ctx context.Context, d change.Deps, err error) error {
 // run. cmdutil.RequireYes ran before it, so a prompt is only reached
 // where one can show.
 func RunChange(ctx context.Context, ios *cmdutil.IOStreams, format cmdutil.Format, d change.Deps, req change.Request, r Renderer) error {
-	res, err := change.Run(ctx, d, req, change.Hooks{
-		Event: r.Render,
-		Ask: func(ctx context.Context, q change.Question) (bool, error) {
-			r.Pause()
-			defer r.Resume()
-			return cmdutil.Confirm(ctx, ios, q.Text)
-		},
-	})
-	r.Close()
+	res, err := func() (change.Result, error) {
+		defer r.Close()
+		return change.Run(ctx, d, req, change.Hooks{
+			Event: r.Render,
+			Ask: func(ctx context.Context, q change.Question) (bool, error) {
+				r.Pause()
+				defer r.Resume()
+				return cmdutil.Confirm(ctx, ios, q.Text)
+			},
+		})
+	}()
 	doc := res.Document()
 	if doc == nil {
 		// No plan was computed, so there is nothing to print but the

@@ -640,3 +640,21 @@ func TestColorNeedsTerminal(t *testing.T) {
 		t.Error("ErrColorEnabled() = false for a stderr that is a terminal")
 	}
 }
+
+func TestEmptyChangeSelectors(t *testing.T) {
+	clearEnv(t)
+	for _, args := range [][]string{
+		{"cluster", "upgrade", "example", "--to=1.34", "--only="},
+		{"cluster", "upgrade", "example", "--to=1.34", "-n", "one", "-n", ""},
+		{"cluster", "upgrade", "example", "--to=1.34", "--skip-addon=x,"},
+		{"cluster", "rollback", "example", "--skip-nodegroup="},
+		{"addon", "update", "coredns", "--cluster=example", "--version="},
+		{"addon", "update", "--all", "--cluster=example", "--skip-addon="},
+	} {
+		f, _, _, _ := cmdutiltest.NewFactory()
+		f.AWS = nil
+		if err := execute(f, append(args, "--dry-run")...); err == nil || !strings.Contains(err.Error(), "non-empty") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}

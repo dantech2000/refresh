@@ -116,7 +116,7 @@ func (r *runner) freshAddon(cp *ClusterPlan, res StepResult, s Step, clients *aw
 		d := decideAddon(fleet.Addon{Name: name, Version: fresh.Version, Status: apidoc.AddonStatus(fresh.Status)}, cp.addonTargets[name], "")
 		switch {
 		case d.Action == Skip && d.Reason == InFlight:
-			return r.busyTarget(cp, res, clients, resource, fresh.Status), d, false
+			return r.busyTarget(cp, res, clients, resource, fresh), d, false
 		case d.Action == Skip:
 			r.notice(fmt.Sprintf("add-on %s is %s at %s now; nothing was sent", name, fresh.Status, fresh.Version))
 			res.Status = StepSkipped
@@ -141,12 +141,18 @@ func (r *runner) freshAddon(cp *ClusterPlan, res StepResult, s Step, clients *aw
 		// The budget of questions is checked before one is asked, as
 		// prepare does: a person is not asked for an answer that the step
 		// then throws away.
-		out, ok, answered := r.regate(cp, res, r.freshAddonHealth(cp, name, fresh), asked < maxQuestions)
-		switch {
-		case !ok:
+		out, action := r.regate(cp, res, r.freshAddonHealth(cp, name, fresh), asked < maxQuestions)
+		switch action {
+		case gateStop:
 			return out, d, false
-		case !answered:
+		case gateProceed:
 			return res, d, true
+		case gateReadAgain:
+		}
+		// While the prompt was open another change could have started
+		// elsewhere on the cluster. Reapply the busy rule before retrying.
+		if out, ok := r.recheck(cp, res, r.remainingAddons); !ok {
+			return out, d, false
 		}
 	}
 }
@@ -190,6 +196,7 @@ func addonSettled(s settledResource) (bool, error) {
 func (r *runner) confirmAddon(cp *ClusterPlan, res StepResult, s Step, got settledResource, err error) StepResult {
 	name := s.Ref.Name
 	res.Status, res.FinishedAt = StepSucceeded, r.d.now()
+	r.recordInterrupt()
 	row := addonCheck + "/" + name
 	if hop := s.Ref.Phase.Hop; !hop.IsZero() {
 		// An upgrade over several hops updates an add-on once for each.

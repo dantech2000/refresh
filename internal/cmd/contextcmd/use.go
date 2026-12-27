@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -89,10 +90,24 @@ func (o *useOptions) run(ctx context.Context) error {
 		if name, err = o.pick(ctx, file); err != nil {
 			return err
 		}
-		// An interrupt during the question must not change the file.
-		if err := ctx.Err(); err != nil {
+		// A user can leave the picker open while a different command
+		// updates the store. Preserve those edits and require the chosen
+		// name to still identify the context shown in the picker.
+		latest, err := store.Load()
+		if err != nil {
 			return err
 		}
+		if err := file.Use(name); err != nil {
+			return err
+		}
+		selected := file.Current
+		if (name == "-" && latest.Previous != selected) || latest.Contexts[selected] != file.Contexts[selected] {
+			return fmt.Errorf("context %q changed while selecting it; choose again", selected)
+		}
+		file = latest
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := file.Use(name); err != nil {
 		return err
@@ -139,6 +154,15 @@ func (o *useOptions) pick(ctx context.Context, file *contexts.File) (string, err
 		return "", errors.New("no selection made")
 	}
 	if i, err := strconv.Atoi(line); err == nil {
+		if slices.Contains(names, line) {
+			if i >= 1 && i <= len(names) && names[i-1] != line {
+				return "", fmt.Errorf("ambiguous selection %q matches a context name and a different row, use refresh context use <name>", line)
+			}
+			return line, nil
+		}
+		if line != strconv.Itoa(i) {
+			return "", fmt.Errorf("use the displayed row number %d or an exact context name", i)
+		}
 		if i < 1 || i > len(names) {
 			return "", fmt.Errorf("selection %d out of range", i)
 		}

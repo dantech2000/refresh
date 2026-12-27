@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/awsx"
@@ -95,7 +96,7 @@ func (r *runner) submitted(cp *ClusterPlan, res StepResult, id string, err error
 // step waited for an update that someone else started: that update is
 // not a request of this run. See unanswered for a request that failed.
 func (r *runner) unsent(cp *ClusterPlan, res StepResult, err error) StepResult {
-	return r.notSent(cp, res, err, false)
+	return r.deliveryFailure(cp, res, err, beforeSubmit)
 }
 
 // unanswered returns the result of a step whose request failed. A
@@ -103,18 +104,28 @@ func (r *runner) unsent(cp *ClusterPlan, res StepResult, err error) StepResult {
 // NotAttempted. A request that left and got no answer may have started
 // the update, so the step is InProgress.
 func (r *runner) unanswered(cp *ClusterPlan, res StepResult, err error) StepResult {
-	return r.notSent(cp, res, err, true)
+	if errors.Is(err, awsx.ErrNotSent) {
+		return r.deliveryFailure(cp, res, err, beforeSubmit)
+	}
+	return r.deliveryFailure(cp, res, err, submitAttempted)
 }
 
-// notSent is unsent and unanswered. requested says that err is the error
-// of the request of the step.
-func (r *runner) notSent(cp *ClusterPlan, res StepResult, err error, requested bool) StepResult {
+type deliveryEvidence uint8
+
+const (
+	beforeSubmit deliveryEvidence = iota
+	submitAttempted
+)
+
+// deliveryFailure distinguishes a proven non-delivery from an attempt
+// whose remote outcome can outlive the local context.
+func (r *runner) deliveryFailure(cp *ClusterPlan, res StepResult, err error, evidence deliveryEvidence) StepResult {
 	f := fleet.FailureFromError(resourceKind(res.Ref), res.Ref.Name, err)
 	f.Cluster, f.Region = cp.Cluster, cp.Region
 	ended := r.readCtx.Err() != nil
 	verb, done := changeVerb(res.Ref)
 	switch {
-	case ended && (!requested || errors.Is(err, awsx.ErrNotSent)):
+	case ended && evidence == beforeSubmit:
 		res.Status = StepNotAttempted
 		if timedOut(r.readCtx) {
 			f.Reason, f.Retryable = apidoc.ReasonTimeout, true
@@ -132,12 +143,28 @@ func (r *runner) notSent(cp *ClusterPlan, res StepResult, err error, requested b
 		f.Error = "the request to " + verb + " " + stepName(res.Ref) + " got no answer before the run ended; the update may be running"
 		if timedOut(r.readCtx) {
 			f.Reason = apidoc.ReasonTimeout
+		} else if r.recordInterrupt() {
+			f.Reason = apidoc.ReasonInterrupted
 		}
+	// A server fault may follow a successful write. Only a permanent
+	// client rejection establishes that the service refused this request.
+	case evidence == submitAttempted && !submitRejected(err):
+		res.Status = StepInProgress
+		f.Error = "no confirmation for " + stepName(res.Ref) + ". The update may be running, check EKS before retrying. " + f.Error
 	default:
 		res.Status, res.FinishedAt = StepFailed, r.d.now()
 	}
 	res.Failure = &f
 	return res
+}
+
+// Some services return expired-token errors without a modeled fault type.
+func submitRejected(err error) bool {
+	var api smithy.APIError
+	if !errors.As(err, &api) || api.ErrorFault() == smithy.FaultServer || !awsx.IsPermanentAPIError(err) {
+		return false
+	}
+	return api.ErrorFault() == smithy.FaultClient || awsx.IsCredentialError(err)
 }
 
 // waitFailed returns the result of a step whose wait did not end in

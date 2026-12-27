@@ -121,3 +121,38 @@ func TestBudgetCauses_AreDeadlines(t *testing.T) {
 		t.Error("the read limit and the wait limit are the same cause")
 	}
 }
+
+func TestBudgetTerminalAndNestedHolds(t *testing.T) {
+	c := newClock()
+	_, b := testBudget(t.Context(), t, c, time.Minute, ErrReadTimeout)
+	r := runner{read: b}
+	b.start()
+	outer := r.holdBudgets()
+	inner := r.holdBudgets()
+	inner()
+	if _, running := b.left(); running {
+		t.Fatal("inner hold restarted the outer clock")
+	}
+	outer()
+	if _, running := b.left(); !running {
+		t.Fatal("outer release did not restore clock")
+	}
+	b.stop()
+	b.start()
+	if _, running := b.left(); running {
+		t.Fatal("stopped clock restarted")
+	}
+}
+
+func TestBudgetGraceCannotOverflow(t *testing.T) {
+	_, b := newBudget(t.Context(), time.Now, time.Duration(1<<63-1), ErrWaitTimeout)
+	defer b.stop()
+	b.grace = finalPollGrace
+	b.afterFunc = func(d time.Duration, _ func()) func() bool {
+		if d <= 0 {
+			t.Errorf("timer delay %s", d)
+		}
+		return func() bool { return true }
+	}
+	b.start()
+}

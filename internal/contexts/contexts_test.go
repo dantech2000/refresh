@@ -455,3 +455,19 @@ func TestRemove(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+func TestStoreRefusesTrailingDocuments(t *testing.T) {
+	s := Store{Path: filepath.Join(t.TempDir(), "context.yaml")}
+	if err := os.WriteFile(s.Path, []byte("current: a\n---\ncurrent: b\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Load(); err == nil {
+		t.Fatal("a subsequent save could discard a document")
+	}
+}
+func TestReselectClearsMissingPrevious(t *testing.T) {
+	f := File{Current: "a", Previous: "missing", Contexts: map[string]Context{"a": {Cluster: "a"}}}
+	if err := f.Use("a"); err != nil || f.Previous != "" {
+		t.Fatalf("previous %q, error %v", f.Previous, err)
+	}
+}

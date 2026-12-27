@@ -183,11 +183,18 @@ func (cp *ClusterPlan) busyFailure(res Resource, status, version, inFlight strin
 // alone, and its failure names the type of the update in flight. It is
 // the one place for a target that turned busy after the plan, for every
 // standalone change.
-func (r *runner) busyTarget(cp *ClusterPlan, res StepResult, c *awsx.Clients, resource Resource, status string) StepResult {
+func (r *runner) busyTarget(cp *ClusterPlan, res StepResult, c *awsx.Clients, resource Resource, fresh settledResource) StepResult {
+	status := fresh.Status
 	res.Status = StepBusy
 	var note string
 	res.InFlight, note = lookupInFlight(r.readCtx, c, resource, status)
-	_, version := cp.targetStatus(resource)
+	if err := r.readCtx.Err(); err != nil {
+		return r.unsent(cp, res, err)
+	}
+	version := ""
+	if resource.Kind == StepAddon {
+		version = fresh.Version
+	}
 	f := cp.busyFailure(resource, status, version, note)
 	res.Failure = &f
 	return res
@@ -265,7 +272,7 @@ type inFlight struct {
 func inFlightOf(u *ekstypes.Update) inFlight {
 	in := inFlight{ID: aws.ToString(u.Id), Type: string(u.Type), CreatedAt: aws.ToTime(u.CreatedAt)}
 	for _, p := range u.Params {
-		if p.Type == ekstypes.UpdateParamTypeVersion {
+		if p.Type == ekstypes.UpdateParamTypeVersion || p.Type == ekstypes.UpdateParamTypeAddonVersion {
 			in.Version = aws.ToString(p.Value)
 		}
 	}
@@ -313,7 +320,7 @@ func inFlightUpdate(ctx context.Context, c *awsx.Clients, r Resource) (inFlight,
 		switch {
 		case err != nil:
 			return described{err: err}
-		case out.Update == nil:
+		case !awsx.MatchesUpdate(id, out.Update):
 			return described{err: fmt.Errorf("EKS returned no update for %s", id)}
 		case out.Update.Status != ekstypes.UpdateStatusInProgress:
 			return described{}

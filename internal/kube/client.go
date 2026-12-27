@@ -47,7 +47,8 @@ type Options struct {
 	Context string
 	// InClusterName is $REFRESH_IN_CLUSTER_NAME. The command reads the
 	// environment; this package does not.
-	InClusterName string
+	InClusterName     string
+	InClusterEndpoint string
 	// RequestTimeout bounds each request. Zero means 30 seconds.
 	RequestTimeout time.Duration
 	// InClusterConfig returns the config of the pod that refresh runs in.
@@ -125,7 +126,7 @@ type MismatchError struct {
 func (e *MismatchError) Error() string {
 	switch {
 	case e.InCluster:
-		return fmt.Sprintf("the in-cluster config (server %s) is not known to be EKS cluster %s; set REFRESH_IN_CLUSTER_NAME=%s if this pod runs in it",
+		return fmt.Sprintf("the in-cluster config (server %s) is not known to be EKS cluster %s; set REFRESH_IN_CLUSTER_NAME=%s and REFRESH_IN_CLUSTER_ENDPOINT to the EKS endpoint if this pod runs in it",
 			e.Server, e.Target.Name, e.Target.Name)
 	case e.Target.Endpoint == "":
 		return fmt.Sprintf("no kubeconfig context can be matched to EKS cluster %s: the cluster has no API endpoint", e.Target.Name)
@@ -165,7 +166,7 @@ const (
 //  2. The kubeconfig context whose server matches the endpoint of the
 //     target: the current context first, then the others by name.
 //  3. With no kubeconfig file, the in-cluster config, when its host
-//     matches the endpoint or Options.InClusterName is the target.
+//     matches the endpoint or both configured name and endpoint match.
 //
 // Anything else is a *MismatchError.
 func Connect(target Target, opts Options) (*Client, error) {
@@ -268,7 +269,9 @@ func fromKubeconfig(path, source string, target Target, named string) (*rest.Con
 		return nil, Selection{}, fmt.Errorf("loading kubeconfig %s: %w", path, err)
 	}
 	build := func(name string) (*rest.Config, error) {
-		cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: name}).ClientConfig()
+		// Build from the same snapshot that selected the endpoint. A rewrite
+		// of the file between matching and construction must not redirect a client.
+		cfg, err := clientcmd.NewNonInteractiveClientConfig(raw, name, &clientcmd.ConfigOverrides{}, rules).ClientConfig()
 		if err != nil {
 			return nil, fmt.Errorf("loading kubeconfig %s (context %q): %w", path, name, err)
 		}
@@ -322,7 +325,7 @@ func inCluster(target Target, opts Options) (*rest.Config, Selection, error) {
 		return nil, Selection{}, fmt.Errorf("%w: %w", ErrNoConfig, err)
 	}
 	sel := Selection{Source: SourceInCluster, Server: cfg.Host}
-	if SameEndpoint(cfg.Host, target.Endpoint) || (target.Name != "" && strings.TrimSpace(opts.InClusterName) == target.Name) {
+	if SameEndpoint(cfg.Host, target.Endpoint) || (target.Name != "" && strings.TrimSpace(opts.InClusterName) == target.Name && SameEndpoint(opts.InClusterEndpoint, target.Endpoint)) {
 		return cfg, sel, nil
 	}
 	return nil, sel, &MismatchError{Target: target, Server: cfg.Host, InCluster: true}

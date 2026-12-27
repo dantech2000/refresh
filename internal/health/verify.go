@@ -108,18 +108,28 @@ func pinnedNode(pod *corev1.Pod) string {
 	if a == nil || a.NodeAffinity == nil || a.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution == nil {
 		return ""
 	}
+	// Selector terms are alternatives. Every alternative must pin the same node.
+	var pinned string
 	for _, term := range a.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms {
+		var name string
 		for _, f := range term.MatchFields {
 			if f.Key == "metadata.name" && f.Operator == corev1.NodeSelectorOpIn && len(f.Values) == 1 {
-				return f.Values[0]
+				name = f.Values[0]
+				break
 			}
 		}
+		if name == "" || (pinned != "" && pinned != name) {
+			return ""
+		}
+		pinned = name
 	}
-	return ""
+	return pinned
 }
 
 // WaitOptions bound the wait of the NodesReady check.
 type WaitOptions struct {
+	// AlreadyRunning names rolls whose baseline may already include replacements.
+	AlreadyRunning []string
 	// Interval is how often to list the nodes again: --poll-interval.
 	Interval time.Duration
 	// Deadline is the remaining --wait-timeout. Zero means none.
@@ -230,10 +240,17 @@ func runNodesReady(ctx context.Context, in *Input, nodegroups []string, base Bas
 	}
 	for {
 		newNodes, notReady := newNodeState(list, nodegroups, base)
+		last := wait.Interval <= 0 || !now().Add(wait.Interval).Before(bound)
 		if len(notReady) == 0 {
-			return Result{Outcome: Pass, Message: fmt.Sprintf("%s ready", plural(newNodes, "new node"))}
-		}
-		if wait.Interval <= 0 || !now().Add(wait.Interval).Before(bound) {
+			capacity := rollCapacity(ctx, in, list, nodegroups, base, wait.AlreadyRunning, last)
+			if capacity.Outcome != Pass {
+				if last || capacity.Outcome == Unreadable {
+					return capacity
+				}
+			} else {
+				return Result{Outcome: Pass, Message: fmt.Sprintf("%s ready", plural(newNodes, "new node"))}
+			}
+		} else if last {
 			return Result{
 				Outcome: Fail, Findings: notReady,
 				Message: fmt.Sprintf("%d of %s not ready after the roll: %s", len(notReady), plural(newNodes, "new node"), strings.Join(notReady, ", ")),
@@ -242,7 +259,9 @@ func runNodesReady(ctx context.Context, in *Input, nodegroups []string, base Bas
 		select {
 		case <-after(wait.Interval):
 		case <-ctx.Done():
-			f := fleet.FailureFromError(apidoc.FailureCluster, cluster, ctx.Err())
+		}
+		if ctx.Err() != nil {
+			f := fleet.FailureFromError(apidoc.FailureCluster, cluster, withCause(ctx, ctx.Err()))
 			return Result{Outcome: Unreadable, Message: "the wait for the new nodes ended: " + f.Error, Failures: []apidoc.Failure{f}}
 		}
 		list, err = in.Kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
@@ -252,10 +271,48 @@ func runNodesReady(ctx context.Context, in *Input, nodegroups []string, base Bas
 	}
 }
 
+// rollCapacity checks each group separately. A replacement that vanished
+// before listing cannot count toward the desired capacity.
+func rollCapacity(ctx context.Context, in *Input, list *corev1.NodeList, names []string, base Baseline, alreadyRunning []string, last bool) Result {
+	ready := map[string]int32{}
+	for i := range list.Items {
+		node := &list.Items[i]
+		group := node.Labels[labelNodegroup]
+		if _, old := base.Nodes[fleet.NodeKey(node)]; old && !slices.Contains(alreadyRunning, group) {
+			continue
+		}
+		if node.DeletionTimestamp == nil && fleet.NodeReady(node) {
+			ready[group]++
+		}
+	}
+	for _, name := range names {
+		n, ok := collectedNodegroup(in.Snapshot, name)
+		if last && ok && n.SizesKnown && ready[name] < n.Desired && in.Clients != nil {
+			// An autoscaler may have lowered the target while we waited.
+			var fetch fleet.Fetcher
+			snap, err := fetch.Fetch(ctx, in.Clients, in.Snapshot.Cluster.Name, fleet.Need{OnlyNodegroups: []string{name}})
+			if err != nil {
+				return Result{Outcome: Unreadable, Message: "could not refresh desired capacity of " + name, Findings: []string{name}, Failures: []apidoc.Failure{fleet.FailureFromError(apidoc.FailureNodegroup, name, err)}}
+			}
+			current, found := collectedNodegroup(snap, name)
+			ok = found && current.CreatedAt.Equal(n.CreatedAt)
+			n = current
+		}
+		if !ok || !n.SizesKnown {
+			msg := "could not confirm desired capacity of " + name + " after the roll"
+			return Result{Outcome: Unreadable, Message: msg, Findings: []string{name}, Failures: []apidoc.Failure{apidoc.NewFailure(apidoc.FailureNodegroup, name, apidoc.ReasonUnknown, msg)}}
+		}
+		if ready[name] < n.Desired {
+			return Result{Outcome: Fail, Message: fmt.Sprintf("%s has %d ready nodes after the roll, expected %d", name, ready[name], n.Desired), Findings: []string{name}}
+		}
+	}
+	return Result{Outcome: Pass}
+}
+
 // nodesUnreadAfterRoll is the Unreadable result of a list of the nodes
 // that failed after the roll.
 func nodesUnreadAfterRoll(cluster string, err error) Result {
-	f := kubeFailure(cluster, "listing nodes after the roll", err)
+	f := kubeFailure(cluster, "listing nodes after the roll through Kubernetes", err)
 	return Result{Outcome: Unreadable, Message: "could not list the nodes after the roll: " + f.Error, Failures: []apidoc.Failure{f}}
 }
 
@@ -264,7 +321,7 @@ func nodesUnreadAfterRoll(cluster string, err error) Result {
 func newNodeState(list *corev1.NodeList, nodegroups []string, base Baseline) (newNodes int, notReady []string) {
 	for i := range list.Items {
 		node := &list.Items[i]
-		if _, old := base.Nodes[fleet.NodeKey(node)]; old || !slices.Contains(nodegroups, node.Labels[labelNodegroup]) {
+		if _, old := base.Nodes[fleet.NodeKey(node)]; old || node.DeletionTimestamp != nil || !slices.Contains(nodegroups, node.Labels[labelNodegroup]) {
 			continue
 		}
 		newNodes++
@@ -280,7 +337,7 @@ func newNodeState(list *corev1.NodeList, nodegroups []string, base Baseline) (ne
 // the baseline lacks. Phase Pending also covers a pod that is bound to a
 // node and pulls its images, which every pod moved by a roll goes through.
 // Such a pod is progressing, not stuck: see stuckReason.
-func runNewPendingPods(ctx context.Context, in *Input, base Baseline) Result {
+func runNewPendingPods(_ context.Context, in *Input, base Baseline) Result {
 	if !base.Taken {
 		return Result{Outcome: Skipped, Message: "no baseline of the Pending pods before the roll"}
 	}
@@ -296,14 +353,14 @@ func runNewPendingPods(ctx context.Context, in *Input, base Baseline) Result {
 	together(
 		func() { _, _ = in.reads.Nodes() },
 		func() {
-			pods, podsErr = in.Kube.CoreV1().Pods("").List(ctx, metav1.ListOptions{FieldSelector: "status.phase=Pending"})
+			pods, podsErr = in.reads.pending()
 		},
 	)
 	nodes, err := in.reads.Nodes()
 	if err != nil {
 		return nodesUnreadAfterRoll(cluster, err)
 	}
-	if err := withCause(ctx, podsErr); err != nil {
+	if err := podsErr; err != nil {
 		f := kubeFailure(cluster, "listing Pending pods after the roll", err)
 		return Result{Outcome: Unreadable, Message: "could not list the Pending pods after the roll: " + f.Error, Failures: []apidoc.Failure{f}}
 	}

@@ -26,7 +26,7 @@ import (
 // that is a run without Policy.Yes and without a matching Expect whose
 // Hooks have no Ask.
 //
-// Run computes the plan, asks at most one question before the first
+// Run computes the plan, asks up to maxQuestions questions before the first
 // submit, and computes the plan again after every answer of a person: it
 // compares the two with diffPlans before it submits anything. Nothing is
 // submitted before every question is answered. An Expect that is not a
@@ -156,9 +156,9 @@ func (r *runner) emit(e Event) {
 	if r.hooks.Event == nil {
 		return
 	}
-	e.At = r.d.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	e.At = r.d.now()
 	r.hooks.Event(e)
 }
 
@@ -187,14 +187,18 @@ func (r *runner) newRead(limit time.Duration) {
 // question or a checkpoint holds the run, and returns the function that
 // runs them again.
 func (r *runner) holdBudgets() (release func()) {
-	r.read.pause()
+	read := r.read
+	reading := read.state == budgetRunning
+	read.pause()
 	wait := r.runWait
-	held := wait != nil && wait.running
+	held := wait != nil && wait.state == budgetRunning
 	if held {
 		wait.pause()
 	}
 	return func() {
-		r.read.start()
+		if reading {
+			read.start()
+		}
 		if held {
 			wait.start()
 		}

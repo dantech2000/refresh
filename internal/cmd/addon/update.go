@@ -102,6 +102,7 @@ refresh context. It never comes from the kubeconfig.
 	cmd.Flags().StringSliceVar(&o.skip, "skip-addon", nil, "Leave these add-ons out of --all, by exact name")
 	cmdutil.AddChangeFlags(cmd, &o.change, cmdutil.ChangeFlagOptions{Wait: change.DefaultWait(change.AddonUpdate), WaitFor: "each add-on", Poll: change.DefaultPollInterval, NoWait: true})
 	cmdutil.AddOutputFlag(cmd, &o.output, cmdutil.FormatTable, cmdutil.FormatJSON, cmdutil.FormatYAML, cmdutil.FormatPlain)
+	cmdutil.RequireFlagValues(cmd, "skip-addon", "version")
 	return cmd
 }
 

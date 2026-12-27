@@ -88,7 +88,9 @@ func ResolveCluster(f *Factory, explicit string, readOnly bool) (Target, error) 
 	if err != nil {
 		return Target{}, err
 	}
-	if ok && active.Cluster != "" {
+	// A malformed active context must not silently borrow a different
+	// cluster from kubeconfig while keeping its AWS profile.
+	if ok {
 		return checkedTarget(active.Cluster, TargetContext, fmt.Sprintf("the active context %q", ctxName))
 	}
 	if readOnly {

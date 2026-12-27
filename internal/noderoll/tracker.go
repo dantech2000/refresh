@@ -44,8 +44,8 @@ const trackerEventCapacity = 256
 type Tracker struct {
 	// prev holds the nodes of the snapshot before, by identity: a node
 	// that takes the name of one that is gone is another node.
-	prev   map[string]tracked
-	seeded bool
+	prev map[string]tracked
+
 	events []Event
 }
 
@@ -56,7 +56,7 @@ type tracked struct {
 }
 
 // NewTracker returns a Tracker with no events.
-func NewTracker() *Tracker { return &Tracker{prev: map[string]tracked{}} }
+func NewTracker() *Tracker { return &Tracker{} }
 
 // trackKey is the identity of a node view: the key of the observer, or
 // the name for a view that has none.
@@ -76,9 +76,9 @@ func (t *Tracker) Observe(s Snapshot, at time.Time) {
 	for _, n := range s.Nodes {
 		cur[trackKey(n)] = tracked{name: n.Name, phase: n.Phase}
 	}
-	if !t.seeded {
+	if t.prev == nil {
 		t.prev = cur
-		t.seeded = true
+
 		return
 	}
 	// A node that is gone, by name: the order of a map is random. They

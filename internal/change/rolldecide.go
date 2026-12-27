@@ -80,6 +80,8 @@ func redecideRoll(fromRelease string, fresh settledResource) (d rollDecision, ch
 	switch {
 	case fresh.AMIType == apidoc.AMITypeCustom:
 		return rollDecision{Action: Manual, Reason: CustomAMI}, true
+	case !(fleet.Nodegroup{AMIType: fresh.AMIType}).KnownAMIType():
+		return rollDecision{Action: Skip, Reason: AMITypeUnknown}, true
 	case fresh.Release != fromRelease:
 		return rollDecision{Action: Skip, Reason: AlreadyLatest}, true
 	}

@@ -3,9 +3,11 @@ package cmdutil
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // ChangeFlags are the values of the flags that every changing command
@@ -65,4 +67,24 @@ func (f *ChangeFlags) Validate() error {
 		return errors.New("--skip-health-check and --require-healthy cannot be used together: one skips the checks that the other requires")
 	}
 	return nil
+}
+
+// RequireFlagValues validates every occurrence before pflag can turn an
+// explicit empty CSV list into an omitted selection.
+func RequireFlagValues(cmd *cobra.Command, names ...string) {
+	for _, name := range names {
+		flag := cmd.Flags().Lookup(name)
+		flag.Value = requiredValue{flag.Value}
+	}
+}
+
+type requiredValue struct{ pflag.Value }
+
+func (v requiredValue) Set(raw string) error {
+	for part := range strings.SplitSeq(raw, ",") {
+		if strings.TrimSpace(strings.Trim(part, `"`)) == "" {
+			return errors.New("expected a non-empty value")
+		}
+	}
+	return v.Value.Set(raw)
 }

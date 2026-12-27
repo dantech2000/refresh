@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 )
@@ -148,6 +149,14 @@ func collect(ctx context.Context, client *http.Client, url string, targets []Tar
 			warnings = append(warnings, fmt.Sprintf("release notes unavailable for nodegroup %s: no release notes source for AMI type %q", t.Nodegroup, t.AMIType))
 		}
 	}
+	for i, line := range lines {
+		lines[i] = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, line)
+	}
 	return lines, warnings
 }
 
@@ -277,6 +286,9 @@ func fetchEKSAMIReleases(ctx context.Context, client *http.Client, url string) (
 			continue
 		}
 		releases = append(releases, amiRelease{tag: r.TagName, date: date, highlights: summarizeReleaseBody(r.Body)})
+	}
+	if len(releases) == 0 {
+		return nil, errors.New("no dated AMI releases were returned")
 	}
 	return releases, nil
 }

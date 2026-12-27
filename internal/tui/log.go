@@ -45,27 +45,18 @@ func (m Model) changeLog(c state.Change, w, h int) Block {
 	return out.fit(w, h)
 }
 
-// freeze is where space held the log: the lifecycle entries up to seq,
-// and the node events up to at.
+// A frozen log owns its displayed lines. Retention cuts and delayed node
+// events with old timestamps cannot change what was on screen.
 type freeze struct {
-	seq uint64
-	at  time.Time
+	id    state.ChangeID
+	seq   uint64
+	lines []logLine
 }
 
-// freezeLog holds the log of c as it is on screen now. The sequence
-// number is the one of the last entry the state has, which can be above
-// LastSeq of the view; the time is the clock of the screen, or the
-// newest line when that is later.
 func (m Model) freezeLog(c state.Change) freeze {
-	f := freeze{at: m.now}
+	f := freeze{id: c.ID, lines: slices.Collect(m.newestLines(c))}
 	if n := len(c.Log); n > 0 {
 		f.seq = c.Log[n-1].Seq
-	}
-	for l := range m.newestLines(c) {
-		if l.at.After(f.at) {
-			f.at = l.at
-		}
-		break
 	}
 	return f
 }
@@ -119,13 +110,18 @@ func (h *logHistory) update(c state.Change) []logLine {
 // as soon as the pane fills, even when showing only warnings.
 func (m Model) newestLines(c state.Change) iter.Seq[logLine] {
 	return func(yield func(logLine) bool) {
+		if m.frozen != nil && m.frozen.id == c.ID {
+			for _, line := range m.frozen.lines {
+				if !yield(line) {
+					return
+				}
+			}
+			return
+		}
 		history := m.history.update(c)
 		var nodes []logLine
 		for _, events := range c.Nodes {
 			for _, e := range events {
-				if m.frozen != nil && e.At.After(m.frozen.at) {
-					continue
-				}
 				s, text := nodeEventText(e.Kind)
 				nodes = append(nodes, logLine{at: e.At, status: s, text: e.Node + " " + text})
 			}
@@ -133,10 +129,6 @@ func (m Model) newestLines(c state.Change) iter.Seq[logLine] {
 		slices.SortStableFunc(nodes, compareLogTime)
 		for len(nodes)+len(history) > 0 {
 			i, j := len(history)-1, len(nodes)-1
-			if i >= 0 && m.frozen != nil && history[i].seq > m.frozen.seq {
-				history = history[:i]
-				continue
-			}
 			if j >= 0 && (i < 0 || !nodes[j].at.Before(history[i].at)) {
 				if !yield(nodes[j]) {
 					return

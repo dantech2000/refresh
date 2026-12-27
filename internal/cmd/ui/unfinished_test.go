@@ -43,13 +43,17 @@ func TestSayUnfinished(t *testing.T) {
 			"2 changes still running in EKS; the UI no longer follows them:\n  roll of prod (us-east-1): update 8f2c1a9e\n  upgrade of staging (eu-west-1) (started elsewhere)\n",
 		},
 		{
+			"one response lost in a batch",
+			[]state.Change{{View: change.View{Kind: change.NodegroupUpdate, Target: prod, State: change.Running, Steps: []change.StepResult{{Ref: roll, Status: change.StepStarted, UpdateID: "id"}, {Ref: api, Status: change.StepInProgress}}}}},
+			"1 change still running in EKS; the UI no longer follows it:\n  roll of prod (us-east-1): update id\n1 change of this UI stopped with it:\n  roll of prod (us-east-1): start unconfirmed, check EKS before retrying: nodegroup api\n",
+		}, {
 			"an upgrade paused between phases",
 			[]state.Change{{View: change.View{Kind: change.ClusterUpgrade, Target: prod, State: change.Paused, Steps: []change.StepResult{
 				{Ref: cp, Status: change.StepSucceeded, UpdateID: "cp-1", FinishedAt: time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)},
 				{Ref: api, Status: change.StepNotAttempted},
 				{Ref: web, Status: change.StepNotAttempted},
 			}}, Command: upgradeCmd}},
-			"1 change of this UI stopped with it:\n  upgrade of prod (us-east-1): did not start nodegroup api, nodegroup web\n    the same change from the command line: " + upgradeCmd + "\n",
+			"1 change of this UI stopped with it:\n  upgrade of prod (us-east-1): start unconfirmed, check EKS before retrying: nodegroup api, nodegroup web\n    the same change from the command line: " + upgradeCmd + "\n",
 		},
 		{
 			"an upgrade with the control plane in flight",
@@ -58,12 +62,12 @@ func TestSayUnfinished(t *testing.T) {
 				{Ref: api, Status: change.StepNotAttempted},
 			}}, Command: upgradeCmd}},
 			"1 change still running in EKS; the UI no longer follows it:\n  upgrade of prod (us-east-1): update cp-1\n" +
-				"1 change of this UI stopped with it:\n  upgrade of prod (us-east-1): did not start nodegroup api\n    the same change from the command line: " + upgradeCmd + "\n",
+				"1 change of this UI stopped with it:\n  upgrade of prod (us-east-1): start unconfirmed, check EKS before retrying: nodegroup api\n    the same change from the command line: " + upgradeCmd + "\n",
 		},
 		{
 			"an add-on update that asks before anything",
 			[]state.Change{{View: change.View{Kind: change.AddonUpdate, Target: prod, State: change.Asking}, Command: "refresh addon update --all -c prod"}},
-			"1 change of this UI stopped with it:\n  add-on update of prod (us-east-1): nothing was started\n    the same change from the command line: refresh addon update --all -c prod\n",
+			"1 change of this UI stopped with it:\n  add-on update of prod (us-east-1): no start confirmed, check EKS before retrying\n    the same change from the command line: refresh addon update --all -c prod\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

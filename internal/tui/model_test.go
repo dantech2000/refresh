@@ -488,6 +488,11 @@ func TestKeysDoNothingOnTheResizeScreen(t *testing.T) {
 	}
 	h.update(big)
 	h.keys("y")
+	if len(h.b.calls) > 0 {
+		t.Fatal("answered immediately after resize")
+	}
+	h.tick(now.Add(2 * answerDelay))
+	h.keys("y")
 	if want := []string{"answer 5 3 true"}; !slices.Equal(h.b.calls, want) {
 		t.Fatalf("y at full size: calls %v, want %v", h.b.calls, want)
 	}

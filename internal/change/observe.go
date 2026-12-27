@@ -102,12 +102,15 @@ func (r *runner) watchScaling(ctx context.Context, c awsx.PollClients, groups []
 	if len(groups) == 0 {
 		return
 	}
-	seen := map[string]bool{}
+	seen := map[scalingFailure]bool{}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticks:
+		case _, open := <-ticks:
+			if !open || ctx.Err() != nil {
+				return
+			}
 		}
 		failures, err := scalingFailures(ctx, c, groups, since)
 		switch {
@@ -119,8 +122,14 @@ func (r *runner) watchScaling(ctx context.Context, c awsx.PollClients, groups []
 			continue
 		}
 		for _, f := range failures {
-			if !seen[f.id] {
-				seen[f.id] = true
+			// Without an activity ID the group, time and message together
+			// identify a failure. An ID takes precedence over changing text.
+			key := f
+			if f.id != "" {
+				key = scalingFailure{id: f.id, group: f.group}
+			}
+			if !seen[key] {
+				seen[key] = true
 				r.notice("Auto Scaling group " + f.group + ": " + f.message)
 			}
 		}
@@ -210,15 +219,15 @@ func observeNodes(ctx context.Context, d Deps, emit func(Event), kube kubernetes
 	if tick == nil {
 		tick = time.After
 	}
-	pause := watchedSnapshotInterval
-	if !obs.Watching() {
-		pause = min(max(poll, time.Second), listedSnapshotInterval)
-	}
+	listedPause := min(max(poll, time.Second), listedSnapshotInterval)
 	tracker := noderoll.NewTracker()
 	failed := 0
 	for {
 		snap, err := obs.Snapshot(ctx)
-		wait := pause
+		wait := listedPause
+		if obs.Watching() {
+			wait = watchedSnapshotInterval
+		}
 		switch {
 		case ctx.Err() != nil:
 			return
@@ -230,6 +239,9 @@ func observeNodes(ctx context.Context, d Deps, emit func(Event), kube kubernetes
 				wait = lostSnapshotInterval
 			}
 		default:
+			if failed >= maxSnapshotErrors {
+				notice("node view restored for nodegroup " + name)
+			}
 			failed = 0
 			tracker.Observe(snap, d.now())
 			view := NodeView{Nodegroup: name, Snapshot: snap, Recent: tracker.Recent(0), Watching: obs.Watching(), StartedAt: startedAt}
@@ -238,7 +250,10 @@ func observeNodes(ctx context.Context, d Deps, emit func(Event), kube kubernetes
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick(wait):
+		case _, open := <-tick(wait):
+			if !open {
+				return
+			}
 		}
 	}
 }

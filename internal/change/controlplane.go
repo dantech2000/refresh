@@ -31,7 +31,7 @@ import (
 //     and for a rollback the timeout of the request.
 //  6. The wait for the update, the wait for ACTIVE, and the version by
 //     direction.
-func (r *runner) runControlPlane(cp *ClusterPlan, s Step, snap *fleet.Snapshot) StepResult {
+func (r *runner) runControlPlane(cp *ClusterPlan, s Step, snap *fleet.Snapshot, approved Action) StepResult {
 	res := StepResult{Ref: s.Ref}
 	kind := r.req.kind()
 	clients, poll := r.d.AWS.Clients(cp.Region), r.d.AWS.PollClients(cp.Region)
@@ -63,6 +63,22 @@ func (r *runner) runControlPlane(cp *ClusterPlan, s Step, snap *fleet.Snapshot) 
 		// From here the step is its own request, which has not started.
 		res.Attached, res.StartedAt = false, time.Time{}
 	}
+	// Consent to wait does not authorize a new request, even when the
+	// attachment ended between the question and the first fresh read.
+	if approved == Attach && !r.common.Policy.Yes {
+		q := Question{Kind: PlanChanged, Step: s.Ref, Text: fmt.Sprintf("The existing update did not reach %s. Start a new control-plane update of %s to %s?", s.To, cp.Cluster, s.To)}
+		if r.hooks.Ask == nil {
+			return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, unanswered(q.Kind))
+		}
+		a, _ := r.askDuringRun(q)
+		if a != answeredYes {
+			if a == askInterrupted {
+				r.endAtHook("the question about " + stepName(s.Ref))
+			}
+			res.Status = StepNotAttempted
+			return res
+		}
+	}
 	// The request of the run, with the force of the request.
 	s.Force = ownedForce(r.req, StepControlPlane)
 	if out, ok := r.guardSubmit(cp, s, res); !ok {
@@ -70,17 +86,10 @@ func (r *runner) runControlPlane(cp *ClusterPlan, s Step, snap *fleet.Snapshot) 
 	}
 	res.StartedAt = r.d.now()
 	id, err := r.submitControlPlane(clients, cp.Target, s)
-	switch {
-	case err != nil:
-		return r.unanswered(cp, res, err)
-	case id == "":
-		res.Status = StepInProgress
-		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonNotMonitored, "EKS accepted the update of the control plane of "+cp.Cluster+" and returned no update ID; it cannot be followed, and it may still be running")
+	res, ok := r.submitted(cp, res, id, err)
+	if !ok {
 		return res
 	}
-	// The update is accepted, and from here it is always followed: the
-	// wait has its own budget, and records an interrupt or a deadline.
-	res.Status, res.UpdateID = StepStarted, id
 	r.reportStep(res)
 	ctx, wait := r.waitBudget()
 	r.read.pause()
@@ -191,7 +200,11 @@ func (r *runner) attachControlPlane(cp *ClusterPlan, res StepResult, s Step, cli
 		res.Status, res.FinishedAt = StepSucceeded, r.d.now()
 		return res, true
 	}
-	r.notice(fmt.Sprintf("the control-plane update that was already running did not reach %s (the cluster is %s at %s); starting a new one", s.To, settled.Status, orUnknown(settled.Version)))
+	msg := fmt.Sprintf("the control-plane update that was already running did not reach %s (the cluster is %s at %s)", s.To, settled.Status, orUnknown(settled.Version))
+	if r.common.Policy.Yes {
+		msg += "; starting a new one"
+	}
+	r.notice(msg)
 	// The step now sends its own request, under a new read budget.
 	r.newRead(r.common.Limits.Read)
 	res.UpdateID = ""

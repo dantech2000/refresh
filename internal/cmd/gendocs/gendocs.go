@@ -106,10 +106,21 @@ func (o *options) run(root *cobra.Command) error {
 			return err
 		}
 		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
 		for _, e := range entries {
+			path := filepath.Join(dir, e.Name())
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, append(body, pageMarker(ext)...), 0o600); err != nil {
+				return err
+			}
 			pages = append(pages, e.Name())
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("writing %s to %s: %w", what, o.out, err)
@@ -119,6 +130,13 @@ func (o *options) run(root *cobra.Command) error {
 	}
 	_, err = fmt.Fprintf(o.ios.Out, "Generated %s in %s\n", what, o.out)
 	return err
+}
+
+func pageMarker(ext string) string {
+	if ext == ".md" {
+		return "\n<!-- refresh gen-docs -->\n"
+	}
+	return "\n.\\\" refresh gen-docs\n"
 }
 
 // removeStalePages deletes the pages in dir that this run did not write:
@@ -139,6 +157,13 @@ func removeStalePages(dir, root, sep, ext string, pages []string) error {
 		}
 		page := name == root+ext || (strings.HasPrefix(name, root+sep) && strings.HasSuffix(name, ext))
 		if !page {
+			continue
+		}
+		body, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		if !strings.HasSuffix(string(body), pageMarker(ext)) {
 			continue
 		}
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {

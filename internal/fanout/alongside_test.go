@@ -61,3 +61,20 @@ func TestRunAlongside_NilObserver(t *testing.T) {
 		t.Fatalf("err = %v, calls = %d; want nil, 1", err, calls)
 	}
 }
+
+func TestRunAlongsideJoinsOnPanic(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	defer func() {
+		if got := recover(); got != "wait failed" {
+			t.Fatalf("panic = %v", got)
+		}
+		select {
+		case <-done:
+		default:
+			t.Error("observer still running during recovery")
+		}
+	}()
+	_ = RunAlongside(ctx, func(ctx context.Context) { <-ctx.Done(); close(done) }, func(context.Context) error { panic("wait failed") })
+}

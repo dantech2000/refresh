@@ -28,8 +28,8 @@ func (b *Live) doSweep(fetcher *fleet.Fetcher) {
 	started := b.opts.Now()
 	b.mu.Lock()
 	b.sweep = state.Sweep{Regions: len(b.opts.Regions.Names), StartedAt: started, Count: b.sweep.Count}
+	b.bumpLocked()
 	b.mu.Unlock()
-	b.bump()
 
 	ctx, cancel := b.withTimeout()
 	defer cancel()
@@ -41,8 +41,8 @@ func (b *Live) doSweep(fetcher *fleet.Fetcher) {
 	}
 	b.mu.Lock()
 	b.finish(res, sweepErr)
+	b.bumpLocked()
 	b.mu.Unlock()
-	b.bump()
 }
 
 // regionDone takes the snapshots of one region of the sweep in progress
@@ -54,11 +54,38 @@ func (b *Live) regionDone(region string, snaps []*fleet.Snapshot) {
 		rows = append(rows, row(snap))
 	}
 	b.mu.Lock()
+	// A report belongs to one incarnation and version of a cluster.
+	current := make(map[state.Key]state.Cluster, len(rows))
+	for _, c := range rows {
+		current[c.Key] = c
+	}
+	for _, old := range b.rowsByRegion[region] {
+		if next, ok := current[old.Key]; !ok || changedCluster(old, next) {
+			b.invalidateLocked(old.Key)
+		}
+	}
 	b.rowsByRegion[region] = rows
 	b.sweep.Answered = append(slices.Clone(b.sweep.Answered), region)
 	b.rebuildRows()
+	b.bumpLocked()
 	b.mu.Unlock()
-	b.bump()
+}
+
+// A replacement with the same name must not inherit consent or readiness.
+func (b *Live) invalidateLocked(key state.Key) {
+	delete(b.readiness, key)
+	if key == b.reviewTarget {
+		b.nextProposal++
+		b.proposal = nil
+		b.reviewTarget = state.Key{}
+	}
+}
+
+func changedCluster(old, next state.Cluster) bool {
+	if old.Version != next.Version {
+		return true
+	}
+	return old.Snapshot != nil && next.Snapshot != nil && !old.Snapshot.Cluster.CreatedAt.Equal(next.Snapshot.Cluster.CreatedAt)
 }
 
 // rebuildRows replaces the fleet in region and cluster name order.
@@ -97,6 +124,15 @@ func (b *Live) explain(ctx context.Context, res *fleet.SweepResult) error {
 // their rows, and the feed gets the lines of what changed. The caller
 // holds b.mu.
 func (b *Live) finish(res *fleet.SweepResult, sweepErr error) {
+	if b.reviewTarget != (state.Key{}) && !slices.Contains(res.Answered, string(b.reviewTarget.Region)) {
+		b.invalidateLocked(b.reviewTarget)
+	}
+	for key := range b.readiness {
+		if !slices.Contains(res.Answered, string(key.Region)) {
+			b.invalidateLocked(key)
+			b.publishedRows = nil
+		}
+	}
 	for _, f := range res.Failures {
 		delete(b.rowsByRegion, f.Name)
 	}
@@ -126,7 +162,15 @@ func (b *Live) finish(res *fleet.SweepResult, sweepErr error) {
 	} else {
 		b.sayChanges()
 	}
-	b.previous = make(map[state.Key]summary, len(b.clusters))
+	// An unavailable region says nothing about deletions. Retain its
+	// comparison baseline until a successful list supplies new evidence.
+	next := make(map[state.Key]summary, len(b.clusters))
+	for key, old := range b.previous {
+		if !slices.Contains(res.Answered, string(key.Region)) {
+			next[key] = old
+		}
+	}
+	b.previous = next
 	for _, c := range b.clusters {
 		b.previous[c.Key] = summarize(c)
 	}
@@ -146,8 +190,8 @@ func (b *Live) refetchCluster(key state.Key) {
 		if b.ctx.Err() == nil {
 			b.mu.Lock()
 			b.say(key, view.Unknown, "read after the change failed; the next sweep reads it: "+err.Error())
+			b.bumpLocked()
 			b.mu.Unlock()
-			b.bump()
 		}
 		return
 	}
@@ -156,13 +200,16 @@ func (b *Live) refetchCluster(key state.Key) {
 	rows := b.rowsByRegion[string(key.Region)]
 	if i := slices.IndexFunc(rows, func(c state.Cluster) bool { return c.Key == key }); i >= 0 {
 		rows = slices.Clone(rows)
+		if changedCluster(rows[i], fresh) {
+			b.invalidateLocked(key)
+		}
 		rows[i] = fresh
 		b.rowsByRegion[string(key.Region)] = rows
 		b.rebuildRows()
 		b.previous[key] = summarize(fresh)
 	}
+	b.bumpLocked()
 	b.mu.Unlock()
-	b.bump()
 }
 
 // sayFirstSweep writes one summary of the fleet, then one line per
@@ -242,7 +289,7 @@ func (b *Live) sayChanges() {
 		}
 	}
 	for _, key := range slices.SortedFunc(maps.Keys(b.previous), compareKeys) {
-		if !seen[key] {
+		if !seen[key] && slices.Contains(b.sweep.Answered, string(key.Region)) {
 			b.say(key, view.Unknown, "no longer listed")
 		}
 	}

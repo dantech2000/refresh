@@ -505,3 +505,48 @@ func TestHandle_ElsewhereHasNoControls(t *testing.T) {
 		<-h.Done()
 	})
 }
+
+func TestHandleStopSupersedesPause(t *testing.T) {
+	h := newHandle(ClusterUpgrade, handleTarget, false, handleClock)
+	h.checkpoints = true
+	if err := h.Pause(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if v := h.View(); v.PauseRequested || !v.StopRequested || v.Controls != (Controls{}) {
+		t.Fatalf("stopped view %+v", v)
+	}
+	if !errors.Is(h.Pause(), ErrTooLate) {
+		t.Fatal("stop allowed a new pause")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := h.checkpoint(ctx, StepRef{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation lost to stop: %v", err)
+	}
+	if yes, err := h.ask(t.Context(), Question{}); yes || err != nil {
+		t.Fatalf("question after stop: %t %v", yes, err)
+	}
+}
+
+func TestHandlePlanGenerationAndVerification(t *testing.T) {
+	h := newHandle(ClusterUpgrade, handleTarget, false, handleClock)
+	plan := twoPhasePlan()
+	step := plan.Clusters[0].Phases[0].Steps[0].Ref
+	h.event(Event{Kind: PlanReady, Plan: plan})
+	h.event(Event{Kind: UpdatePolled, Step: step, Update: &UpdateProgress{Status: "old"}})
+	h.event(Event{Kind: PlanReady, Plan: plan})
+	if len(h.View().Progress) != 0 {
+		t.Fatal("progress carried across plans")
+	}
+	h.event(Event{Kind: StepChanged, Result: &StepResult{Ref: step, Status: StepSucceeded, VerifyIssue: "wrong version"}})
+	h.event(Event{Kind: PhaseEnded, Phase: step.Phase})
+	if h.View().Phases[0].Status != PhaseFailed {
+		t.Fatal("verification issue shown as done")
+	}
+	if len(h.Events(^uint64(0))) != 0 {
+		t.Fatal("future cursor replayed old events")
+	}
+}

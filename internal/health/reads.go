@@ -31,6 +31,7 @@ type reads struct {
 	ctx context.Context //nolint:containedctx // the context of the run, for reads that start inside a check
 	in  *Input
 
+	pending     func() (*corev1.PodList, error)
 	nodes       func() (*corev1.NodeList, error)
 	pdbs        func() (*policyv1.PodDisruptionBudgetList, error)
 	deployments func() (*appsv1.DeploymentList, error)
@@ -54,6 +55,9 @@ type reads struct {
 
 func newReads(ctx context.Context, in *Input) *reads {
 	r := &reads{ctx: ctx, in: in, pods: map[string]func() (*corev1.PodList, error){}}
+	r.pending = once(r, func() (*corev1.PodList, error) {
+		return in.Kube.CoreV1().Pods("").List(ctx, metav1.ListOptions{FieldSelector: "status.phase=Pending"})
+	})
 	r.nodes = once(r, func() (*corev1.NodeList, error) {
 		return in.Kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 	})

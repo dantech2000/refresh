@@ -88,6 +88,11 @@ func (m *Model) quit() tea.Cmd {
 			own = append(own, c)
 		}
 	}
+	if len(own) == 0 && m.focusAfter != 0 {
+		m.say(view.Warn, "a started change is awaiting its first update. Press q again to quit or any other key to stay")
+		m.quitWarning = m.notice
+		return nil
+	}
 	if len(own) == 0 {
 		return tea.Quit
 	}
@@ -210,7 +215,7 @@ func changeBindings() []binding {
 	}
 	paused := func(m Model) bool {
 		c, ok := m.change()
-		return ok && on(m) && c.State == change.Paused && c.Controls.Pause
+		return ok && on(m) && (c.State == change.Paused || c.PauseRequested) && c.Controls.Pause
 	}
 	several := func(m Model) bool { return on(m) && len(m.st.Changes) > 1 }
 	// call steers the change on screen in a command, off the UI loop. A
@@ -315,14 +320,14 @@ func (m Model) key(k string) (Model, tea.Cmd) {
 		return m, nil
 	}
 	var table []binding
-	switch {
-	case m.help:
+	switch m.inputMode() {
+	case showingHelp:
 		table = append([]binding{{keys: []string{"esc", "?", "q"}, do: func(m *Model) tea.Cmd { m.help = false; return nil }}}, scrollBindings()...)
-	case m.pick != nil:
+	case choosingTarget:
 		table = pickerBindings()
-	case m.confirm != nil:
+	case reviewingPlan, startingChange:
 		table = append(dialogBindings(), scrollBindings()...)
-	case m.planning != nil:
+	case awaitingPlan:
 		table = []binding{{keys: []string{"esc", "q"}, do: func(m *Model) tea.Cmd { m.cancelPlan(); return nil }}}
 	default:
 		table = append(screenBindings(), globalBindings()...)
@@ -331,6 +336,7 @@ func (m Model) key(k string) (Model, tea.Cmd) {
 		if b.matches(k) && b.active(m) {
 			cmd := b.do(&m)
 			m.clamp()
+			m.seeQuestions()
 			return m, cmd
 		}
 	}

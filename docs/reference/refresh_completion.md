@@ -53,3 +53,5 @@ refresh completion [flags]
 * [refresh completion powershell](refresh_completion_powershell.md)	 - Print the completion script for PowerShell
 * [refresh completion zsh](refresh_completion_zsh.md)	 - Print the completion script for zsh
 
+
+<!-- refresh gen-docs -->

@@ -1,6 +1,7 @@
 package change
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -48,11 +49,8 @@ var (
 	ErrNotPaused     = errors.New("the change is not paused")
 )
 
-// maxLog is how many log entries a handle keeps. Lifecycle events are few,
-// and the entries since the newest plan are kept whatever the cap says,
-// so a question and a step result are never dropped; the Auto Scaling
-// notices of a roll that waits on capacity for hours are what the cap is
-// for.
+// maxLog bounds recent entries. The newest PlanReady is also kept,
+// even when it is older than every entry in the retained window.
 const maxLog = 4096
 
 // Controls says what a front end may do with the handle now.
@@ -101,7 +99,8 @@ type View struct {
 	Target    Target
 	Elsewhere bool // from Watch: no controls, no plan of ours
 	StartedAt time.Time
-	// Plan is the last plan announced, nil before PlanReady.
+	// Plan is the last plan announced, nil before PlanReady. A finished
+	// fleet shows the final plan after each cluster was reconsidered.
 	Plan *Plan
 	// Steps has the latest result of every step of Plan, in plan order.
 	Steps  []StepResult
@@ -119,6 +118,15 @@ type View struct {
 	// how many of the oldest the cap removed.
 	LastSeq, Dropped uint64
 }
+
+// A stop supersedes a pause and cannot be withdrawn.
+type controlIntent uint8
+
+const (
+	proceed controlIntent = iota
+	holdAtCheckpoint
+	stopAtCheckpoint
+)
 
 // Handle follows and steers one run. Every method is safe for concurrent
 // use. Nothing a front end calls blocks the executor: an event is a map
@@ -151,7 +159,7 @@ type Handle struct {
 
 	question     *pendingQuestion
 	nextQuestion QuestionID
-	pause, stop  bool
+	intent       controlIntent
 	// resume is closed when a pause ends, and replaced.
 	resume chan struct{}
 	// lastCheckpoint is the checkpoint of the plan after which a stop is
@@ -296,6 +304,8 @@ func (h *Handle) adoptPlanLocked(announced *Plan) *Plan {
 	p.Clusters = slices.Clone(p.Clusters)
 	h.plan = &p
 	h.steps, h.phases = nil, nil
+	clear(h.progress)
+	h.pastLast = false
 	for i := range p.Clusters {
 		for _, ph := range p.Clusters[i].Phases {
 			h.phases = append(h.phases, PhaseState{Ref: ph.Ref, Status: PhasePending})
@@ -336,17 +346,28 @@ func (h *Handle) phaseOutcome(ref PhaseRef, skipped bool) PhaseStatus {
 	if skipped {
 		return PhaseSkipped
 	}
+	outcome := PhaseDone
 	for _, s := range h.steps {
 		if s.Ref.Phase != ref {
 			continue
 		}
+		if s.VerifyIssue != "" {
+			return PhaseFailed
+		}
 		switch s.Status {
 		case StepSucceeded, StepSkipped, StepStarted:
+		case StepInProgress:
+			// An attachment with --no-wait completed its local work.
+			if s.Failure != nil {
+				return PhaseFailed
+			}
+		case StepNotAttempted:
+			outcome = PhaseStopped
 		default:
 			return PhaseFailed
 		}
 	}
-	return PhaseDone
+	return outcome
 }
 
 func (h *Handle) phaseIndex(ref PhaseRef) int {
@@ -356,8 +377,13 @@ func (h *Handle) phaseIndex(ref PhaseRef) int {
 // lastCheckpointOf returns the checkpoint of the plan after which a stop
 // has no point left to take effect: the last work step of the last phase
 // with work when that phase runs its steps one by one, else that phase
-// itself. A plan with no work has none.
+// itself. A fleet checkpoints every cluster, even if it currently
+// has no targets. Its turn can discover new work.
 func lastCheckpointOf(p *Plan) (StepRef, bool) {
+	if p.fleet() && len(p.Clusters) > 0 {
+		last := p.Clusters[len(p.Clusters)-1].Target
+		return StepRef{Phase: PhaseRef{Target: last, Kind: PhaseRoll}}, true
+	}
 	var last StepRef
 	found := false
 	for i := range p.Clusters {
@@ -384,6 +410,14 @@ func lastCheckpointOf(p *Plan) (StepRef, bool) {
 // ask registers the question and waits for its answer, or for ctx to end.
 func (h *Handle) ask(ctx context.Context, q Question) (bool, error) {
 	h.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		h.mu.Unlock()
+		return false, err
+	}
+	if h.intent == stopAtCheckpoint {
+		h.mu.Unlock()
+		return false, nil
+	}
 	h.nextQuestion++
 	pending := &pendingQuestion{PendingQuestion: PendingQuestion{ID: h.nextQuestion, AskedAt: h.now(), Question: q}, done: make(chan struct{})}
 	h.question = pending
@@ -425,38 +459,37 @@ func (h *Handle) resolve(id QuestionID, outcome answer) error {
 // then pause, read under the one lock.
 func (h *Handle) checkpoint(ctx context.Context, next StepRef) (Checkpoint, error) {
 	h.mu.Lock()
-	if h.stop {
-		h.mu.Unlock()
-		return Checkpoint{Stop: true}, nil
+	defer h.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Checkpoint{}, err
 	}
-	if h.pause {
-		h.resume = make(chan struct{})
+	if h.intent == holdAtCheckpoint {
+		resume := make(chan struct{})
+		h.resume = resume
 		h.before, h.state = h.state, Paused
-		resume := h.resume
 		h.bumpLocked()
 		h.mu.Unlock()
 		select {
 		case <-resume:
 		case <-ctx.Done():
-			h.mu.Lock()
-			h.state = h.before
-			h.bumpLocked()
-			h.mu.Unlock()
-			return Checkpoint{}, ctx.Err()
 		}
 		h.mu.Lock()
+		h.resume = nil
 		h.state = h.before
-		if h.stop {
-			h.bumpLocked()
-			h.mu.Unlock()
-			return Checkpoint{Stop: true}, nil
+		h.bumpLocked()
+		// A new pause after Resume belongs to the next checkpoint.
+		// Cancellation and stop still take effect at this one.
+		if err := ctx.Err(); err != nil {
+			return Checkpoint{}, err
 		}
+	}
+	if h.intent == stopAtCheckpoint {
+		return Checkpoint{Stop: true}, nil
 	}
 	if h.hasLast && next == h.lastCheckpoint {
 		h.pastLast = true
 	}
 	h.bumpLocked()
-	h.mu.Unlock()
 	return Checkpoint{}, nil
 }
 
@@ -467,8 +500,19 @@ func (h *Handle) finish(res Result) {
 	h.mu.Lock()
 	h.result = &res
 	h.state = Finished
+	// A fleet replans at each turn. The target list can gain or lose
+	// rows without a second PlanReady. Publish the executed plan and
+	// rows together, leaving earlier views and log entries intact.
+	fleet := res.ended.executed && res.Plan != nil && res.Plan.fleet()
+	if fleet {
+		h.plan, h.steps = res.Plan, allSteps(res.Clusters)
+	}
 	for i := range h.phases {
 		switch h.phases[i].Status {
+		case PhaseDone, PhaseFailed, PhaseStopped:
+			if fleet {
+				h.phases[i].Status = h.phaseOutcome(h.phases[i].Ref, false)
+			}
 		case PhasePending:
 			h.phases[i].Status = PhaseStopped
 		case PhaseRunning:
@@ -494,10 +538,21 @@ func (h *Handle) bumpLocked() {
 func (h *Handle) View() View {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.viewLocked()
+}
+
+// Snapshot reads a view and its log delta from the same version.
+func (h *Handle) Snapshot(after uint64) (View, []LogEntry) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.viewLocked(), h.eventsLocked(after)
+}
+
+func (h *Handle) viewLocked() View {
 	v := View{
 		Version: h.version, State: h.state, Kind: h.kind, Target: h.target, Elsewhere: h.elsewhere, StartedAt: h.startedAt,
 		Plan: h.plan, Steps: slices.Clone(h.steps), Phases: slices.Clone(h.phases),
-		PauseRequested: h.pause, StopRequested: h.stop, Progress: maps.Clone(h.progress),
+		PauseRequested: h.intent == holdAtCheckpoint, StopRequested: h.intent == stopAtCheckpoint, Progress: maps.Clone(h.progress),
 		Result: h.result, LastSeq: h.seq, Dropped: h.dropped,
 	}
 	if h.question != nil {
@@ -509,7 +564,7 @@ func (h *Handle) View() View {
 }
 
 func (h *Handle) controlsLocked() Controls {
-	steer := !h.elsewhere && h.checkpoints && !h.pastLast && h.state != Finished
+	steer := h.checkpointableLocked() == nil
 	return Controls{Answer: h.question != nil && !h.elsewhere, Pause: steer, Stop: steer}
 }
 
@@ -528,10 +583,17 @@ func (h *Handle) Changed() <-chan struct{} {
 func (h *Handle) Events(after uint64) []LogEntry {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.eventsLocked(after)
+}
+
+func (h *Handle) eventsLocked(after uint64) []LogEntry {
+	if after >= h.seq {
+		return nil
+	}
 	i, _ := slices.BinarySearchFunc(h.log, after+1, func(e LogEntry, seq uint64) int {
-		return int(e.Seq) - int(seq) //nolint:gosec // sequence numbers fit
+		return cmp.Compare(e.Seq, seq)
 	})
-	return h.log[i:]
+	return h.log[i:len(h.log):len(h.log)]
 }
 
 // Answer answers the open question. Exactly one answer wins; any other
@@ -556,7 +618,7 @@ func (h *Handle) Pause() error {
 	if err := h.checkpointableLocked(); err != nil {
 		return err
 	}
-	h.pause = true
+	h.intent = holdAtCheckpoint
 	h.bumpLocked()
 	return nil
 }
@@ -569,10 +631,10 @@ func (h *Handle) Resume() error {
 	if err := h.steerableLocked(); err != nil {
 		return err
 	}
-	if !h.pause {
+	if h.intent != holdAtCheckpoint {
 		return ErrNotPaused
 	}
-	h.pause = false
+	h.intent = proceed
 	h.resumeLocked()
 	h.bumpLocked()
 	return nil
@@ -598,7 +660,7 @@ func (h *Handle) Stop() error {
 	if err := h.checkpointableLocked(); err != nil {
 		return err
 	}
-	h.stop = true
+	h.intent = stopAtCheckpoint
 	h.resumeLocked()
 	if q := h.question; q != nil {
 		_ = h.resolve(q.ID, answeredNo)
@@ -624,7 +686,7 @@ func (h *Handle) checkpointableLocked() error {
 	if err := h.steerableLocked(); err != nil {
 		return err
 	}
-	if !h.checkpoints || h.pastLast {
+	if !h.checkpoints || h.pastLast || h.intent == stopAtCheckpoint {
 		return ErrTooLate
 	}
 	return nil

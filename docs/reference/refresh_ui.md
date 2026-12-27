@@ -74,3 +74,5 @@ refresh ui [flags]
 
 * [refresh](refresh.md)	 - EKS upgrade companion: status, readiness, patch, upgrade
 
+
+<!-- refresh gen-docs -->

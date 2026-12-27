@@ -223,21 +223,27 @@ func TestGenDocs_RemovesStalePages(t *testing.T) {
 		{
 			name:  "markdown",
 			stale: []string{"refresh_removed.md", "refresh_cluster_removed.md"},
-			kept:  []string{"schemas.md", "handwritten.md", "refresh_removed.txt", "refreshing.md"},
+			kept:  []string{"refresh_custom.md", "schemas.md", "handwritten.md", "refresh_removed.txt", "refreshing.md"},
 			page:  "refresh_cluster_list.md",
 		},
 		{
 			name:  "man",
 			args:  []string{"--format", "man"},
 			stale: []string{"refresh-removed.1"},
-			kept:  []string{"other.1", "refresh_removed.md"},
+			kept:  []string{"refresh-custom.1", "other.1", "refresh_removed.md"},
 			page:  "refresh-cluster-list.1",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			for _, name := range append(append([]string{tt.page}, tt.stale...), tt.kept...) {
+			previous := generate(t, t.TempDir(), tt.args...)
+			for _, name := range tt.stale {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(previous[tt.page]), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, name := range append([]string{tt.page}, tt.kept...) {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte("old"), 0o600); err != nil {
 					t.Fatal(err)
 				}

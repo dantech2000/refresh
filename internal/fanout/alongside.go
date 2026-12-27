@@ -22,8 +22,6 @@ func RunAlongside(ctx context.Context, observe func(context.Context), wait func(
 	obsCtx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { observe(obsCtx) })
-	err := wait(ctx)
-	cancel()
-	wg.Wait()
-	return err
+	defer func() { cancel(); wg.Wait() }()
+	return wait(ctx)
 }

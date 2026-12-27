@@ -212,15 +212,59 @@ func evaluateControlPlane(m controlPlaneMetrics, limitGB float64) Result {
 
 // metricData reads every page of one GetMetricData call.
 func metricData(ctx context.Context, cw *cloudwatch.Client, in *cloudwatch.GetMetricDataInput) ([]cwtypes.MetricDataResult, error) {
-	return awsx.ListAll(ctx,
+	pages, err := awsx.ListAll(ctx,
 		func(ctx context.Context, token *string) (*cloudwatch.GetMetricDataOutput, error) {
-			in.NextToken = token
-			return cw.GetMetricData(ctx, in)
+			page := *in
+			page.NextToken = token
+			return cw.GetMetricData(ctx, &page)
 		},
 		func(out *cloudwatch.GetMetricDataOutput) ([]cwtypes.MetricDataResult, *string) {
 			return out.MetricDataResults, out.NextToken
 		},
 	)
+	if err != nil {
+		return nil, err
+	}
+	return checkedMetrics(pages)
+}
+
+func checkedMetrics(pages []cwtypes.MetricDataResult) ([]cwtypes.MetricDataResult, error) {
+	for _, p := range pages {
+		switch p.StatusCode {
+		case "", cwtypes.StatusCodeComplete, cwtypes.StatusCodePartialData:
+		default:
+			return nil, fmt.Errorf("CloudWatch query %s failed (%s)", aws.ToString(p.Id), p.StatusCode)
+		}
+	}
+	series := mergeMetricPages(pages)
+	for _, r := range series {
+		if r.StatusCode == cwtypes.StatusCodePartialData {
+			return nil, fmt.Errorf("CloudWatch query %s returned incomplete data", aws.ToString(r.Id))
+		}
+	}
+	return series, nil
+}
+
+// A query may span pages. Preserve page order for newest-first reads
+// and collect all samples before computing maxima, sums and averages.
+func mergeMetricPages(pages []cwtypes.MetricDataResult) []cwtypes.MetricDataResult {
+	byID := make(map[string]int, len(pages))
+	var series []cwtypes.MetricDataResult
+	for _, part := range pages {
+		id := aws.ToString(part.Id)
+		i, ok := byID[id]
+		if !ok {
+			byID[id] = len(series)
+			series = append(series, part)
+			continue
+		}
+		r := &series[i]
+		r.Values = append(r.Values, part.Values...)
+		r.Timestamps = append(r.Timestamps, part.Timestamps...)
+		r.Messages = append(r.Messages, part.Messages...)
+		r.StatusCode = part.StatusCode
+	}
+	return series
 }
 
 func sumOf(values []float64) float64 {

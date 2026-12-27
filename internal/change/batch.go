@@ -167,11 +167,14 @@ func (r *runner) submitRoll(cp *ClusterPlan, s Step) StepResult {
 		return r.unsent(cp, res, err)
 	}
 	fresh, err := describe(r.readCtx, clients, resource)
+	original, planned := cp.Nodegroup(s.Ref.Name)
 	switch {
 	case err != nil:
 		return r.unsent(cp, res, err)
+	case planned && !original.CreatedAt.Equal(fresh.CreatedAt):
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, "nodegroup "+s.Ref.Name+" was replaced since the plan. Plan again")
 	case nodegroupInFlight(apidoc.NodegroupStatus(fresh.Status)):
-		return r.busyTarget(cp, res, clients, resource, fresh.Status)
+		return r.busyTarget(cp, res, clients, resource, fresh)
 	case apidoc.NodegroupStatus(fresh.Status) != apidoc.NodegroupStatusActive:
 		res.Status = StepBlocked
 		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, notRollable(s.Ref.Name, apidoc.NodegroupStatus(fresh.Status)))
@@ -185,7 +188,9 @@ func (r *runner) submitRoll(cp *ClusterPlan, s Step) StepResult {
 	if d, changed := redecideRoll(s.FromRelease, fresh); changed {
 		note := fmt.Sprintf("nodegroup %s of %s runs the AMI release %s, and the plan read %s: it was rolled elsewhere since the plan, and is not rolled again",
 			s.Ref.Name, cp.Cluster, orUnknown(fresh.Release), orUnknown(s.FromRelease))
-		if d.Action == Manual {
+		if d.Reason == AMITypeUnknown {
+			note = fmt.Sprintf("nodegroup %s of %s has an unknown AMI type and is not rolled", s.Ref.Name, cp.Cluster)
+		} else if d.Action == Manual {
 			note = fmt.Sprintf("nodegroup %s of %s has a custom AMI (AMI type CUSTOM) since the plan, and is not rolled", s.Ref.Name, cp.Cluster)
 		}
 		r.notice(note)

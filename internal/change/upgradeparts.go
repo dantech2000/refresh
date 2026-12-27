@@ -30,7 +30,7 @@ func ParseParts(values []string) ([]Part, error) {
 		for f := range strings.SplitSeq(v, ",") {
 			p := Part(strings.ToLower(strings.TrimSpace(f)))
 			if p == "" {
-				continue
+				return nil, fmt.Errorf("--only needs a nonempty part")
 			}
 			if !slices.Contains(Parts(), p) {
 				return nil, fmt.Errorf("--only %q: want %s", f, joinParts(Parts(), ", "))
@@ -39,9 +39,6 @@ func ParseParts(values []string) ([]Part, error) {
 				out = append(out, p)
 			}
 		}
-	}
-	if len(values) > 0 && len(out) == 0 {
-		return nil, fmt.Errorf("--only needs at least one of %s", joinParts(Parts(), ", "))
 	}
 	return out, nil
 }

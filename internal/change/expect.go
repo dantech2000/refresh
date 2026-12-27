@@ -148,7 +148,7 @@ func (r RollRequest) differs(reviewed Request) string {
 	switch {
 	case !slices.Equal(r.Nodegroups, o.Nodegroups):
 		return "the nodegroups"
-	case (r.Select == nil) != (o.Select == nil) || text(r.Select) != text(o.Select):
+	case (r.Select == nil) != (o.Select == nil) || text(r.Select) != text(o.Select) || (r.Select != nil && !slices.Equal(r.Select.Filters, o.Select.Filters)):
 		return "the filter"
 	case r.Reroll != o.Reroll:
 		return "--reroll"

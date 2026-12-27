@@ -69,12 +69,20 @@ func NewRollRenderer(ios *cmdutil.IOStreams) *RollRenderer {
 func (r *RollRenderer) Render(e change.Event) {
 	switch e.Kind {
 	case change.PlanReady:
+		r.down()
+		clear(r.moves)
+		clear(r.desired)
+		r.frame = nil
 		for i := range e.Plan.Clusters {
 			for _, s := range e.Plan.Clusters[i].Steps() {
 				r.moves[s.Ref] = moveOf(s)
 			}
 		}
 	case change.NodeProgress:
+		if r.last != nil && r.last.Step != e.Step {
+			r.down()
+			r.frame = nil
+		}
 		r.last = &e
 		r.draw(e)
 		return
