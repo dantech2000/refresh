@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.2](https://github.com/dantech2000/refresh/compare/v0.19.1...v0.19.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* guard EKS changes against stale plans and incomplete observations ([#777](https://github.com/dantech2000/refresh/issues/777)) ([94e4f63](https://github.com/dantech2000/refresh/commit/94e4f6317e5b002bd9773737ba6dd063b2314392))
+
 ## [0.19.1](https://github.com/dantech2000/refresh/compare/v0.19.0...v0.19.1) (2026-12-21)
 
 
