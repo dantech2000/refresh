@@ -26,8 +26,12 @@ func RequireYes(ios *IOStreams, format Format, yes, dryRun bool) error {
 // line. It answers true for "y" or "yes", in any case; anything else, the
 // end of the input included, is no. It honours the cancellation of ctx.
 func Confirm(ctx context.Context, ios *IOStreams, question string) (bool, error) {
-	// Nothing can report a failed write to stderr.
-	_, _ = fmt.Fprint(ios.ErrOut, question+" [y/N]: ")
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if _, err := fmt.Fprint(ios.ErrOut, question+" [y/N]: "); err != nil {
+		return false, fmt.Errorf("writing confirmation prompt: %w", err)
+	}
 	line, err := ReadLine(ctx, ios)
 	if err != nil {
 		return false, err

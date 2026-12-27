@@ -111,13 +111,13 @@ func (r *runner) runEngineNodegroup(cp *ClusterPlan, ph Phase, s Step) (res Step
 // out carries what the step has so far.
 func (r *runner) settleAtGoal(cp *ClusterPlan, ph Phase, s Step, res StepResult, fresh settledResource, round int) (out StepResult, done bool) {
 	kind, name, resource := r.req.kind(), s.Ref.Name, s.Ref.Resource()
-	if changing, _ := nodegroupSettled(fresh); changing {
+	if settled, _ := nodegroupSettled(fresh); settled {
 		return r.verifySettled(r.readCtx, cp, ph, s, res, nil), true
 	}
 	if apidoc.NodegroupStatus(fresh.Status) == apidoc.NodegroupStatusUpdating {
 		u, err := inFlightUpdate(r.readCtx, r.d.AWS.Clients(cp.Region), resource)
-		if r.readCtx.Err() != nil {
-			return r.unsent(cp, res, err), true
+		if ended := r.readCtx.Err(); ended != nil {
+			return r.unsent(cp, res, ended), true
 		}
 		if msg := foreignRoll(kind, name, s.To, u, err); msg != "" {
 			res.Status, res.InFlight = StepBlocked, u.Type

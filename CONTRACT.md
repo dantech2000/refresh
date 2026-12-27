@@ -130,7 +130,7 @@ A filter is `key=value`, repeatable, and all filters must match. The value may u
 | `-h, --help` | | | Help |
 | `--version` | | | Print the version, the commit, and the build date. On the root command only. |
 
-Other env vars, unchanged: `REFRESH_CONTEXT`, `REFRESH_CONFIG_HOME`, `REFRESH_NO_UPDATE_CHECK`, `REFRESH_IN_CLUSTER_NAME`.
+Other env vars, unchanged: `REFRESH_CONTEXT`, `REFRESH_CONFIG_HOME`, `REFRESH_NO_UPDATE_CHECK`, `REFRESH_IN_CLUSTER_NAME`. For a service IP, also set `REFRESH_IN_CLUSTER_ENDPOINT` to bind the name to the hosting cluster.
 
 A number flag or variable that is not a whole number, or that is out of range, is an error that says so in words: `--desired must be a whole number, not "abc"`, `--desired is too large (at most 2147483647)`.
 

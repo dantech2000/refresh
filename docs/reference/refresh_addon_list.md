@@ -67,3 +67,5 @@ refresh addon list [flags]
 
 * [refresh addon](refresh_addon.md)	 - Work with EKS add-ons
 
+
+<!-- refresh gen-docs -->

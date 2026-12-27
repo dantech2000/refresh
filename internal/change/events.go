@@ -13,7 +13,8 @@ import (
 // question: Policy.Yes, or a Common.Expect that the plan matches.
 type Hooks struct {
 	// Event receives every event, one call at a time. It must not block
-	// for long: the polls of a wait go through it.
+	// for long: the polls of a wait go through it. The event borrows data
+	// from the runner. Copy any mutable fields retained after the callback.
 	Event func(Event)
 	// Ask asks a person and returns the answer. It returns the error of
 	// ctx when ctx ends first, and any other error when the question

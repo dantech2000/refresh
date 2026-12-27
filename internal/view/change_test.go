@@ -373,3 +373,22 @@ func TestPlanBlockerPreview(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainTargetIdentity(t *testing.T) {
+	d := PlanView(apidoc.Plan{Clusters: []apidoc.ClusterPlan{{Cluster: "prod", Region: "east"}, {Cluster: "prod", Region: "west"}, {Cluster: "Prod", Region: "east"}}})
+	var b strings.Builder
+	if err := d.Plain(&b); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for line := range strings.SplitSeq(b.String(), "\n") {
+		key, _, _ := strings.Cut(line, "\t")
+		if seen[key] {
+			t.Fatal(key)
+		}
+		seen[key] = true
+	}
+	if got := TerminalText("abc\x1b[2J\rfoo"); got != "abc [2J foo" {
+		t.Fatal(got)
+	}
+}

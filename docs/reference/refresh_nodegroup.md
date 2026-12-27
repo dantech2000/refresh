@@ -60,3 +60,5 @@ refresh nodegroup [flags]
 * [refresh nodegroup scale](refresh_nodegroup_scale.md)	 - Change the sizes of a nodegroup
 * [refresh nodegroup update](refresh_nodegroup_update.md)	 - Roll nodegroups onto the latest AMI
 
+
+<!-- refresh gen-docs -->

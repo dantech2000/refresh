@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
 	"github.com/dantech2000/refresh/internal/fleet"
@@ -45,7 +46,8 @@ func (r *runner) guardSubmit(cp *ClusterPlan, s Step, res StepResult) (StepResul
 		}
 	}
 	gated := false
-	for asked := 0; ; asked++ {
+	asked := 0
+	for {
 		if err := r.readCtx.Err(); err != nil {
 			return r.unsent(cp, res, err), false
 		}
@@ -59,7 +61,7 @@ func (r *runner) guardSubmit(cp *ClusterPlan, s Step, res StepResult) (StepResul
 		if blocked, stop := r.phaseBusy(cp, res, snap, steps); stop {
 			return blocked, false
 		}
-		out, ok, answered := res, true, false
+		out, ok := res, true
 		switch s.Ref.Kind {
 		case StepControlPlane:
 			// An insights refresh takes minutes: after one, everything is
@@ -72,20 +74,25 @@ func (r *runner) guardSubmit(cp *ClusterPlan, s Step, res StepResult) (StepResul
 		case StepAddon:
 			out, ok = r.guardAddon(cp, res, s, snap)
 		case StepNodegroup:
-			out, ok, answered = r.guardNodegroup(cp, res, s, snap, asked < maxQuestions, gated)
+			result, action := r.guardNodegroup(cp, res, s, snap, asked < maxQuestions, gated)
 			// The health checks call AWS and Kubernetes, which takes
 			// time: everything is read and judged once more, without the
 			// checks, so the request follows a read with no wait after it.
-			if ok && !answered && !gated && !r.common.Policy.Skip {
+			switch action {
+			case gateStop:
+				return result, false
+			case gateReadAgain:
+				asked++
+				continue
+			case gateProceed:
+			}
+			if !gated && !r.common.Policy.Skip {
 				gated = true
 				continue
 			}
 		}
 		if !ok {
 			return out, false
-		}
-		if answered {
-			continue
 		}
 		// A run that ended sends nothing.
 		if err := r.readCtx.Err(); err != nil {
@@ -190,7 +197,47 @@ func (r *runner) guardControlPlane(cp *ClusterPlan, res StepResult, s Step, snap
 		return r.blockStep(cp, res, StepFailed, apidoc.ReasonUnknown,
 			fmt.Sprintf("the control plane of %s runs %s now, and the plan moves it from %s to %s; nothing was sent. Run the command again", cp.Cluster, orUnknown(live), s.From, s.To)), false
 	}
-	return r.controlPlaneGate(cp, res, s, snap, insights)
+	if out, ok := r.controlPlaneGate(cp, res, s, snap, insights); !ok {
+		return out, false
+	}
+	return r.guardHopAddons(cp, res, s, snap)
+}
+
+// guardHopAddons checks the versions used to plan this hop. The upgrade
+// may deliberately schedule an incompatible build for immediate repair.
+// A rollback must have completed all repairs before the control plane.
+func (r *runner) guardHopAddons(cp *ClusterPlan, res StepResult, s Step, snap *fleet.Snapshot) (StepResult, bool) {
+	up, upgrade := r.req.(UpgradeRequest)
+	expected := map[string]Step{}
+	for _, step := range cp.Steps() {
+		if step.Ref.Kind == StepAddon && step.Ref.Phase.Hop == s.Ref.Phase.Hop {
+			expected[step.Ref.Name] = step
+		}
+	}
+	for _, a := range snap.Addons {
+		if slices.Contains(up.SkipAddons, a.Name) {
+			continue
+		}
+		step, planned := expected[a.Name]
+		if planned && a.State == fleet.Collected && !addonInFlight(a.Status) && (a.Version == step.To || (upgrade && a.Version == step.From)) {
+			continue
+		}
+		target := cp.To
+		if upgrade {
+			target = s.Ref.Phase.Hop
+		}
+		if a.State == fleet.Collected && !addonInFlight(a.Status) && fleet.ValidAddonVersion(a.Version) {
+			versions, err := r.d.fetcher().Fresh().AddonVersions(r.readCtx, r.d.AWS.Clients(cp.Region), a.Name, target)
+			if err != nil {
+				return r.unsent(cp, res, err), false
+			}
+			if addonVersionListed(a.Version, versions) {
+				continue
+			}
+		}
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, fmt.Sprintf("cannot confirm add-on %s at %s is compatible with %s after the plan changed. Plan again", a.Name, a.Version, target)), false
+	}
+	return res, true
 }
 
 // guardAddon is what the request of an add-on step needs, on the read of
@@ -229,6 +276,8 @@ func (r *runner) guardAddon(cp *ClusterPlan, res StepResult, s Step, snap *fleet
 		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, bad.Error()+"; it was not changed"), false
 	case err != nil:
 		return r.unsent(cp, res, err), false
+	case keep && a.Status != apidoc.AddonStatusActive:
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, fmt.Sprintf("add-on %s is %s, expected ACTIVE", name, a.Status)), false
 	case keep:
 		r.notice(fmt.Sprintf("add-on %s is at %s now; nothing was sent", name, a.Version))
 		res.Status = StepSkipped
@@ -247,7 +296,7 @@ func (r *runner) guardAddon(cp *ClusterPlan, res StepResult, s Step, snap *fleet
 }
 
 // guardNodegroup is what the roll of a nodegroup needs, on the read of
-// guardSubmit. answered says that a person accepted a warning of the
+// guardSubmit. gateReadAgain says that a person accepted a warning of the
 // gate, so the caller reads and judges once more. The first row that
 // matches decides:
 //
@@ -268,49 +317,58 @@ func (r *runner) guardAddon(cp *ClusterPlan, res StepResult, s Step, snap *fleet
 //     version below the live one, and a rollback never one above it.
 //  8. EKS reports a health issue for the nodegroup: Blocked. A nodegroup
 //     can be ACTIVE with issues, and the gate of row 3 judges its status.
-func (r *runner) guardNodegroup(cp *ClusterPlan, res StepResult, s Step, snap *fleet.Snapshot, mayAsk, gated bool) (out StepResult, ok, answered bool) {
+func (r *runner) guardNodegroup(cp *ClusterPlan, res StepResult, s Step, snap *fleet.Snapshot, mayAsk, gated bool) (StepResult, gateAction) {
 	name, kind := s.Ref.Name, r.req.kind()
 	i := slices.IndexFunc(snap.Nodegroups, func(n fleet.Nodegroup) bool { return n.Name == name })
 	if i < 0 || snap.Nodegroups[i].State != fleet.Collected {
-		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, "could not read nodegroup "+name+" before its roll; it was not rolled"), false, false
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, "could not read nodegroup "+name+" before its roll; it was not rolled"), gateStop
 	}
 	n := snap.Nodegroups[i]
+	original, planned := cp.Nodegroup(name)
+	switch {
+	case planned && (!original.CreatedAt.Equal(n.CreatedAt) || original.AMIType != n.AMIType):
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, "nodegroup "+name+" changed identity or AMI type since the plan. Plan again"), gateStop
+	case n.AMIType == apidoc.AMITypeCustom:
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, "nodegroup "+name+" uses a custom AMI and must be rolled manually"), gateStop
+	case kind == ClusterUpgrade && strings.HasPrefix(n.AMIType, al2AMIPrefix) && !versionDone(ClusterUpgrade, al2LastVersion.String(), s.To):
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, "nodegroup "+name+" uses Amazon Linux 2, which has no AMI for "+s.To), gateStop
+	}
 	if goal, err := fleet.ParseVersion(s.To); err != nil || !atLeast(snap.Cluster.Version, goal) {
 		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, fmt.Sprintf(
 			"the control plane of %s runs %s, and nodegroup %s would roll to %s: the control plane must be at %s first; it was not rolled",
-			cp.Cluster, orUnknown(snap.Cluster.Version.String()), name, s.To, s.To)), false, false
+			cp.Cluster, orUnknown(snap.Cluster.Version.String()), name, s.To, s.To)), gateStop
 	}
 	if !r.common.Policy.Skip && !gated {
 		in := &health.Input{Snapshot: snap, Targets: []string{name}, Clients: r.d.AWS.Clients(cp.Region), Now: snap.FetchedAt}
 		in.Kube, in.Metrics, in.NoKube = kubeAccess(r.d, snap)
 		checks := health.Run(r.readCtx, health.Preflight(), in)
 		if err := r.readCtx.Err(); err != nil {
-			return r.unsent(cp, res, err), false, false
+			return r.unsent(cp, res, err), gateStop
 		}
-		if out, ok, answered = r.regate(cp, res, checks, mayAsk); !ok || answered {
-			return out, ok, answered
+		if out, action := r.regate(cp, res, checks, mayAsk); action != gateProceed {
+			return out, action
 		}
 	}
 	version := n.Version.String()
 	switch {
 	case nodegroupInFlight(n.Status):
 		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonBusy,
-			fmt.Sprintf("nodegroup %s started changing before its roll was sent (%s); it was not rolled. Run the command again to wait for that change", name, n.Status)), false, false
+			fmt.Sprintf("nodegroup %s started changing before its roll was sent (%s); it was not rolled. Run the command again to wait for that change", name, n.Status)), gateStop
 	case n.Status != apidoc.NodegroupStatusActive:
-		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, notRollable(name, n.Status)), false, false
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, notRollable(name, n.Status)), gateStop
 	case versionDone(kind, version, s.To):
 		r.notice(fmt.Sprintf("nodegroup %s is at %s already; nothing was sent", name, version))
 		res.Status = StepSkipped
-		return res, false, false
+		return res, gateStop
 	case !rollDirection(kind, version, s.To):
 		return r.blockStep(cp, res, StepFailed, apidoc.ReasonUnknown,
-			fmt.Sprintf("nodegroup %s runs Kubernetes %s now, and the plan moves it to %s; nothing was sent. Run the command again", name, orUnknown(version), s.To)), false, false
+			fmt.Sprintf("nodegroup %s runs Kubernetes %s now, and the plan moves it to %s; nothing was sent. Run the command again", name, orUnknown(version), s.To)), gateStop
 	case len(n.HealthIssues) > 0:
 		first := n.HealthIssues[0]
 		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown,
-			fmt.Sprintf("nodegroup %s has %d health issue(s), first: %s: %s; it was not rolled", name, len(n.HealthIssues), first.Code, first.Message)), false, false
+			fmt.Sprintf("nodegroup %s has %d health issue(s), first: %s: %s; it was not rolled", name, len(n.HealthIssues), first.Code, first.Message)), gateStop
 	}
-	return res, true, false
+	return res, gateProceed
 }
 
 // ownedForce returns the force of a request that the run sends of its

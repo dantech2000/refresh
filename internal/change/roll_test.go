@@ -908,3 +908,14 @@ func TestRollRequest_Differs(t *testing.T) {
 		t.Errorf("differs from a scale = %q", got)
 	}
 }
+
+func TestRollAllResponsesLost(t *testing.T) {
+	w := rollWorld(nil)
+	w.SetFault(fleettest.EKSUpdateNodegroupVersion, fleettest.Fault{LoseResponse: 5})
+	e := newEnv(t, w)
+	res := mustRun(t, e, rollOf("ng-a"), Hooks{})
+	s := res.Clusters[0].Steps[0]
+	if s.Status != StepInProgress || s.Failure == nil || !s.FinishedAt.IsZero() || res.ExitCode() == 0 {
+		t.Fatalf("%+v", s)
+	}
+}

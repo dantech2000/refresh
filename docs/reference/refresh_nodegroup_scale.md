@@ -110,3 +110,5 @@ refresh nodegroup scale <nodegroup> [flags]
 
 * [refresh nodegroup](refresh_nodegroup.md)	 - Work with EKS managed nodegroups
 
+
+<!-- refresh gen-docs -->

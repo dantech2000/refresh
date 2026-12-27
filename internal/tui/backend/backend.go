@@ -103,6 +103,7 @@ type Live struct {
 	// show them UPDATING, for at most idleRetry.
 	idle map[change.Resource]time.Time
 	// proposal is the newest dry run, which Start consumes.
+	reviewTarget state.Key // also covers a dry run that is still being computed
 	proposal     *proposal
 	nextProposal state.ProposalID
 	nextChange   state.ChangeID
@@ -161,22 +162,77 @@ func (b *Live) Run() {
 		b.wg.Wait()
 	}()
 	var discovery fleet.Discovery
-	for {
-		b.doSweep(discovery.Next(b.deps.Fetch))
-		for {
-			select {
-			case <-b.ctx.Done():
-				return
-			case <-b.opts.After(b.opts.Interval):
-			case <-b.refresh:
+	var due <-chan time.Time
+	var key state.Key
+	for work := freshSweep; b.ctx.Err() == nil; work, key = b.nextWork(due) {
+		switch work {
+		case endSession:
+			return
+		case refreshRow:
+			discovery = fleet.Discovery{}
+			b.refetchCluster(key)
+		case freshSweep, periodicSweep:
+			if work == freshSweep {
 				discovery = fleet.Discovery{}
-			case key := <-b.refetch:
-				discovery = fleet.Discovery{}
-				b.refetchCluster(key)
-				continue
 			}
-			break
+			b.doSweep(discovery.Next(b.deps.Fetch))
+			due = b.opts.After(b.opts.Interval)
 		}
+	}
+}
+
+type sweepWork uint8
+
+const (
+	endSession sweepWork = iota
+	periodicSweep
+	freshSweep
+	refreshRow
+)
+
+// nextWork gives a due sweep priority over a backlog of individual reads.
+// A full sweep covers completions queued before it starts. Any such
+// completion also invalidates catalogue data, like a manual refresh.
+func (b *Live) nextWork(due <-chan time.Time) (sweepWork, state.Key) {
+	var key state.Key
+	work := periodicSweep
+	select {
+	case <-due:
+	default:
+		select {
+		case <-b.ctx.Done():
+			return endSession, key
+		case <-due:
+		case <-b.refresh:
+			work = freshSweep
+		case key = <-b.refetch:
+			work = refreshRow
+		}
+	}
+	if b.ctx.Err() != nil {
+		return endSession, state.Key{}
+	}
+	select {
+	case <-b.refresh:
+		work = freshSweep
+	default:
+	}
+	if work == refreshRow {
+		return work, key
+	}
+	for range len(b.refetch) {
+		<-b.refetch
+		work = freshSweep
+	}
+	return work, state.Key{}
+}
+
+func (b *Live) queueRefetch(key state.Key) {
+	select {
+	case b.refetch <- key:
+	default:
+		// A full queue must not silently drop a completed cluster.
+		b.Refresh()
 	}
 }
 
@@ -203,17 +259,12 @@ func (b *Live) Next(ctx context.Context, after uint64) (state.State, error) {
 		b.mu.Unlock()
 		select {
 		case <-ch:
+		case <-b.ctx.Done():
+			return state.State{}, ErrClosing
 		case <-ctx.Done():
 			return state.State{}, ctx.Err()
 		}
 	}
-}
-
-// bump records a change and wakes Next. It never blocks.
-func (b *Live) bump() {
-	b.mu.Lock()
-	b.bumpLocked()
-	b.mu.Unlock()
 }
 
 // build returns the state at the current version. The caller holds b.mu.

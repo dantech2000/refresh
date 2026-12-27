@@ -126,9 +126,13 @@ func TestCommand_EveryKind(t *testing.T) {
 		{
 			name: "a roll by pattern, again",
 			req:  RollRequest{Target: prod, Select: &Selector{Text: "-f name=web-*"}, Reroll: true, Common: Common{Policy: health.Policy{Force: true}}},
-			want: "refresh nodegroup update -c prod -f name=web-* --reroll --force",
+			want: "refresh nodegroup update -c prod -f 'name=web-*' --reroll --force",
 		},
 		{
+			name: "filter argument boundaries",
+			req:  RollRequest{Target: prod, Select: &Selector{Text: "-f name=x -f y -f status=ACTIVE", Filters: []string{"name=x -f y", "status=ACTIVE"}}},
+			want: "refresh nodegroup update -c prod -f 'name=x -f y' -f status=ACTIVE",
+		}, {
 			name: "a fleet roll",
 			f:    FollowUp{Prefix: "refresh --region us-west-2"},
 			req:  RollRequest{Fleet: &FleetScope{}, Common: Common{Policy: health.Policy{Yes: true}}},
@@ -172,6 +176,7 @@ func TestFollowUpFor(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.want.Profile = tt.profile
 			if got := FollowUpFor(tt.profile, tt.region, tt.kubeconfig, tt.kubeContext); got != tt.want {
 				t.Errorf("FollowUpFor = %+v, want %+v", got, tt.want)
 			}

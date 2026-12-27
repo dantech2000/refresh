@@ -9,12 +9,21 @@ import (
 	"github.com/dantech2000/refresh/internal/health"
 )
 
+// gateAction determines whether the current evidence still permits submission.
+type gateAction uint8
+
+const (
+	gateStop gateAction = iota
+	gateProceed
+	gateReadAgain
+)
+
 // regate applies the policy of the run to health results that were read
 // after the plan was accepted: the fresh read of a target before its
 // submit, and the read of the cluster before a submit that follows a
 // wait. The consent to the plan covers the health that the plan showed,
-// and no more. It returns false when the step must not go on, with the
-// result of the step, and asked when a person answered yes.
+// and no more. A human answer invalidates the current read. The caller must
+// recheck the target before submitting.
 //
 // It is the pre-phase table of the health design. The first row that
 // matches decides.
@@ -40,21 +49,22 @@ import (
 //
 // A step that this blocks or fails does not stop the next one, which has
 // its own read.
-func (r *runner) regate(cp *ClusterPlan, res StepResult, checks []health.Result, mayAsk bool) (out StepResult, ok, asked bool) {
+func (r *runner) regate(cp *ClusterPlan, res StepResult, checks []health.Result, mayAsk bool) (StepResult, gateAction) {
 	name := stepName(res.Ref)
 	verdict := health.Gate(checks, r.common.Policy)
 	r.addFailures(verdict.Failures)
 	if verdict.Decision == health.Block {
 		res.Status = StepBlocked
 		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, verdict.Summary()+"; "+name+" was not changed")
-		return res, false, false
+		return res, gateStop
 	}
 	worse := health.Worse(r.accepted, checks)
 	if len(worse) == 0 {
-		return res, true, false
+		return res, gateProceed
 	}
 	reasons := reasonStrings(worse)
 	text := "the health checks got worse since the plan (" + strings.Join(reasons, "; ") + ")"
+	action := gateProceed
 	switch {
 	case r.common.Policy.Yes:
 		r.notice(text + "; going on with --yes")
@@ -62,25 +72,25 @@ func (r *runner) regate(cp *ClusterPlan, res StepResult, checks []health.Result,
 		res.Status, res.FinishedAt = StepFailed, r.d.now()
 		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown,
 			text+", which needs an answer, and nobody can be asked; pass --yes or --require-healthy. "+name+" was not changed")
-		return res, false, false
+		return res, gateStop
 	case !mayAsk:
 		res.Status, res.FinishedAt = StepFailed, r.d.now()
 		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, name+" keeps changing ("+strings.Join(reasons, "; ")+"); it was not changed. Run the command again")
-		return res, false, false
+		return res, gateStop
 	default:
 		q := Question{Kind: GateWarnings, Step: res.Ref, Text: capitalize(text) + ". Continue with " + name + "?", Reasons: reasons}
 		switch a, err := r.askDuringRun(q); a {
 		case askInterrupted:
-			return r.unsent(cp, res, err), false, false
+			return r.unsent(cp, res, err), gateStop
 		case askFailed, answeredNo:
 			res.Status = StepNotAttempted
-			return res, false, false
+			return res, gateStop
 		case answeredYes:
 		}
-		asked = true
+		action = gateReadAgain
 	}
 	r.accepted = mergeAccepted(r.accepted, checks)
-	return res, true, asked
+	return res, action
 }
 
 // mergeAccepted adds cur to the results that the consent covers. A check
@@ -110,7 +120,7 @@ func mergeAccepted(accepted, cur []health.Result) []health.Result {
 func (r *runner) addFailures(failures []apidoc.Failure) {
 	for _, f := range failures {
 		same := func(have apidoc.Failure) bool {
-			return have.Kind == f.Kind && have.Name == f.Name && have.Operation == f.Operation && have.Reason == f.Reason && have.Error == f.Error
+			return have.Region == f.Region && have.Cluster == f.Cluster && have.UpdateID == f.UpdateID && have.Kind == f.Kind && have.Name == f.Name && have.Operation == f.Operation && have.Reason == f.Reason && have.Error == f.Error
 		}
 		if !slices.ContainsFunc(r.failures, same) {
 			r.failures = append(r.failures, f)
@@ -136,25 +146,30 @@ func (r *runner) addFailures(failures []apidoc.Failure) {
 func (r *runner) recheck(cp *ClusterPlan, res StepResult, checks func(snap *fleet.Snapshot) []health.Check) (StepResult, bool) {
 	clients := r.d.AWS.Clients(cp.Region)
 	fetch := r.d.fetcher()
-	snap, err := fetch.Fresh().Fetch(r.readCtx, clients, cp.Cluster, fleet.InventoryRead())
-	if err != nil {
-		return r.unsent(cp, res, err), false
+	// Consent may take long enough for another operation to begin.
+	for asked := 0; ; asked++ {
+		snap, err := fetch.Fresh().Fetch(r.readCtx, clients, cp.Cluster, fleet.InventoryRead())
+		if err != nil {
+			return r.unsent(cp, res, err), false
+		}
+		// A change of an independent kind gets no notice from the busy rule:
+		// what is in flight and is not a target refuses.
+		if blocked, stop := r.phaseBusy(cp, res, snap, r.step.steps); stop {
+			return blocked, false
+		}
+		if r.common.Policy.Skip {
+			return res, true
+		}
+		set := checks(snap)
+		if len(set) == 0 {
+			return res, true
+		}
+		results := health.Run(r.readCtx, set, &health.Input{Snapshot: snap, Clients: clients, Now: snap.FetchedAt})
+		out, action := r.regate(cp, res, results, asked < maxQuestions)
+		if action != gateReadAgain {
+			return out, action == gateProceed
+		}
 	}
-	// A change of an independent kind gets no notice from the busy rule:
-	// what is in flight and is not a target refuses.
-	if blocked, stop := r.phaseBusy(cp, res, snap, r.step.steps); stop {
-		return blocked, false
-	}
-	if r.common.Policy.Skip {
-		return res, true
-	}
-	set := checks(snap)
-	if len(set) == 0 {
-		return res, true
-	}
-	results := health.Run(r.readCtx, set, &health.Input{Snapshot: snap, Clients: clients, Now: snap.FetchedAt})
-	out, ok, _ := r.regate(cp, res, results, true)
-	return out, ok
 }
 
 // remainingAddons returns the gate of an add-on update over the add-ons

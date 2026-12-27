@@ -324,7 +324,7 @@ func (l List[T]) Plain(w io.Writer) error {
 // plainCell returns the text of a cell on one line with no tab, so that a
 // value cannot split a row or a column. An empty value is "-".
 func plainCell(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(TerminalText(s)), " ")
 	if s == "" {
 		return emptyCell
 	}

@@ -45,6 +45,10 @@ type memoEntry[V any] struct {
 // and then forgotten.
 func (m *Memo[K, V]) Get(ctx context.Context, key K, lookup func(context.Context) (V, error)) (V, error) {
 	for {
+		if err := ctx.Err(); err != nil {
+			var zero V
+			return zero, err
+		}
 		m.mu.Lock()
 		if m.entries == nil {
 			m.entries = make(map[K]*memoEntry[V])
@@ -61,6 +65,8 @@ func (m *Memo[K, V]) Get(ctx context.Context, key K, lookup func(context.Context
 		select {
 		case <-e.done:
 		case <-ctx.Done():
+		}
+		if ctx.Err() != nil {
 			var zero V
 			return zero, ctx.Err()
 		}

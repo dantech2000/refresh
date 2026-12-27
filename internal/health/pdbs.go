@@ -257,12 +257,22 @@ func targetNodes(in *Input) (nodes map[string]bool, scoped bool, done *Result) {
 		return nil, false, &Result{Outcome: Unreadable, Message: "could not list the nodes: " + f.Error, Failures: []apidoc.Failure{f}}
 	}
 	nodes = map[string]bool{}
+	found := map[string]bool{}
 	for i := range list.Items {
 		if slices.Contains(in.Targets, list.Items[i].Labels[labelNodegroup]) {
 			nodes[list.Items[i].Name] = true
+			found[list.Items[i].Labels[labelNodegroup]] = true
 		}
 	}
 	if len(nodes) > 0 {
+		for _, name := range in.Targets {
+			if !found[name] {
+				n, ok := collectedNodegroup(in.Snapshot, name)
+				if !ok || !n.SizesKnown || n.Desired != 0 {
+					return nil, false, nil
+				}
+			}
+		}
 		return nodes, true, nil
 	}
 	if desired, known := targetsDesired(in.Snapshot, in.Targets); known && desired == 0 {
@@ -277,7 +287,7 @@ func targetsDesired(snap *fleet.Snapshot, targets []string) (int32, bool) {
 	var total int32
 	for _, name := range targets {
 		n, ok := collectedNodegroup(snap, name)
-		if !ok {
+		if !ok || !n.SizesKnown {
 			return 0, false
 		}
 		total += n.Desired

@@ -40,7 +40,7 @@ func (r *runner) runEngineAddon(cp *ClusterPlan, s Step) StepResult {
 	if err != nil {
 		return r.unsent(cp, res, err)
 	}
-	attached := false
+
 	if status := apidoc.AddonStatus(fresh.Status); status == apidoc.AddonStatusCreating || status == apidoc.AddonStatusUpdating {
 		r.notice(fmt.Sprintf("add-on %s is %s already; waiting for that update", name, fresh.Status))
 		res.Attached, res.StartedAt = true, r.d.now()
@@ -52,7 +52,7 @@ func (r *runner) runEngineAddon(cp *ClusterPlan, s Step) StepResult {
 			return r.waitFailed(ctx, cp, res, err)
 		}
 		r.newRead(r.common.Limits.Read)
-		fresh, attached = settled, true
+		fresh = settled
 	}
 	if apidoc.AddonStatus(fresh.Status) == apidoc.AddonStatusDeleting {
 		res.Status = StepBlocked
@@ -66,17 +66,19 @@ func (r *runner) runEngineAddon(cp *ClusterPlan, s Step) StepResult {
 		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, bad.Error()+"; it was not changed")
 	case err != nil:
 		return r.unsent(cp, res, err)
-	case keep && attached:
+	case keep && res.Attached:
 		kept := s
 		kept.To = fresh.Version
 		return r.confirmAddon(cp, res, kept, fresh, nil)
+	case keep && apidoc.AddonStatus(fresh.Status) != apidoc.AddonStatusActive:
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, fmt.Sprintf("add-on %s is %s, expected ACTIVE", name, apidoc.AddonStatus(fresh.Status)))
 	case keep:
 		r.notice(fmt.Sprintf("add-on %s is at %s now; nothing was sent", name, fresh.Version))
 		res.Status = StepSkipped
 		return res
-	case attached:
+	case res.Attached:
 		r.notice(fmt.Sprintf("the update of add-on %s that was already running ended at %s, which does not meet the phase; updating it to %s", name, fresh.Version, s.To))
-		res.Attached, res.StartedAt = false, res.FinishedAt
+		res = StepResult{Ref: s.Ref}
 	}
 	if out, ok := r.guardSubmit(cp, s, res); !ok {
 		return out
@@ -106,7 +108,17 @@ func (r *runner) runEngineAddon(cp *ClusterPlan, s Step) StepResult {
 // the caller blocks the step.
 func (r *runner) keepsAddon(cp *ClusterPlan, s Step, version string) (bool, error) {
 	kind := r.req.kind()
-	if done, err := addonDone(kind, s.Ref.Name, version, s.To); done || err != nil {
+	done, err := addonDone(kind, s.Ref.Name, version, s.To)
+	if done && kind == ClusterUpgrade && version != s.To {
+		versions, err := r.d.fetcher().Fresh().AddonVersions(r.readCtx, r.d.AWS.Clients(cp.Region), s.Ref.Name, s.Ref.Phase.Hop)
+		if err != nil {
+			return false, err
+		}
+		if !addonVersionListed(version, versions) {
+			return false, &AddonVersionError{Addon: s.Ref.Name, Version: version, unlistedFor: s.Ref.Phase.Hop}
+		}
+	}
+	if done || err != nil {
 		return done, err
 	}
 	if kind != ClusterRollback || version == s.From {

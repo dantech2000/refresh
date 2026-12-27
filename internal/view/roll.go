@@ -71,7 +71,7 @@ func RollPanel(th Theme, p RollProgress, desired int, elapsed time.Duration) []s
 			old++
 		}
 	}
-	replaced := max(desired-old, 0)
+	replaced := min(max(desired-old, 0), snap.ReadyTarget)
 	active := snap.Joining > 0 || snap.Draining > 0 || replaced < desired
 
 	progress := th.bar(replaced, desired, rollBarWidth, colorGreen) + "  " +
@@ -226,7 +226,7 @@ func rollNodeState(th Theme, n noderoll.NodeView) string {
 // oneLineWarning returns the message of a warning on one line, cut to
 // warningWidth cells.
 func oneLineWarning(s string, unicode bool) string {
-	return truncate(strings.Join(strings.Fields(s), " "), warningWidth, unicode)
+	return truncate(strings.Join(strings.Fields(TerminalText(s)), " "), warningWidth, unicode)
 }
 
 // spin returns the mark of something that is running: a frame of the

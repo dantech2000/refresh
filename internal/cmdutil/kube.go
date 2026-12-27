@@ -28,9 +28,10 @@ func NewKube(f *Factory) func(target kube.Target) (*kube.Client, error) {
 			return client, nil
 		}
 		client, err := kube.Connect(target, kube.Options{
-			Kubeconfig:    f.Global.Kubeconfig,
-			Context:       f.Global.KubeContext,
-			InClusterName: os.Getenv(EnvInClusterName),
+			Kubeconfig:        f.Global.Kubeconfig,
+			Context:           f.Global.KubeContext,
+			InClusterName:     os.Getenv(EnvInClusterName),
+			InClusterEndpoint: os.Getenv("REFRESH_IN_CLUSTER_ENDPOINT"),
 		})
 		if err != nil {
 			return nil, err

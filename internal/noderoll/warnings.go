@@ -2,6 +2,7 @@ package noderoll
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -37,17 +38,24 @@ const (
 	reasonStartupDisk = "InvalidDiskCapacity"
 )
 
+type warningState uint8
+
+const (
+	warningsCold warningState = iota
+	warningsCurrent
+	warningsStale
+)
+
 // warningCache is the last read of the Warning events of the cluster.
 type warningCache struct {
 	// events are shared with the cache of the watch: they are read and
 	// never changed.
 	events []*corev1.Event
 	// at is when the events were read, and draining the draining nodes at
-	// that time, joined by commas. read is false before the first read
-	// that succeeded.
+	// that time, joined by commas. Stale events remain a fallback.
 	at       time.Time
 	draining string
-	read     bool
+	state    warningState
 	// capped says that the read stopped at its page cap.
 	capped bool
 }
@@ -62,13 +70,15 @@ func (o *Observer) fillWarnings(ctx context.Context, snap *Snapshot, names map[s
 	w := &o.warnings
 	now := o.now()
 	nodes := strings.Join(drainingNames(snap.Nodes), ",")
-	if !w.read || now.Sub(w.at) >= warningEventRefresh || nodes != w.draining {
+	if w.state != warningsCurrent || !freshAt(now, w.at, warningEventRefresh) || nodes != w.draining {
 		events, capped, err := o.listWarningEvents(ctx)
 		switch {
 		case err == nil:
-			*w = warningCache{events: events, at: now, draining: nodes, read: true, capped: capped}
-		case !w.read:
+			*w = warningCache{events: events, at: now, draining: nodes, state: warningsCurrent, capped: capped}
+		case w.state == warningsCold:
 			return
+		default:
+			w.state = warningsStale
 		}
 	}
 	snap.Warnings = scopeWarnings(w.events, names, now)
@@ -92,6 +102,7 @@ func (o *Observer) listWarningEvents(ctx context.Context) (events []*corev1.Even
 		return cached, false, nil
 	}
 	opts := metav1.ListOptions{FieldSelector: warningFieldSelector, Limit: warningEventPageSize}
+	seen := map[string]bool{}
 	for pages := 1; ; pages++ {
 		page, err := o.client.CoreV1().Events(metav1.NamespaceAll).List(ctx, opts)
 		if err != nil {
@@ -101,11 +112,15 @@ func (o *Observer) listWarningEvents(ctx context.Context) (events []*corev1.Even
 			events = append(events, &page.Items[i])
 		}
 		switch {
+		case seen[page.Continue]:
+			return nil, false, errors.New("warning list repeated a continuation token")
 		case page.Continue == "":
 			return events, false, nil
-		case pages >= warningEventMaxPages:
+		}
+		if pages >= warningEventMaxPages {
 			return events, true, nil
 		}
+		seen[page.Continue] = true
 		opts.Continue = page.Continue
 	}
 }
@@ -120,7 +135,7 @@ func (o *Observer) listWarningEvents(ctx context.Context) (events []*corev1.Even
 // An InvalidDiskCapacity event from the first minutes of a node is left
 // out: every kubelet reports it as it starts.
 func scopeWarnings(events []*corev1.Event, names map[string]time.Time, now time.Time) []WarnEvent {
-	type key struct{ node, object, reason string }
+	type key struct{ node, object, reason, namespace string }
 	latest := map[key]*corev1.Event{}
 	var order []key
 	for _, e := range events {
@@ -135,10 +150,11 @@ func scopeWarnings(events []*corev1.Event, names map[string]time.Time, now time.
 		if !at.IsZero() && now.Sub(at) > warningWindow {
 			continue
 		}
-		if created := names[node]; e.Reason == reasonStartupDisk && !created.IsZero() && !at.IsZero() && at.Sub(created) < startupGrace {
+		created := names[node]
+		if !created.IsZero() && !at.IsZero() && (at.Before(created) || (e.Reason == reasonStartupDisk && at.Sub(created) < startupGrace)) {
 			continue
 		}
-		k := key{node: node, object: e.InvolvedObject.Kind + "/" + e.InvolvedObject.Name, reason: e.Reason}
+		k := key{namespace: e.InvolvedObject.Namespace, node: node, object: e.InvolvedObject.Kind + "/" + e.InvolvedObject.Name, reason: e.Reason}
 		prev, seen := latest[k]
 		switch {
 		case !seen:
@@ -174,6 +190,9 @@ func warningNode(e *corev1.Event, names map[string]time.Time) string {
 
 // warningTime returns when an event last happened.
 func warningTime(e *corev1.Event) time.Time {
+	if e.Series != nil && !e.Series.LastObservedTime.IsZero() {
+		return e.Series.LastObservedTime.Time
+	}
 	if !e.LastTimestamp.IsZero() {
 		return e.LastTimestamp.Time
 	}

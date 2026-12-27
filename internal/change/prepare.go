@@ -23,7 +23,6 @@ func (r *runner) prepare() (*Plan, Result, error) {
 	// A plan that a person reviewed before the call is confirmed already.
 	// Run has checked that it is a plan of this request, and next compares
 	// the first plan with it.
-	confirmed := prev != nil
 	asked := 0
 	for {
 		r.newRead(r.planLimit())
@@ -60,18 +59,22 @@ func (r *runner) prepare() (*Plan, Result, error) {
 		if prev == nil || len(diff) > 0 {
 			r.announce(p)
 		}
-		q, end := r.next(p, diff, confirmed, asked)
-		if end != nil {
+		decision := r.next(p, diff, prev != nil, asked)
+		switch decision.action {
+		case endRun:
 			r.read.stop()
-			return nil, *end, nil
-		}
-		if q == nil {
+			return nil, decision.result, nil
+		case executePlan:
 			accept(p)
 			return p, Result{}, nil
+		case askForPlan:
+		default:
+			panic("missing plan decision")
 		}
+		q := decision.question
 		// The budgets do not run while a person answers.
 		r.read.stop()
-		switch a, err := r.ask(*q); a {
+		switch a, err := r.ask(q); a {
 		case askInterrupted:
 			// An interrupt is a result of the run, not an error of Run.
 			return nil, r.stopped(p), nil
@@ -89,7 +92,7 @@ func (r *runner) prepare() (*Plan, Result, error) {
 				r.confirmedPhase = &phase
 			}
 		}
-		prev, confirmed = p, true
+		prev = p
 		asked++
 	}
 }
@@ -124,10 +127,25 @@ func (r *runner) announce(p *Plan) {
 	}
 }
 
+type planAction uint8
+
+const (
+	endRun planAction = iota
+	askForPlan
+	executePlan
+)
+
+// A zero decision cannot authorize a submit.
+type planDecision struct {
+	action   planAction
+	question Question
+	result   Result
+}
+
 // next decides what follows a plan: a result that ends the run, a
-// question, or neither, which means execute. diff compares the plan with
+// question, or execution. diff compares the plan with
 // the one that was confirmed, when there is one.
-func (r *runner) next(p *Plan, diff []Change, confirmed bool, asked int) (*Question, *Result) {
+func (r *runner) next(p *Plan, diff []Change, confirmed bool, asked int) planDecision {
 	yes := r.common.Policy.Yes
 	for _, c := range diff {
 		if c.Effect() == Continue || (yes && c.Effect() == AskAgain) {
@@ -138,39 +156,39 @@ func (r *runner) next(p *Plan, diff []Change, confirmed bool, asked int) (*Quest
 	case DecisionBlocked:
 		res := r.unstarted(p, Refused, ending{code: p.ExitCode()})
 		res.Err = errors.New(blockedSummary(p))
-		return nil, &res
+		return planDecision{action: endRun, result: res}
 	case DecisionNothingToDo:
 		// A target that is already changing is reported by its step, as
 		// in a run that has other targets too: the step looks up the
 		// update in flight. Nothing is submitted, so nothing is asked.
 		if slices.ContainsFunc(allPlanSteps(p), Step.busy) {
-			return nil, nil
+			return planDecision{action: executePlan}
 		}
 		res := r.unstarted(p, NothingToDo, ending{})
 		// The steps were not attempted, which is not what stops a run
 		// with nothing to do: its failures are.
 		res.Err = summary(Result{Plan: p, Failures: res.Failures})
-		return nil, &res
+		return planDecision{action: endRun, result: res}
 	}
 	if worstEffect(diff) == Refuse {
 		res := r.unstarted(p, Refused, ending{code: exitcode.Blocked})
 		res.Err = fmt.Errorf("the plan changed since it was confirmed (%s); nothing was started", messages(diff, Refuse))
-		return nil, &res
+		return planDecision{action: endRun, result: res}
 	}
 	q := r.question(p, diff, confirmed)
 	switch {
 	case q == nil:
-		return nil, nil
+		return planDecision{action: executePlan}
 	case r.hooks.Ask == nil:
 		res := r.unstarted(p, Refused, ending{code: exitcode.Failure})
 		res.Err = errors.New(unanswered(q.Kind) + "; nothing was changed")
-		return nil, &res
+		return planDecision{action: endRun, result: res}
 	case asked >= maxQuestions:
 		res := r.unstarted(p, Refused, ending{code: exitcode.Blocked})
 		res.Err = fmt.Errorf("the cluster keeps changing (%s); nothing was started", strings.Join(q.Reasons, "; "))
-		return nil, &res
+		return planDecision{action: endRun, result: res}
 	}
-	return q, nil
+	return planDecision{action: askForPlan, question: *q}
 }
 
 // allPlanSteps returns the steps of every cluster of the plan.
@@ -203,7 +221,9 @@ func blockedSummary(p *Plan) string {
 // other error is the error of Run.
 func (r *runner) unplanned(prev *Plan, err error) (Result, error) {
 	if r.readCtx.Err() == nil {
-		return Result{Status: Failed, Plan: prev, Err: err, ended: ending{code: exitcode.Failure}}, err
+		res := r.unstarted(prev, Failed, ending{code: exitcode.Failure})
+		res.Err = err
+		return res, err
 	}
 	res := Result{Status: Interrupted, Plan: prev, ended: ending{interrupted: true}}
 	res.Err = interruptError("interrupted before anything was changed")
@@ -217,7 +237,7 @@ func (r *runner) unplanned(prev *Plan, err error) (Result, error) {
 		res.Err = fmt.Errorf("timed out reading %s (increase --timeout); nothing was changed", what)
 	}
 	if prev != nil {
-		res.Clusters = notAttempted(prev)
+		res.Clusters = notAttempted(prev, res.Status)
 	}
 	return res, nil
 }
@@ -225,31 +245,31 @@ func (r *runner) unplanned(prev *Plan, err error) (Result, error) {
 // stopped returns the result of a run that an interrupt ended before it
 // submitted anything.
 func (r *runner) stopped(p *Plan) Result {
+	if timedOut(r.ctx) {
+		res := r.unstarted(p, Failed, ending{code: exitcode.Failure})
+		res.Err = errors.New("timed out before anything was changed")
+		return res
+	}
 	res := r.unstarted(p, Interrupted, ending{interrupted: true})
 	res.Err = interruptError("interrupted before anything was changed")
-	if timedOut(r.ctx) {
-		res.Status, res.ended = Failed, ending{code: exitcode.Failure}
-		res.Err = errors.New("timed out before anything was changed")
-	}
 	return res
 }
 
 // unstarted returns the result of a run that ends with a plan and with
 // nothing submitted: every step is NotAttempted.
 func (r *runner) unstarted(p *Plan, status RunStatus, end ending) Result {
-	res := Result{Status: status, Plan: p, Clusters: notAttempted(p), Failures: p.allFailures(), ended: end}
-	for i := range res.Clusters {
-		res.Clusters[i].Status = status
+	if p == nil {
+		return Result{Status: status, ended: end}
 	}
-	return res
+	return Result{Status: status, Plan: p, Clusters: notAttempted(p, status), Failures: p.allFailures(), ended: end}
 }
 
 // notAttempted returns one result per step of the plan, none attempted.
-func notAttempted(p *Plan) []ClusterResult {
+func notAttempted(p *Plan, status RunStatus) []ClusterResult {
 	out := make([]ClusterResult, len(p.Clusters))
 	for i := range p.Clusters {
 		cp := &p.Clusters[i]
-		out[i] = ClusterResult{Target: cp.Target}
+		out[i] = ClusterResult{Target: cp.Target, Status: status}
 		for _, s := range cp.Steps() {
 			out[i].Steps = append(out[i].Steps, StepResult{Ref: s.Ref, Status: StepNotAttempted})
 		}

@@ -49,15 +49,17 @@ func addonDone(kind Kind, name, version, goal string) (bool, error) {
 }
 
 // AddonVersionError is a version of an add-on, read from EKS or chosen
-// from its catalogue, that is empty or does not parse. Nothing can say
-// whether it is older or newer than another, so no request is sent for
-// the add-on.
+// from its catalogue, that cannot be compared or is not listed for the hop.
 type AddonVersionError struct {
-	Addon   string
-	Version string
+	Addon       string
+	Version     string
+	unlistedFor fleet.Version
 }
 
 func (e *AddonVersionError) Error() string {
+	if !e.unlistedFor.IsZero() {
+		return fmt.Sprintf("add-on %s at %s is not listed for Kubernetes %s. Resolve compatibility manually", e.Addon, e.Version, e.unlistedFor)
+	}
 	return fmt.Sprintf("add-on %s has the version %q, which is not a version that refresh can compare", e.Addon, e.Version)
 }
 

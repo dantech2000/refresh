@@ -258,6 +258,7 @@ most 2 minutes, and never past the time left of `--wait-timeout`.
 | `REFRESH_MAX_CONCURRENCY` | Default of `--max-concurrency`. |
 | `REFRESH_LOG_LEVEL` | Default of `--log-level`. |
 | `REFRESH_NO_UPDATE_CHECK` | Any value other than `0`, `false`, or `no` turns off the update check of `refresh version`. |
+| `REFRESH_IN_CLUSTER_ENDPOINT` | EKS endpoint of the hosting cluster, required with the name when the pod uses a service IP. |
 | `REFRESH_IN_CLUSTER_NAME` | The name of the EKS cluster that the pod runs in, when `refresh` runs inside a cluster. |
 | `NO_COLOR` | Any non-empty value disables color. |
 | `KUBECONFIG` | The kubeconfig file or list. |
@@ -286,7 +287,7 @@ Some features read the Kubernetes API of the cluster:
    the endpoint of the EKS cluster. It tries the current context first.
 4. Inside a pod, `refresh` uses the in-cluster configuration only when its
    host matches the endpoint, or when `REFRESH_IN_CLUSTER_NAME` equals the
-   name of the cluster.
+   name of the cluster and `REFRESH_IN_CLUSTER_ENDPOINT` matches its EKS API endpoint.
 
 If no context points at the cluster, `refresh` has no Kubernetes access for
 that run, and it says so. To add a context:

@@ -9,7 +9,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/dantech2000/refresh/internal/apidoc"
-	"github.com/dantech2000/refresh/internal/exitcode"
 	"github.com/dantech2000/refresh/internal/fleet"
 	"github.com/dantech2000/refresh/internal/health"
 )
@@ -85,7 +84,13 @@ func (r *runner) verifyRoll(ctx context.Context, cp *ClusterPlan, ph Phase, star
 	if snap.Cluster.Name == "" {
 		snap.Cluster.Name, snap.Cluster.Region = cp.Cluster, cp.Region
 	}
-	checks := health.Run(ctx, health.Verify(names, a.base, r.verifyWait(a.wait)), &health.Input{
+	opts := r.verifyWait(a.wait)
+	for _, i := range started {
+		if results[i].Attached || ph.Steps[i].Action == Verify || ph.Steps[i].Action == Attach {
+			opts.AlreadyRunning = append(opts.AlreadyRunning, ph.Steps[i].Ref.Name)
+		}
+	}
+	checks := health.Run(ctx, health.Verify(names, a.base, opts), &health.Input{
 		Snapshot: snap, Targets: names, Clients: clients, Kube: a.kube, NoKube: a.noKube, Now: r.d.now(),
 	})
 	unreached := false
@@ -156,7 +161,7 @@ func (r *runner) markVerifyIssues(ph Phase, started []int, results []StepResult,
 // a watch both read it.
 func verifyFailures(t Target, checks []health.Result, snap *fleet.Snapshot, extra ...apidoc.Failure) []apidoc.Failure {
 	failures := slices.Concat(health.Failures(checks), snap.Failures, extra)
-	if len(failures) == 0 && health.VerifyExit(checks) == exitcode.Incomplete {
+	if len(failures) == 0 && slices.ContainsFunc(checks, func(c health.Result) bool { return c.Outcome == health.Unreadable }) {
 		var unread []string
 		for _, c := range checks {
 			if c.Outcome == health.Unreadable {

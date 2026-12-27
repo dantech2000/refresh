@@ -88,6 +88,14 @@ func decideAddon(a fleet.Addon, t addonTarget, kubernetes string) addonDecision 
 	if !t.Known {
 		return addonDecision{Action: Blocked, Unread: fmt.Sprintf("could not read the versions of add-on %s that Kubernetes %s can run", a.Name, kubernetes)}
 	}
+	switch a.Status {
+	case apidoc.AddonStatusCreating, apidoc.AddonStatusUpdating, apidoc.AddonStatusDeleting, apidoc.AddonStatusActive, apidoc.AddonStatusDegraded, apidoc.AddonStatusCreateFailed, apidoc.AddonStatusDeleteFailed, apidoc.AddonStatusUpdateFailed:
+	default:
+		return addonDecision{Action: Blocked, Unread: fmt.Sprintf("unrecognized status %q for add-on %s", a.Status, a.Name)}
+	}
+	if a.Version == "" || t.Version == "" {
+		return addonDecision{Action: Blocked, Unread: "missing version for add-on " + a.Name}
+	}
 	order := fleet.CompareAddonVersions(a.Version, t.Version)
 	newer := order > 0 && !t.Pinned
 	atTarget := order == 0 || newer

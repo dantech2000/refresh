@@ -119,6 +119,14 @@ func (o *options) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// A credential plugin, or anything else that writes to file
+	// descriptor 2, must not write over the screen.
+	restore, err := detachStderr()
+	if err != nil {
+		return err
+	}
+	defer restore() // it runs once; this covers a return before the call below
+
 	bctx, cancel := backendContext(ctx)
 	defer cancel()
 
@@ -133,27 +141,20 @@ func (o *options) run(ctx context.Context) error {
 		<-done
 	}()
 
-	// A credential plugin, or anything else that writes to file
-	// descriptor 2, must not write over the screen.
-	restore, err := detachStderr()
-	if err != nil {
-		return err
-	}
-	defer restore() // it runs once; this covers a return before the call below
-
 	m := tui.New(ctx, b, o.ios.Theme())
 	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(o.ios.In), tea.WithOutput(o.ios.Out)}
 	if !o.ios.ColorEnabled() {
 		opts = append(opts, tea.WithColorProfile(colorprofile.ASCII))
 	}
 	_, err = tea.NewProgram(m, opts...).Run()
+	unfinished := b.BeginShutdown()
+	cancel()
+	<-done
 	restore()
 	trace := m.Panic()
 	err = panicked(err, trace)
 	sayPanic(o.ios.ErrOut, err, trace)
-	// The backend still runs: what is unfinished is what the session
-	// left, also after an interrupt.
-	sayUnfinished(o.ios.ErrOut, b.Unfinished())
+	sayUnfinished(o.ios.ErrOut, unfinished)
 	if err != nil && !errors.Is(err, tea.ErrProgramPanic) && ctx.Err() != nil {
 		// The session was interrupted; main says so.
 		return nil
@@ -197,10 +198,10 @@ func panicked(err error, trace string) error {
 }
 
 // backendContext is the context of the backend: the values of the
-// session, and its own cancel, which run calls after it has said what is
+// session, and its own cancel, which run calls after it has recorded what is
 // unfinished. An interrupt ends the session context; if it ended the
 // backend too, the handles of the changes would finish, cancelled,
-// before Unfinished reads them, and the words on the way out would name
+// before BeginShutdown reads them, and the words on the way out would name
 // nothing.
 func backendContext(session context.Context) (context.Context, context.CancelFunc) {
 	return context.WithCancel(context.WithoutCancel(session))
@@ -261,7 +262,7 @@ func unfinishedLines(c state.Change) (running, stopped string) {
 		switch {
 		case s.UpdateID != "" && s.FinishedAt.IsZero():
 			ids = append(ids, s.UpdateID)
-		case s.Status == change.StepNotAttempted:
+		case s.Status == change.StepNotAttempted || s.Status == change.StepInProgress:
 			notStarted = append(notStarted, stepName(s.Ref))
 		}
 	}
@@ -279,11 +280,11 @@ func unfinishedLines(c state.Change) (running, stopped string) {
 	case c.Elsewhere:
 		return running, ""
 	case len(notStarted) > 0:
-		stopped = what + ": did not start " + strings.Join(notStarted, ", ")
+		stopped = what + ": start unconfirmed, check EKS before retrying: " + strings.Join(notStarted, ", ")
 	case len(ids) > 0:
 		return running, "" // the update in flight is the rest of it
 	case len(c.Steps) == 0:
-		stopped = what + ": nothing was started"
+		stopped = what + ": no start confirmed, check EKS before retrying"
 	default:
 		stopped = what + ": stopped before its end"
 	}

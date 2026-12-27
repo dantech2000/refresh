@@ -79,7 +79,17 @@ func discover(ctx context.Context, d Deps, req RollRequest) (*fleet.SweepResult,
 	ctx, read := d.budget(ctx, req.Limits.Read, ErrReadTimeout)
 	read.start()
 	defer read.stop()
-	regions := req.Fleet.Regions
+	// Keep each region in first-seen order. A repeated region or
+	// overlapping list pages must never schedule a cluster twice.
+	regions := fleet.Regions{Default: req.Fleet.Regions.Default}
+	for _, region := range req.Fleet.Regions.Names {
+		if region == "" {
+			region = d.AWS.Clients(region).Region
+		}
+		if !slices.Contains(regions.Names, region) {
+			regions.Names = append(regions.Names, region)
+		}
+	}
 	type outcome struct {
 		names []string
 		err   error
@@ -93,7 +103,7 @@ func discover(ctx context.Context, d Deps, req RollRequest) (*fleet.SweepResult,
 		}
 		names, err := d.Fetch.Clusters(ctx, clients)
 		slices.Sort(names)
-		return outcome{names: names, err: err}
+		return outcome{names: slices.Compact(names), err: err}
 	})
 	sweep := &fleet.SweepResult{Regions: regions}
 	var targets []Target
@@ -168,7 +178,7 @@ const (
 // be asked.
 //
 // Each cluster has its own read budget, which starts here. The clusters
-// before this one took time, so every cluster after the first is planned
+// before this one took time, so every cluster after the first, and the first with a checkpoint hook, is planned
 // again, and the new plan is compared with the one that was confirmed, by
 // the table of diffPlans:
 //
@@ -191,7 +201,12 @@ func (r *runner) turn(p *Plan, i int) (outcome turnOutcome, why string) {
 	switch {
 	case r.stop != nil || r.interrupted:
 		return turnHalt, ""
-	case r.recordInterrupt() || r.ctx.Err() != nil:
+	case r.recordInterrupt():
+		return turnHalt, ""
+	case r.ctx.Err() != nil:
+		// A parent deadline halted the fleet before this turn. The
+		// NotAttempted rows carry no failure of their own.
+		r.addFailures(unplannedCluster(cp.Target, context.Cause(r.ctx)).Failures)
 		return turnHalt, ""
 	}
 	// The hook runs before every cluster, the first included: a stop
@@ -203,7 +218,7 @@ func (r *runner) turn(p *Plan, i int) (outcome turnOutcome, why string) {
 	if cp.Decision() == DecisionBlocked {
 		return turnBlocked, ""
 	}
-	if i == 0 {
+	if i == 0 && r.hooks.Checkpoint == nil {
 		return turnRun, ""
 	}
 	req, _ := r.req.(RollRequest)
@@ -212,11 +227,21 @@ func (r *runner) turn(p *Plan, i int) (outcome turnOutcome, why string) {
 		d := r.d
 		d.Fetch = d.fetcher().Fresh()
 		cur, err := planRollCluster(r.readCtx, d, req, prev.Target)
+		// A partial snapshot can produce a blocked plan even when
+		// cancellation ended its reads. Don't replace the confirmed
+		// plan or present a question based on such a snapshot.
+		if r.recordInterrupt() {
+			return turnHalt, ""
+		}
+		r.read.check()
+		if r.readCtx.Err() != nil {
+			err = context.Cause(r.readCtx)
+		}
 		if err != nil {
-			if r.recordInterrupt() {
+			r.addFailures(unplannedCluster(prev.Target, err).Failures)
+			if r.ctx.Err() != nil {
 				return turnHalt, ""
 			}
-			r.addFailures(unplannedCluster(prev.Target, err).Failures)
 			return turnUnread, ""
 		}
 		diff := diffPlans(single(p, &prev), single(p, cur))
@@ -247,7 +272,7 @@ func (r *runner) turn(p *Plan, i int) (outcome turnOutcome, why string) {
 		q.Text = cp.Cluster + ": " + q.Text
 		switch a, _ := r.askDuringRun(*q); a {
 		case askInterrupted:
-			r.recordInterrupt()
+			r.endAtHook("the question about " + cp.Cluster)
 			return turnHalt, ""
 		case askFailed, answeredNo:
 			return turnHalt, ""

@@ -256,7 +256,7 @@ func TestVerify_ReusedNodeName(t *testing.T) {
 		after *corev1.Node
 		want  want
 	}{
-		{name: "the old node is still there", after: node("uid-old", corev1.ConditionFalse), want: want{outcome: health.Pass, message: "0 new nodes ready"}},
+		{name: "the old node is still there", after: node("uid-old", corev1.ConditionFalse), want: want{outcome: health.Fail, message: "ng-a has 0 ready nodes", findings: []string{"ng-a"}}},
 		{name: "a new node with the old name, Ready", after: node("uid-new", corev1.ConditionTrue), want: want{outcome: health.Pass, message: "1 new node ready"}},
 		{
 			name: "a new node with the old name, not Ready", after: node("uid-new", corev1.ConditionFalse),
@@ -269,6 +269,10 @@ func TestVerify_ReusedNodeName(t *testing.T) {
 			h := newHarness(t)
 			in := h.input(ctx, "ng-a")
 			in.Kube = fake.NewClientset(tt.after)
+			in.Clients = nil
+			for i := range in.Snapshot.Nodegroups {
+				in.Snapshot.Nodegroups[i].Desired = 1
+			}
 			results := health.Run(ctx, health.Verify([]string{"ng-a"}, base, health.WaitOptions{}), in)
 			check(t, results[1], tt.want)
 		})
@@ -345,5 +349,61 @@ func TestVerify_SnapshotAfterTheRoll(t *testing.T) {
 	}
 	if in.Snapshot.Have.Nodegroups != fleet.Collected {
 		t.Errorf("state = %v", in.Snapshot.Have.Nodegroups)
+	}
+}
+
+func TestVerifyLostReplacement(t *testing.T) {
+	ctx := testContext(t)
+	old := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "old", UID: "old", Labels: map[string]string{"eks.amazonaws.com/nodegroup": "ng-a"}}}
+	replacement := old.DeepCopy()
+	replacement.Name, replacement.UID = "new", "new"
+	client := fake.NewClientset(old, replacement)
+	base := health.TakeBaseline(ctx, fake.NewClientset(old), "prod")
+	in := newHarness(t).input(ctx, "ng-a")
+	in.Kube = client
+	for i := range in.Snapshot.Nodegroups {
+		n := &in.Snapshot.Nodegroups[i]
+		n.Desired, n.SizesKnown = 1, true
+	}
+	c := &clock{now: now}
+	wait := health.WaitOptions{Interval: time.Second, Now: c.Now, After: func(d time.Duration) <-chan time.Time {
+		if c.now.Equal(now) {
+			if err := client.CoreV1().Nodes().Delete(ctx, "new", metav1.DeleteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return c.After(d)
+	}}
+	results := health.Run(ctx, health.Verify([]string{"ng-a"}, base, wait), in)
+	check(t, results[1], want{outcome: health.Fail, message: "ng-a has 0 ready nodes", findings: []string{"ng-a"}})
+}
+
+func TestVerifyPartialCapacity(t *testing.T) {
+	ctx := testContext(t)
+	ready := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "one", UID: "one", Labels: map[string]string{"eks.amazonaws.com/nodegroup": "ng-a"}}, Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}}
+	for _, tc := range []struct {
+		name    string
+		known   bool
+		desired int32
+		want    health.Outcome
+	}{
+		{"lost one replacement", true, 2, health.Fail},
+		{"scaled down during wait", true, 1, health.Pass},
+		{"unknown capacity", false, 2, health.Unreadable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			in := h.input(ctx, "ng-a")
+			in.Kube = fake.NewClientset(ready)
+			for i := range in.Snapshot.Nodegroups {
+				in.Snapshot.Nodegroups[i].SizesKnown = tc.known
+			}
+			h.world.Edit(func(s *fleettest.State) { s.Cluster(east, "prod").Nodegroup("ng-a").Desired = tc.desired })
+			base := health.TakeBaseline(ctx, fake.NewClientset(), "prod")
+			results := health.Run(ctx, health.Verify([]string{"ng-a"}, base, health.WaitOptions{}), in)
+			if results[1].Outcome != tc.want {
+				t.Fatal(results[1])
+			}
+		})
 	}
 }

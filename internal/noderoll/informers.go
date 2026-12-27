@@ -69,21 +69,26 @@ type informerSet struct {
 	nodesWatch, eventsWatch watchHealth
 }
 
+type watchState uint8
+
+const (
+	quietWatch watchState = iota
+	activeWatch
+	brokenWatch
+)
+
 // watchHealth records whether a watch broke. A reflector retries without
 // end, and a lister never returns an error, so a cache whose watch broke
 // would serve its last content as current: when the API goes away
 // mid-roll, the panel would freeze with no error.
 //
 // A reflector does not report every break. On a network that goes silent,
-// it retries its requests and calls no error handler. So heard says
+// it retries its requests and calls no error handler. So consume reports
 // whether the watch delivered anything, and the observer lists when it
 // did not for watchProofLimit.
 type watchHealth struct {
-	mu     sync.Mutex
-	broken bool
-	// events is true when the watch delivered an event since the last
-	// call of heard.
-	events bool
+	mu    sync.Mutex
+	state watchState
 	// delivery, when set, gets a value after each event, without
 	// blocking: a test waits on it.
 	delivery chan<- struct{}
@@ -100,7 +105,7 @@ func (w *watchHealth) failed(ctx context.Context, r *cache.Reflector, err error)
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.broken = true
+	w.state = brokenWatch
 }
 
 // delivered records that the watch delivered an event: a reflector that
@@ -109,20 +114,22 @@ func (w *watchHealth) failed(ctx context.Context, r *cache.Reflector, err error)
 func (w *watchHealth) delivered() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.broken, w.events = false, true
+	w.state = activeWatch
 	select {
 	case w.delivery <- struct{}{}:
 	default:
 	}
 }
 
-// heard reports whether the watch delivered an event since the last call.
-func (w *watchHealth) heard() bool {
+// consume checks trust and consumes activity in one critical section.
+func (w *watchHealth) consume() watchState {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	heard := w.events
-	w.events = false
-	return heard
+	state := w.state
+	if state == activeWatch {
+		w.state = quietWatch
+	}
+	return state
 }
 
 // lags records that the cache of the watch does not hold what a list
@@ -130,14 +137,14 @@ func (w *watchHealth) heard() bool {
 func (w *watchHealth) lags() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.broken = true
+	w.state = brokenWatch
 }
 
 // ok reports whether the cache of the watch is current.
 func (w *watchHealth) ok() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return !w.broken
+	return w.state != brokenWatch
 }
 
 // watch sets the error handler of an informer and the event handler that

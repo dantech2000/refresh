@@ -17,8 +17,8 @@ func (r *runner) checkpoint(next StepRef, what string) bool {
 	answer, err := r.hooks.Checkpoint(r.ctx, next)
 	release()
 	switch {
-	case err != nil && r.ctx.Err() != nil:
-		r.recordInterrupt()
+	case r.ctx.Err() != nil:
+		r.endAtHook("the checkpoint before " + what)
 		return false
 	case err != nil:
 		r.stop = &stop{status: Failed, err: fmt.Errorf("the checkpoint before %s failed: %w; nothing more was changed", what, err)}
@@ -29,6 +29,14 @@ func (r *runner) checkpoint(next StepRef, what string) bool {
 		return false
 	}
 	return true
+}
+
+// endAtHook records a parent cancellation or deadline while waiting
+// for permission. Neither has a step result to carry the error.
+func (r *runner) endAtHook(what string) {
+	if !r.recordInterrupt() {
+		r.stop = &stop{status: Failed, err: fmt.Errorf("timed out at %s; nothing more was changed", what)}
+	}
 }
 
 // answer is how a question to a person ended.
@@ -50,10 +58,13 @@ const (
 // what Ask returns: every question of a run goes through it. The caller
 // stops the budgets, and decides what each ending does to the run.
 func (r *runner) ask(q Question) (answer, error) {
+	if err := r.ctx.Err(); err != nil {
+		return askInterrupted, err
+	}
 	yes, err := r.hooks.Ask(r.ctx, q)
 	switch {
-	case err != nil && r.ctx.Err() != nil:
-		return askInterrupted, err
+	case r.ctx.Err() != nil:
+		return askInterrupted, r.ctx.Err()
 	case err != nil:
 		return askFailed, err
 	case !yes:

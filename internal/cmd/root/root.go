@@ -261,12 +261,6 @@ func (o *options) complete(flags *pflag.FlagSet, f *cmdutil.Factory) error {
 		return err
 	}
 
-	// Any one of the three turns color off; nothing turns it back on.
-	// NO_COLOR is not parsed as a boolean: no-color.org says that any
-	// non-empty value counts.
-	f.IOStreams.Dumb = os.Getenv("TERM") == "dumb"
-	f.IOStreams.NoColor = o.noColor || os.Getenv("NO_COLOR") != "" || f.IOStreams.Dumb
-
 	regions, err := o.regionNames(flags)
 	if err != nil {
 		return err
@@ -285,6 +279,12 @@ func (o *options) complete(flags *pflag.FlagSet, f *cmdutil.Factory) error {
 			return err
 		}
 	}
+
+	// Any one of the three turns color off; nothing turns it back on.
+	// NO_COLOR is not parsed as a boolean: no-color.org says that any
+	// non-empty value counts.
+	f.IOStreams.Dumb = os.Getenv("TERM") == "dumb"
+	f.IOStreams.NoColor = o.noColor || os.Getenv("NO_COLOR") != "" || f.IOStreams.Dumb
 
 	if f.RouteLogs != nil {
 		f.RouteLogs(level)

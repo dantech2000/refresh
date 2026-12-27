@@ -169,7 +169,11 @@ func (o *updateOptions) selector() *change.Selector {
 		return nil
 	}
 	filters := o.filters
-	return &change.Selector{
+	args := make([]string, len(filters))
+	for i, f := range filters {
+		args[i] = f.String()
+	}
+	return &change.Selector{Filters: args,
 		Text:  filters.String(),
 		Match: func(n fleet.Nodegroup) bool { return filters.Match(filterValues(n)) },
 	}

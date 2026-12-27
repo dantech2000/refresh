@@ -62,6 +62,15 @@ func (e timeoutError) Is(target error) bool { return target == context.DeadlineE
 // deadline, and it needs the time of one request to get its answer.
 const finalPollGrace = 10 * time.Second
 
+type budgetState uint8
+
+const (
+	budgetUnlimited budgetState = iota
+	budgetPaused
+	budgetRunning
+	budgetStopped
+)
+
 // budget is a time limit on the clock of the run that can be stopped
 // while a person answers a question. It ends its context with a cause
 // when it runs out.
@@ -84,8 +93,7 @@ type budget struct {
 	cause  error
 	cancel context.CancelCauseFunc
 
-	limited   bool
-	running   bool
+	state     budgetState
 	deadline  time.Time     // while running
 	remaining time.Duration // while paused
 	// grace is added to the timer, and not to the deadline: see
@@ -101,34 +109,43 @@ type budget struct {
 // running yet. A limit of zero or less never runs out.
 func newBudget(parent context.Context, now func() time.Time, limit time.Duration, cause error) (context.Context, *budget) {
 	ctx, cancel := context.WithCancelCause(parent)
-	return ctx, &budget{now: now, cause: cause, cancel: cancel, limited: limit > 0, remaining: limit}
+	b := &budget{now: now, cause: cause, cancel: cancel, remaining: limit}
+	if limit > 0 {
+		b.state = budgetPaused
+	}
+	return ctx, b
 }
 
 // start runs the clock of the budget. It does nothing while it runs.
 func (b *budget) start() {
-	if !b.limited || b.running {
+	if b.state != budgetPaused {
 		return
 	}
 	if b.remaining <= 0 {
 		b.cancel(b.cause)
 		return
 	}
-	b.running = true
+	b.state = budgetRunning
 	b.deadline = b.now().Add(b.remaining)
 	expire := func() { b.cancel(b.cause) }
+	// Adding the final poll grace must not turn a long timeout negative.
+	delay := b.remaining + b.grace
+	if delay < b.remaining {
+		delay = time.Duration(1<<63 - 1)
+	}
 	if b.afterFunc != nil {
-		b.stopTimer = b.afterFunc(b.remaining+b.grace, expire)
+		b.stopTimer = b.afterFunc(delay, expire)
 		return
 	}
-	b.stopTimer = time.AfterFunc(b.remaining+b.grace, expire).Stop
+	b.stopTimer = time.AfterFunc(delay, expire).Stop
 }
 
 // pause stops the clock until the next start.
 func (b *budget) pause() {
-	if !b.running {
+	if b.state != budgetRunning {
 		return
 	}
-	b.running = false
+	b.state = budgetPaused
 	b.stopTimer()
 	b.remaining = max(b.deadline.Sub(b.now()), 0)
 }
@@ -137,7 +154,7 @@ func (b *budget) pause() {
 // is zero or less at and after it. It returns false for a budget that has
 // no limit or does not run. A nil budget has no limit.
 func (b *budget) left() (time.Duration, bool) {
-	if b == nil || !b.running {
+	if b == nil || b.state != budgetRunning {
 		return 0, false
 	}
 	return b.deadline.Sub(b.now()), true
@@ -146,7 +163,7 @@ func (b *budget) left() (time.Duration, bool) {
 // check ends the context when the budget has run out on the clock of the
 // run, and reports whether it has. A nil budget never runs out.
 func (b *budget) check() bool {
-	if b != nil && b.running && !b.now().Before(b.deadline) {
+	if b != nil && b.state == budgetRunning && !b.now().Before(b.deadline) {
 		b.cancel(b.cause)
 		return true
 	}
@@ -156,6 +173,7 @@ func (b *budget) check() bool {
 // stop ends the budget and releases its context.
 func (b *budget) stop() {
 	b.pause()
+	b.state = budgetStopped
 	b.cancel(context.Canceled)
 }
 

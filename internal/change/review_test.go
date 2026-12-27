@@ -830,28 +830,7 @@ func TestRun_AddonDegradesBeforeSubmit(t *testing.T) {
 // The same warning without --yes: the run asks, or fails the step when
 // it cannot ask.
 func TestRun_AddonDegradesBeforeSubmit_Question(t *testing.T) {
-	t.Run("a person is asked: yes", func(t *testing.T) {
-		e := newEnv(t, newWorld(nil))
-		// Two plans of three describes each, around the first question.
-		degrade(e, 7)
-		s := &script{t: t, answers: []bool{true, true}}
-		res, err := Run(testContext(t), e.deps, request("vpc-cni"), s.hooks())
-		if err != nil || res.Status != Succeeded {
-			t.Fatalf("result = %s, %v (%v); want Succeeded", res.Status, err, res.Err)
-		}
-		if diff := cmp.Diff([]QuestionKind{ConfirmStart, GateWarnings}, s.kinds()); diff != "" {
-			t.Fatalf("questions (-want +got):\n%s", diff)
-		}
-		q := s.asked[1]
-		if q.Text != capitalize(worse)+". Continue with add-on vpc-cni?" || q.Step.Name != "vpc-cni" {
-			t.Errorf("question = %+v", q)
-		}
-		// The add-on is read again after the answer, and then updated.
-		ops := e.operations(0)
-		if diff := cmp.Diff([]string{"eks:DescribeAddon", "eks:DescribeAddon", "eks:UpdateAddon"}, ops[slices.Index(ops, "eks:UpdateAddon")-2:slices.Index(ops, "eks:UpdateAddon")+1]); diff != "" {
-			t.Errorf("the requests around the answer (-want +got):\n%s", diff)
-		}
-	})
+	t.Run("a person is asked: yes", acceptDegradedAddon)
 	t.Run("a person is asked: no", func(t *testing.T) {
 		e := newEnv(t, newWorld(nil))
 		degrade(e, 7)
@@ -1146,7 +1125,8 @@ func TestRegate_FailuresAndQuestionBudget(t *testing.T) {
 			r := &runner{ctx: testContext(t), d: e.deps, common: Common{Policy: tt.policy}, hooks: s.hooks()}
 			r.newRead(r.common.Limits.Read)
 			defer r.read.stop()
-			out, ok, _ := r.regate(cp, step, quota, tt.mayAsk)
+			out, action := r.regate(cp, step, quota, tt.mayAsk)
+			ok := action != gateStop
 			if ok != tt.wantOK || out.Status != tt.status || len(s.asked) != tt.asked {
 				t.Errorf("regate = %v, step %q, %d questions; want %v, %q, %d", ok, out.Status, len(s.asked), tt.wantOK, tt.status, tt.asked)
 			}
@@ -1162,5 +1142,45 @@ func TestRegate_FailuresAndQuestionBudget(t *testing.T) {
 				t.Errorf("a run that succeeds after it exits %d, want 4", got)
 			}
 		})
+	}
+}
+
+func acceptDegradedAddon(t *testing.T) {
+	e := newEnv(t, newWorld(nil))
+	// Two plans of three describes each, around the first question.
+	degrade(e, 7)
+	s := &script{t: t, answers: []bool{true, true}}
+	afterAnswer := 0
+	hooks := s.hooks()
+	hooks.Ask = func(ctx context.Context, q Question) (bool, error) {
+		yes, err := s.ask(ctx, q)
+		if q.Kind == GateWarnings {
+			afterAnswer = len(e.srv.Requests())
+		}
+		return yes, err
+	}
+	res, err := Run(testContext(t), e.deps, request("vpc-cni"), hooks)
+	if err != nil || res.Status != Succeeded {
+		t.Fatalf("result = %s, %v (%v); want Succeeded", res.Status, err, res.Err)
+	}
+	if diff := cmp.Diff([]QuestionKind{ConfirmStart, GateWarnings}, s.kinds()); diff != "" {
+		t.Fatalf("questions (-want +got):\n%s", diff)
+	}
+	q := s.asked[1]
+	if q.Text != capitalize(worse)+". Continue with add-on vpc-cni?" || q.Step.Name != "vpc-cni" {
+		t.Errorf("question = %+v", q)
+	}
+	// The add-on is read again after the answer, and then updated.
+	var ops []fleettest.Operation
+	for _, r := range e.srv.Requests()[afterAnswer:] {
+		if r.Input["addonName"] == "vpc-cni" {
+			ops = append(ops, r.Operation)
+			if r.Operation == fleettest.EKSUpdateAddon {
+				break
+			}
+		}
+	}
+	if diff := cmp.Diff([]fleettest.Operation{fleettest.EKSDescribeAddon, fleettest.EKSDescribeAddon, fleettest.EKSUpdateAddon}, ops); diff != "" {
+		t.Errorf("requests for vpc-cni after consent (-want +got):\n%s", diff)
 	}
 }

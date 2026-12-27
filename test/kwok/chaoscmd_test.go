@@ -513,6 +513,30 @@ func onPoll(n int32, f func()) func(context.Context, awsxtest.Request) {
 	}
 }
 
+// joinOnRoll supplies the two replacements EKS would create. The fake
+// AWS service has no connection to the Kubernetes control plane.
+func (c *cluster) joinOnRoll(t *testing.T, e *cmdtest.Fake, group string) {
+	t.Helper()
+	previous := e.Server.OnRequest
+	join := onFirst(fleettest.EKSUpdateNodegroupVersion, func() {
+		names := []string{group + "-replacement-1", group + "-replacement-2"}
+		c.addNodes(group, names...)
+		t.Cleanup(func() {
+			for _, name := range names {
+				if err := c.client.CoreV1().Nodes().Delete(c.t.Context(), name, metav1.DeleteOptions{}); err != nil {
+					t.Errorf("removing replacement %s: %v", name, err)
+				}
+			}
+		})
+	})
+	e.Server.OnRequest = func(ctx context.Context, r awsxtest.Request) {
+		if previous != nil {
+			previous(ctx, r)
+		}
+		join(ctx, r)
+	}
+}
+
 // TestKwokChaosUpgradePhases breaks the Kubernetes API after an upgrade
 // passed its gate and started the control plane. The plan runs the gate
 // of the nodegroups before any change, and each nodegroup runs it again
@@ -578,6 +602,9 @@ func TestKwokChaosUpgradePhases(t *testing.T) {
 			p := c.newProxy(t)
 			e := fakeAt(t, engineWorld(p.url(), "1.32"), c.kubeconfigVia(t, p))
 			e.Server.OnRequest = onFirst(fleettest.EKSUpdateClusterVersion, func() { tt.atControlPlane(p) })
+			if tt.exit == exitcode.Blocked && len(tt.rolled) > 0 {
+				c.joinOnRoll(t, e, api)
+			}
 			args := append([]string{"cluster", "upgrade", clusterName, "--to", "1.33", "-o", "json", "--timeout", "5s"}, tt.args...)
 			got := runCmd(t.Context(), t, e, 90*time.Second, args...)
 			t.Logf("%s\nstderr:\n%s", got, got.stderr)
@@ -658,8 +685,8 @@ func TestKwokChaosWait(t *testing.T) {
 		// verified is the exit code of a run that verifies the roll.
 		verified int
 	}{
-		// The client opens a new connection, and the verification reads.
-		{name: "every connection drops", do: func(p *proxy) { p.drop() }, verified: exitcode.OK},
+		// The client reconnects. It can now verify that no replacements joined.
+		{name: "every connection drops", do: func(p *proxy) { p.drop() }, verified: exitcode.VerifyFailed},
 		{name: "the port closes", do: func(p *proxy) { p.stopListening(); p.drop() }, verified: exitcode.Incomplete},
 		{name: "every new connection is cut in its answers", do: func(p *proxy) { p.set(fault{cutAfter: 9000}); p.drop() }, verified: exitcode.Incomplete},
 		// The reads of the verification hang. The wait budget ends them:
@@ -669,6 +696,9 @@ func TestKwokChaosWait(t *testing.T) {
 	for _, b := range breaks {
 		t.Run(b.name+"/with the verification", func(t *testing.T) {
 			e, world, got, _ := c.rollBroken(t, b.do, false, "-o", "json", "--wait-timeout", "5s")
+			if b.verified == exitcode.VerifyFailed && !strings.Contains(got.err, "NodesReady") {
+				t.Errorf("missing capacity was not reported: %s", got.err)
+			}
 			if got.exit != b.verified {
 				t.Errorf("exit code = %d, want %d", got.exit, b.verified)
 			}
@@ -846,6 +876,9 @@ func TestKwokChaosCombined(t *testing.T) {
 				// The poll that is denied is the moment at which the port
 				// closes.
 				e.Server.OnRequest = onFirst(fleettest.EKSDescribeUpdate, func() { p.stopListening(); p.drop() })
+			}
+			if tt.ended {
+				c.joinOnRoll(t, e, web)
 			}
 			got := runCmd(t.Context(), t, e, 90*time.Second, rollArgs("--require-healthy", "-o", "json", "--timeout", "20s")...)
 			t.Logf("%s\nstderr:\n%s", got, got.stderr)

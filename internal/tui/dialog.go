@@ -40,14 +40,43 @@ type planning struct {
 	cancel context.CancelFunc
 }
 
+// inputMode is shared by rendering and key dispatch.
+type inputMode uint8
+
+const (
+	browsing inputMode = iota
+	showingHelp
+	choosingTarget
+	awaitingPlan
+	reviewingPlan
+	startingChange
+)
+
+func (m Model) inputMode() inputMode {
+	switch {
+	case m.help:
+		return showingHelp
+	case m.pick != nil:
+		return choosingTarget
+	case m.confirm != nil && m.starting:
+		return startingChange
+	case m.confirm != nil:
+		return reviewingPlan
+	case m.planning != nil:
+		return awaitingPlan
+	default:
+		return browsing
+	}
+}
+
 // openDialog returns the dialog on screen, if any.
 func (m Model) openDialog() (dialogParts, bool) {
-	switch {
-	case m.pick != nil:
+	switch m.inputMode() {
+	case choosingTarget:
 		return m.pickerParts(dialogWidth(m.w, 96)), true
-	case m.confirm != nil:
+	case reviewingPlan, startingChange:
 		return m.confirmParts(dialogWidth(m.w, 116)), true
-	case m.help:
+	case showingHelp:
 		return m.helpParts(dialogWidth(m.w, 100)), true
 	}
 	return dialogParts{}, false
@@ -88,7 +117,7 @@ func (m *Model) start() tea.Cmd {
 	m.starting, m.confirmErr = true, ""
 	return m.guard(func() tea.Msg {
 		cid, err := b.Start(ctx, id)
-		return startedMsg{id: cid, err: err}
+		return startedMsg{proposal: id, id: cid, err: err}
 	})
 }
 
@@ -124,6 +153,10 @@ func (m *Model) planRoll() tea.Cmd {
 	items := patchItems(c)
 	switch len(items) {
 	case 0:
+		if !patchKnown(c.Snapshot) {
+			m.say(view.Unknown, "could not verify every nodegroup in %s", c.Name)
+			return nil
+		}
 		m.say(view.Healthy, "every nodegroup in %s is current", c.Name)
 		return nil
 	case 1:
@@ -132,6 +165,21 @@ func (m *Model) planRoll() tea.Cmd {
 		m.openPicker(&picker{title: "Roll which nodegroup?", items: items})
 		return nil
 	}
+}
+
+func patchKnown(s *fleet.Snapshot) bool {
+	if s == nil || s.Have.Cluster != fleet.Collected || s.Have.Nodegroups != fleet.Collected {
+		return false
+	}
+	for _, n := range s.Nodegroups {
+		if status, known := n.AMIStatus(); !known || status != apidoc.AMILatest {
+			return false
+		}
+		if _, known := s.VersionBehind(n); !known {
+			return false
+		}
+	}
+	return true
 }
 
 // patchItems are the nodegroups p offers: one on an outdated AMI gets a
@@ -261,7 +309,7 @@ func (m Model) pickerParts(w int) dialogParts {
 // dialogBindings apply while the proposal dialog is open. y starts the
 // change: the one key that changes a cluster.
 func dialogBindings() []binding {
-	canStart := func(m Model) bool { return m.confirm != nil && !m.confirm.Blocked && !m.starting }
+	canStart := func(m Model) bool { return m.inputMode() == reviewingPlan && !m.confirm.Blocked }
 	return []binding{
 		{keys: []string{"y"}, label: "y", desc: "start the change", when: canStart, do: func(m *Model) tea.Cmd { return m.start() }},
 		{keys: []string{"c"}, label: "c", desc: "copy the command to the clipboard (OSC 52; the terminal decides)", do: func(m *Model) tea.Cmd {
@@ -278,7 +326,7 @@ func dialogBindings() []binding {
 func (m Model) confirmParts(w int) dialogParts {
 	p := m.confirm
 	inner := w - 4
-	title := kindLabel(p.Action.Kind()) + " " + string(p.Action.Target().Name)
+	title := kindLabel(p.Action.Kind()) + " " + string(p.Action.Target().Name) + " (" + string(p.Action.Target().Region) + ")"
 	head := Block{joinRight(Line{bold(view.RoleAccent, title)}, Line{dim("dry run · nothing changed yet")}, inner), {}}
 	var body Block
 	for _, cp := range p.Doc.Clusters {

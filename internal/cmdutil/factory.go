@@ -27,6 +27,8 @@ type Factory struct {
 	// Contexts returns the store of the saved refresh contexts. A command
 	// calls it when it needs the store, not before.
 	Contexts func() (*contexts.Store, error)
+	// The cluster, region and profile must come from one file revision.
+	active func() (contextSelection, error)
 
 	// AWS returns the provider of AWS clients. A command calls it when it
 	// is about to use AWS, not before: the first call loads the AWS

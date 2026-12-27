@@ -79,3 +79,5 @@ refresh cluster list [flags]
 
 * [refresh cluster](refresh_cluster.md)	 - Work with EKS clusters
 
+
+<!-- refresh gen-docs -->

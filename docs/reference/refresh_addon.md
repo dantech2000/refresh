@@ -55,3 +55,5 @@ refresh addon [flags]
 * [refresh addon list](refresh_addon_list.md)	 - List the add-ons of a cluster
 * [refresh addon update](refresh_addon_update.md)	 - Update add-ons of a cluster
 
+
+<!-- refresh gen-docs -->

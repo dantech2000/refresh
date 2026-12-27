@@ -195,6 +195,7 @@ func notifyContext(parent context.Context) (context.Context, context.CancelFunc)
 	ctx, cancel := context.WithCancel(parent)
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	released := make(chan struct{})
 	go func() {
 		select {
 		case <-signals:
@@ -202,6 +203,7 @@ func notifyContext(parent context.Context) (context.Context, context.CancelFunc)
 		}
 		signal.Stop(signals)
 		cancel()
+		close(released)
 	}()
-	return ctx, cancel
+	return ctx, func() { cancel(); <-released }
 }

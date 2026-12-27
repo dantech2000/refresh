@@ -239,8 +239,16 @@ func (m Model) nodegroupsCell(c state.Cluster) Line {
 		return Line{dim("?")}
 	}
 	l := Line{tx(strconv.Itoa(len(c.Snapshot.Nodegroups))), sp(1)}
-	stale := c.Findings.StaleAMIs + c.Findings.BehindNodegroups
-	unread := c.Findings.UnreadAMIs + c.Findings.UnreadAddons
+	if !c.Snapshot.Have.Nodegroups.Listed() {
+		return Line{dim("?")}
+	}
+	stale := 0
+	for _, n := range c.Snapshot.Nodegroups {
+		if status, _ := n.AMIStatus(); status == apidoc.AMIOutdated || behindCP(c.Snapshot, n) {
+			stale++
+		}
+	}
+	unread := c.Findings.UnreadAMIs + c.Findings.UncomparedAMIs
 	switch {
 	case c.ChangingKind(apidoc.StepNodegroup):
 		return append(l, m.mark(view.Progress))
@@ -259,12 +267,29 @@ func (m Model) addonsCell(c state.Cluster) Line {
 	switch {
 	case c.Snapshot == nil:
 		return Line{dim("?")}
+	case !c.Snapshot.Have.Addons.Listed():
+		return Line{dim("?")}
 	case c.ChangingKind(apidoc.StepAddon):
 		return Line{m.tok(view.Progress, "updating")}
 	case len(c.Findings.BehindAddons) > 0:
 		return Line{m.tok(view.Warn, fmt.Sprintf("%d stale", len(c.Findings.BehindAddons)))}
 	}
+	if !addonsKnown(c.Snapshot) {
+		return Line{dim("unknown")}
+	}
 	return Line{m.tok(view.Healthy, "current")}
+}
+
+func addonsKnown(s *fleet.Snapshot) bool {
+	if s == nil || s.Have.Addons != fleet.Collected {
+		return false
+	}
+	for _, a := range s.Addons {
+		if _, ok := a.Behind(); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // statusText is the one phrase of the STATUS column.
@@ -321,7 +346,7 @@ func (m Model) clusterCard(w int) Block {
 		body = append(body, append(append(line, sp(3)), support...))
 	}
 	stale := staleItems(snap)
-	if len(stale) == 0 && !c.Incomplete {
+	if len(stale) == 0 && !c.Incomplete && patchKnown(snap) && addonsKnown(snap) {
 		body = append(body, Line{m.tok(view.Healthy, "every nodegroup and add-on is current")})
 	}
 	body = append(body, m.staleRows(stale, w-4)...)

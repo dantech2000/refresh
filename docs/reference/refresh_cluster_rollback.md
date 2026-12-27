@@ -84,7 +84,7 @@ refresh cluster rollback [cluster] [flags]
       --rollback-timeout duration          Time that EKS gives the control-plane rollback: whole minutes from 2h to 168h; 0 leaves the default of EKS
       --skip-health-check[=true|false]     Skip the health gate before the change
       --skip-insights-check[=true|false]   Roll back past blocking insights, and send force to EKS (not recommended)
-      --skip-nodegroup strings             Leave these nodegroups alone, by exact name
+      --skip-nodegroup strings             Leave these nodegroups alone, by exact name (default [])
       --skip-verify[=true|false]           Skip the verification after each nodegroup roll
       --wait-timeout duration              How long to wait for the whole rollback; 0 means no limit (default 4h0m0s)
   -y, --yes[=true|false]                   Do not prompt; required with -o json|yaml and without a terminal
@@ -109,3 +109,5 @@ refresh cluster rollback [cluster] [flags]
 
 * [refresh cluster](refresh_cluster.md)	 - Work with EKS clusters
 
+
+<!-- refresh gen-docs -->

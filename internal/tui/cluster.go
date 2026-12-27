@@ -167,7 +167,7 @@ func (m Model) insightRows(rep *health.ReadinessReport, w, room int) Block {
 		l = append(l, Line{tx(in.Name)}.Fit(min(40, w/2))...)
 		out = append(out, append(l, sp(1), sub(in.StatusReason)).Fit(w))
 	}
-	if notPassing == 0 && rep.InsightsEvaluated {
+	if notPassing == 0 && rep.InsightsEvaluated && len(rep.Insights) > 0 {
 		out = append(out, Line{sp(1), m.tok(view.Healthy, "every insight is passing")})
 	}
 	return out

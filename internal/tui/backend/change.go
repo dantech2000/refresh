@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -158,38 +157,64 @@ func (b *Live) Plan(ctx context.Context, a state.Action) (state.Proposal, error)
 		return state.Proposal{}, fmt.Errorf("invalid action %T", a)
 	}
 	key := a.Target()
-	b.mu.Lock()
-	known := slices.ContainsFunc(b.clusters, func(c state.Cluster) bool { return c.Key == key })
-	b.mu.Unlock()
-	if !known {
-		return state.Proposal{}, &ClusterError{key, ErrUnknownCluster}
-	}
 	req, err := b.request(a)
 	if err != nil {
 		return state.Proposal{}, err
 	}
+	b.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		b.mu.Unlock()
+		return state.Proposal{}, err
+	}
+	if b.closed || b.ctx.Err() != nil {
+		b.mu.Unlock()
+		return state.Proposal{}, ErrClosing
+	}
+	if !slices.ContainsFunc(b.clusters, func(c state.Cluster) bool { return c.Key == key }) {
+		b.mu.Unlock()
+		return state.Proposal{}, &ClusterError{key, ErrUnknownCluster}
+	}
+	// Order proposals by request. Slow reads may finish out of order.
+	b.nextProposal++
+	id := b.nextProposal
+	b.reviewTarget = key
+	b.wg.Add(1)
+	defer b.wg.Done()
+	b.proposal = nil
+	b.mu.Unlock()
 	ctx, cancel := b.withTimeoutOf(ctx)
 	defer cancel()
+	stop := context.AfterFunc(b.ctx, cancel)
+	defer stop()
 	plan, err := change.NewPlan(ctx, b.depsFor(string(key.Region)), req)
 	if err != nil {
 		return state.Proposal{}, err
 	}
-	// A dry run that esc cancelled is not the newest: it must not take
-	// the place of a later one.
-	if err := ctx.Err(); err != nil {
-		return state.Proposal{}, err
-	}
-	b.mu.Lock()
-	b.nextProposal++
 	p := &proposal{Proposal: state.Proposal{
-		ID: b.nextProposal, Action: a, Plan: plan, Doc: plan.Document(), Command: b.command(string(key.Region), req),
+		ID: id, Action: a, Plan: plan, Doc: plan.Document(), Command: b.command(string(key.Region), req),
 		Blocked: plan.Decision() == change.DecisionBlocked,
 	}, request: req}
-	b.proposal = p
-	b.mu.Unlock()
+	if err := b.publishProposal(ctx, p); err != nil {
+		return state.Proposal{}, err
+	}
 	// The proposal is not part of the state: the caller has it, and no
 	// state changed.
 	return p.Proposal, nil
+}
+
+func (b *Live) publishProposal(ctx context.Context, p *proposal) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch {
+	case b.closed || b.ctx.Err() != nil:
+		return ErrClosing
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case p.ID != b.nextProposal:
+		return ErrStaleProposal
+	}
+	b.proposal = p
+	return nil
 }
 
 // Start runs the newest proposal. Without --allow-changes it is refused
@@ -197,7 +222,7 @@ func (b *Live) Plan(ctx context.Context, a state.Action) (state.Proposal, error)
 // change.Start. The proposal is consumed under the lock, so one
 // confirmation starts one run; the run gets the reviewed plan as its
 // consent and the backend's context, not the caller's.
-func (b *Live) Start(_ context.Context, id state.ProposalID) (state.ChangeID, error) {
+func (b *Live) Start(ctx context.Context, id state.ProposalID) (state.ChangeID, error) {
 	if !b.opts.AllowChanges {
 		return 0, ErrReadOnly
 	}
@@ -205,6 +230,8 @@ func (b *Live) Start(_ context.Context, id state.ProposalID) (state.ChangeID, er
 	defer b.mu.Unlock()
 	p := b.proposal
 	switch {
+	case ctx.Err() != nil:
+		return 0, ctx.Err()
 	case p == nil || p.ID != id:
 		return 0, ErrStaleProposal
 	case p.Blocked:
@@ -216,10 +243,12 @@ func (b *Live) Start(_ context.Context, id state.ProposalID) (state.ChangeID, er
 		return 0, ErrClosing
 	}
 	b.proposal = nil
+	b.reviewTarget = state.Key{}
 	h := change.Start(b.ctx, b.depsFor(string(p.Action.Target().Region)), change.WithExpect(p.request, p.Plan))
+	b.say(p.Action.Target(), view.Progress, "started "+p.Action.Describe(false))
 	e := b.add(h, p.Action.Target(), false, change.Resource{})
 	e.command = p.Command
-	b.say(p.Action.Target(), view.Progress, "started "+p.Action.Describe(false))
+
 	b.bumpLocked()
 	return e.id, nil
 }
@@ -229,14 +258,17 @@ func (b *Live) Start(_ context.Context, id state.ProposalID) (state.ChangeID, er
 // follows the handle is one that Run waits for.
 func (b *Live) add(h *change.Handle, key state.Key, elsewhere bool, r change.Resource) *entry {
 	b.nextChange++
-	e := &entry{id: b.nextChange, key: key, handle: h, elsewhere: elsewhere, resource: r, view: h.View()}
+	e := &entry{id: b.nextChange, key: key, handle: h, elsewhere: elsewhere, resource: r}
 	b.entries = append(b.entries, e)
 	b.publishedRows = nil
 	b.byCluster[key] = append(b.byCluster[key], e.id)
-	// The watch may have attached already: a state that shows its steps
-	// has its line in the feed too.
-	b.announceLocked(e)
-	b.wg.Go(func() { b.follow(e) })
+	// A fast handle may have finished before registration. Publish its
+	// log and release its claim as part of this same transaction.
+	v, entries := h.Snapshot(0)
+	after, finished := b.storeLocked(e, 0, v, entries)
+	if !finished {
+		b.wg.Go(func() { b.follow(e, after) })
+	}
 	return e
 }
 
@@ -257,13 +289,11 @@ func (b *Live) announceLocked(e *entry) {
 // read that sees the handle finished: that read releases the claim under
 // the same lock, so no state shows the change finished with its claim
 // held or its end unsaid.
-func (b *Live) follow(e *entry) {
-	after := uint64(0)
+func (b *Live) follow(e *entry, after uint64) {
 	for {
 		ch := e.handle.Changed()
 		var finished bool
 		after, finished = b.store(e, after)
-		b.bump()
 		if finished {
 			return
 		}
@@ -281,10 +311,15 @@ func (b *Live) follow(e *entry) {
 // to, which never writes inside the length that a published state holds,
 // or cut into a new slice.
 func (b *Live) store(e *entry, after uint64) (uint64, bool) {
-	v := e.handle.View()
-	entries := e.handle.Events(after)
+	v, entries := e.handle.Snapshot(after)
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	after, finished := b.storeLocked(e, after, v, entries)
+	b.bumpLocked()
+	return after, finished
+}
+
+func (b *Live) storeLocked(e *entry, after uint64, v change.View, entries []change.LogEntry) (uint64, bool) {
 	e.view = v
 	b.announceLocked(e)
 	if len(entries) > 0 {
@@ -297,16 +332,11 @@ func (b *Live) store(e *entry, after uint64) (uint64, bool) {
 			continue
 		}
 		if nodes == nil {
-			nodes = maps.Clone(e.nodes)
-			if nodes == nil {
-				nodes = map[change.StepRef][]noderoll.Event{}
-			}
+			nodes = map[change.StepRef][]noderoll.Event{}
 		}
 		nodes[ref] = p.Nodes.Recent
 	}
-	if nodes != nil {
-		e.nodes = nodes
-	}
+	e.nodes = nodes
 	finished := v.State == change.Finished
 	if finished {
 		b.releaseLocked(e)
@@ -364,10 +394,7 @@ func (b *Live) releaseLocked(e *entry) {
 		b.say(e.key, status, text)
 	}
 	b.trimLocked()
-	select {
-	case b.refetch <- e.key:
-	default:
-	}
+	b.queueRefetch(e.key)
 }
 
 // trimLocked drops the oldest finished changes past keptFinished, own and
@@ -425,7 +452,7 @@ func (b *Live) adopt() {
 			}
 		}
 		b.forgetIdle(target, snap, resources)
-		if len(b.byCluster[c.Key]) > 0 {
+		if slices.ContainsFunc(b.entries, func(e *entry) bool { return !e.elsewhere && e.key == c.Key && e.view.State != change.Finished }) {
 			continue
 		}
 		if ended, ok := b.ended[c.Key]; ok && snap.FetchedAt.Before(ended) {
@@ -456,7 +483,7 @@ func (b *Live) adopt() {
 func (b *Live) forgetIdle(target change.Target, snap *fleet.Snapshot, updating []change.Resource) {
 	now := b.opts.Now()
 	for r, at := range b.idle {
-		if now.Sub(at) >= idleRetry {
+		if now.Before(at) || now.Sub(at) >= idleRetry {
 			delete(b.idle, r)
 			continue
 		}
@@ -474,15 +501,33 @@ func (b *Live) forgetIdle(target change.Target, snap *fleet.Snapshot, updating [
 	}
 }
 
+// BeginShutdown closes admission and captures unfinished work in the same
+// critical section. Cancel the session after capturing it.
+func (b *Live) BeginShutdown() []state.Change {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	return b.unfinishedLocked()
+}
+
 // Unfinished returns the changes of this session that have not ended,
 // for the words on the way out: they keep running in EKS.
 func (b *Live) Unfinished() []state.Change {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.unfinishedLocked()
+}
+
+func (b *Live) unfinishedLocked() []state.Change {
 	var out []state.Change
 	for _, e := range b.entries {
 		if e.view.State != change.Finished {
-			out = append(out, e.published())
+			// The follower may still be waiting for the backend lock.
+			c := e.published()
+			c.View = e.handle.View()
+			if c.State != change.Finished {
+				out = append(out, c)
+			}
 		}
 	}
 	return out
@@ -514,51 +559,43 @@ func (b *Live) running(key state.Key) state.ChangeID {
 	return 0
 }
 
-// find returns the entry of a change.
-func (b *Live) find(id state.ChangeID) (*entry, error) {
+// control serializes the last user action with shutdown. Handle methods
+// take only their own lock and never wait for a backend callback.
+func (b *Live) control(ctx context.Context, id state.ChangeID, apply func(*change.Handle) error) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	i := slices.IndexFunc(b.entries, func(e *entry) bool { return e.id == id })
-	if i < 0 {
-		return nil, ErrUnknownChange
+	if b.closed || b.ctx.Err() != nil {
+		return ErrClosing
 	}
-	return b.entries[i], nil
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, e := range b.entries {
+		if e.id == id {
+			return apply(e.handle)
+		}
+	}
+	return ErrUnknownChange
 }
 
 // Answer answers the open question of a change. The handle refuses the
 // answer for a change started elsewhere, a stale question, and a change
 // that has finished.
-func (b *Live) Answer(_ context.Context, id state.ChangeID, q change.QuestionID, yes bool) error {
-	e, err := b.find(id)
-	if err != nil {
-		return err
-	}
-	return e.handle.Answer(q, yes)
+func (b *Live) Answer(ctx context.Context, id state.ChangeID, q change.QuestionID, yes bool) error {
+	return b.control(ctx, id, func(h *change.Handle) error { return h.Answer(q, yes) })
 }
 
 // Pause holds a change at its next checkpoint.
-func (b *Live) Pause(_ context.Context, id state.ChangeID) error {
-	e, err := b.find(id)
-	if err != nil {
-		return err
-	}
-	return e.handle.Pause()
+func (b *Live) Pause(ctx context.Context, id state.ChangeID) error {
+	return b.control(ctx, id, (*change.Handle).Pause)
 }
 
 // Resume lets a paused change go on.
-func (b *Live) Resume(_ context.Context, id state.ChangeID) error {
-	e, err := b.find(id)
-	if err != nil {
-		return err
-	}
-	return e.handle.Resume()
+func (b *Live) Resume(ctx context.Context, id state.ChangeID) error {
+	return b.control(ctx, id, (*change.Handle).Resume)
 }
 
 // Stop ends a change at its next checkpoint.
-func (b *Live) Stop(_ context.Context, id state.ChangeID) error {
-	e, err := b.find(id)
-	if err != nil {
-		return err
-	}
-	return e.handle.Stop()
+func (b *Live) Stop(ctx context.Context, id state.ChangeID) error {
+	return b.control(ctx, id, (*change.Handle).Stop)
 }

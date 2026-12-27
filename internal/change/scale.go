@@ -307,7 +307,7 @@ func kubeAccess(d Deps, snap *fleet.Snapshot) (kubernetes.Interface, metricsv1be
 // profile is the AWS profile that refresh gives the SDK; a profile from
 // the environment is left to the environment.
 func scaleOutsideHint(snap *fleet.Snapshot, req ScaleRequest, step Step, profile string) string {
-	if step.Action != Submit || step.Sizes == nil {
+	if step.Action != Submit || step.Sizes == nil || step.Sizes.After.Desired <= step.Sizes.Before.Desired {
 		return ""
 	}
 	if snap.Have.Cluster != fleet.Collected || snap.Have.Nodegroups != fleet.Collected || snap.Have.Addons != fleet.Collected {
@@ -352,5 +352,5 @@ func scaleOutsideHint(snap *fleet.Snapshot, req ScaleRequest, step Step, profile
 		// "--profile=" keeps a name that starts with "-" a value.
 		command += " --profile=" + shellQuote(profile)
 	}
-	return "if the roll waits for capacity, scale this nodegroup outside refresh (EKS allows it during a roll): " + command
+	return "if the other update is a roll waiting for capacity, scale this nodegroup outside refresh (EKS allows it during a roll): " + command
 }

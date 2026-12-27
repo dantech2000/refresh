@@ -336,19 +336,35 @@ func karpenterInstances(ctx context.Context, c *awsx.Clients, cluster string) (b
 		err   error
 	}
 	answers, started := fanout.ForEachIn(ctx, nil, owners, func(ctx context.Context, owner ec2types.Filter) answer {
-		out, err := c.EC2.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
-			MaxResults: aws.Int32(5),
-			Filters: []ec2types.Filter{
-				owner,
-				{Name: aws.String("tag-key"), Values: karpenterTagKeys},
-				{Name: aws.String("instance-state-name"), Values: []string{"pending", "running"}},
-			},
-		})
-		if err != nil {
-			return answer{err: err}
+		var cursor awsx.PageCursor
+		var token *string
+		for {
+			if ctx.Err() != nil {
+				return answer{err: ctx.Err()}
+			}
+			out, err := c.EC2.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
+				NextToken: token, MaxResults: aws.Int32(5),
+				Filters: []ec2types.Filter{
+					owner,
+					{Name: aws.String("tag-key"), Values: karpenterTagKeys},
+					{Name: aws.String("instance-state-name"), Values: []string{"pending", "running"}},
+				},
+			})
+			if err != nil {
+				return answer{err: err}
+			}
+			hasInstance := slices.ContainsFunc(out.Reservations, func(r ec2types.Reservation) bool { return len(r.Instances) > 0 })
+			if hasInstance {
+				return answer{found: true}
+			}
+			token = out.NextToken
+			switch cursor.Advance(aws.ToString(token)) {
+			case awsx.PageComplete:
+				return answer{}
+			case awsx.PageRepeated:
+				return answer{err: errors.New("instance list did not advance")}
+			}
 		}
-		hasInstance := slices.ContainsFunc(out.Reservations, func(r ec2types.Reservation) bool { return len(r.Instances) > 0 })
-		return answer{found: hasInstance}
 	})
 	var firstErr error
 	for _, a := range answers[:started] {

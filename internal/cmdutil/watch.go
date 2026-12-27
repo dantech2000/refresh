@@ -71,6 +71,9 @@ func Watch(ctx context.Context, ios *IOStreams, interval time.Duration, after fu
 		after = time.After
 	}
 	for {
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
 		var frame, notes bytes.Buffer
 		read := *ios
 		read.Out, read.ErrOut = &frame, &notes

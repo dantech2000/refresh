@@ -86,16 +86,16 @@ refresh cluster upgrade [cluster] --to <version> [flags]
   -d, --dry-run[=true|false]               Print the plan and the verdict of the health gate, and change nothing
       --force[=true|false]                 Proceed past drain blockers and a vCPU quota surge, with a warning
   -h, --help[=true|false]                  help for upgrade
-  -n, --nodegroup strings                  Roll only these nodegroups, by exact name
-      --only strings                       Limit the run to these parts: control-plane, addons, nodegroups
+  -n, --nodegroup strings                  Roll only these nodegroups, by exact name (default [])
+      --only strings                       Limit the run to these parts: control-plane, addons, nodegroups (default [])
   -o, --output format                      Output format: table, json, yaml, plain (default table)
       --poll-interval duration             Time between two status polls (default 15s)
   -q, --quiet[=true|false]                 Print no progress; questions, warnings, and the result still show
       --require-healthy[=true|false]       Stop on any health warning, and do not ask
-      --skip-addon strings                 Leave these add-ons alone, by exact name
+      --skip-addon strings                 Leave these add-ons alone, by exact name (default [])
       --skip-health-check[=true|false]     Skip the health gate before the change
       --skip-insights-check[=true|false]   Do not refresh or read the cluster insights (not recommended)
-      --skip-nodegroup strings             Leave these nodegroups alone, by exact name
+      --skip-nodegroup strings             Leave these nodegroups alone, by exact name (default [])
       --skip-verify[=true|false]           Skip the verification after each nodegroup roll
       --to string                          Kubernetes version to reach, such as 1.33 (required)
       --wait-timeout duration              How long to wait for the whole upgrade; 0 means no limit (default 4h0m0s)
@@ -121,3 +121,5 @@ refresh cluster upgrade [cluster] --to <version> [flags]
 
 * [refresh cluster](refresh_cluster.md)	 - Work with EKS clusters
 
+
+<!-- refresh gen-docs -->

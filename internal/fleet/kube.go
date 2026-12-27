@@ -112,6 +112,7 @@ func (f *Fetcher) fillWorkloads(ctx context.Context, kube kubernetes.Interface, 
 }
 
 func countPods(ctx context.Context, nodes map[string]bool, list func(context.Context, metav1.ListOptions) (*corev1.PodList, error)) (Workloads, error) {
+	var cursor awsx.PageCursor
 	var counts Workloads
 	opts := metav1.ListOptions{Limit: 500, FieldSelector: "status.phase!=Succeeded"}
 	for {
@@ -132,7 +133,10 @@ func countPods(ctx context.Context, nodes map[string]bool, list func(context.Con
 				counts.SystemPods++
 			}
 		}
-		if page.Continue == "" {
+		switch cursor.Advance(page.Continue) {
+		case awsx.PageRepeated:
+			return Workloads{}, errors.New("pod list repeated a continuation token")
+		case awsx.PageComplete:
 			return counts, nil
 		}
 		opts.Continue = page.Continue

@@ -26,11 +26,14 @@ func (r *runner) runScaleStep(cp *ClusterPlan, s Step) StepResult {
 	req, _ := r.req.(ScaleRequest)
 	// The read is fresh: after the gate.
 	fresh, err := describe(r.readCtx, clients, resource)
+	original, planned := cp.Nodegroup(s.Ref.Name)
 	switch {
 	case err != nil:
 		return r.unsent(cp, res, err)
+	case planned && !original.CreatedAt.Equal(fresh.CreatedAt):
+		return r.blockStep(cp, res, StepBlocked, apidoc.ReasonUnknown, "nodegroup "+s.Ref.Name+" was replaced since the plan. Plan again")
 	case nodegroupInFlight(apidoc.NodegroupStatus(fresh.Status)):
-		return r.busyTarget(cp, res, clients, resource, fresh.Status)
+		return r.busyTarget(cp, res, clients, resource, fresh)
 	case apidoc.NodegroupStatus(fresh.Status) != apidoc.NodegroupStatusActive:
 		res.Status = StepBlocked
 		res.Failure = stepFailure(cp.Target, res, apidoc.ReasonUnknown, notActive(s.Ref.Name, apidoc.NodegroupStatus(fresh.Status)))
@@ -88,16 +91,9 @@ func (r *runner) runScaleStep(cp *ClusterPlan, s Step) StepResult {
 //
 // After Successful the nodegroup has nearly always settled, so it is
 // read at once, as waitSettled reads it, and polled only while it is
-// still changing. A read that fails is left to the polls.
+// still changing. Permanent errors end the wait immediately.
 func settleNow(ctx context.Context, poll awsx.PollClients, r Resource, done func(settledResource) (bool, error), o waitOptions) (settledResource, error) {
-	if state, err := describe(ctx, poll.Clients, r); err == nil {
-		ok, err := done(state)
-		o.progress(UpdateProgress{Resource: r, Status: state.Status, Final: ok || err != nil})
-		if ok || err != nil {
-			return state, err
-		}
-	}
-	return waitSettled(ctx, poll, r, done, o)
+	return followResource(ctx, poll, r, done, o, immediately)
 }
 
 // submitScale sends UpdateNodegroupConfig with a scaling config of the
@@ -131,10 +127,9 @@ func submitScale(ctx context.Context, c *awsx.Clients, r Resource, req ScaleRequ
 //     Cluster Autoscaler, which sets the desired capacity of the Auto
 //     Scaling group on its own schedule. The update did what it reported,
 //     and the step says what the size is now.
-//   - No desired size was sent: done. Only the bounds changed, and no node
-//     has to come or go.
 //   - ACTIVE: done.
 //   - DEGRADED, a failed status, or DELETING: an error.
+//   - No desired size was sent: done. Only the bounds changed.
 //   - Anything else: the nodegroup is still changing.
 func scaleSettled(nodegroup, updateID string, req ScaleRequest) func(settledResource) (bool, error) {
 	return func(s settledResource) (bool, error) {
@@ -149,16 +144,16 @@ func scaleSettled(nodegroup, updateID string, req ScaleRequest) func(settledReso
 					updateID, nodegroup, size.name, size.got, *size.want)
 			}
 		}
-		if req.Desired == nil {
-			return true, nil
-		}
 		switch ekstypes.NodegroupStatus(s.Status) {
 		case ekstypes.NodegroupStatusActive:
 			return true, nil
 		case ekstypes.NodegroupStatusDegraded, ekstypes.NodegroupStatusCreateFailed,
 			ekstypes.NodegroupStatusDeleteFailed, ekstypes.NodegroupStatusDeleting:
+			if req.Desired == nil {
+				return false, fmt.Errorf("nodegroup %s is %s after changing its scaling bounds", nodegroup, s.Status)
+			}
 			return false, fmt.Errorf("nodegroup %s is %s after the scale to %d nodes", nodegroup, s.Status, *req.Desired)
 		}
-		return false, nil
+		return req.Desired == nil, nil
 	}
 }

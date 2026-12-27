@@ -91,7 +91,8 @@ func refreshKey(t Target, live string) string {
 // then sends nothing and does not wait.
 func (ir *insightsRefresher) current(t Target, live string) bool {
 	at, ok := ir.done[refreshKey(t, live)]
-	return ok && ir.d.now().Sub(at) < insightsRefreshReuse
+	age := ir.d.now().Sub(at)
+	return ok && age >= 0 && age < insightsRefreshReuse
 }
 
 // refresh asks EKS to evaluate the insights of the cluster again and

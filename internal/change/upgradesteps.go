@@ -26,7 +26,7 @@ func (p *upgradePlanner) controlPlaneStep(to fleet.Version) Step {
 	switch {
 	case atLeast(p.live, to):
 		step.Action, step.Reason = Skip, AlreadyAtTarget
-	case p.snap.Cluster.Status == apidoc.ClusterStatusUpdating:
+	case p.snap.Cluster.Status == apidoc.ClusterStatusUpdating && evaluatedHop(p.live, to):
 		step.Action, step.Reason = Attach, InFlight
 	}
 	return step
@@ -116,8 +116,7 @@ func (p *upgradePlanner) nodegroupSteps(nodegroups []fleet.Nodegroup, to fleet.V
 //  3. EKS publishes no version for the hop target: Blocked, before.
 //  4. The installed version does not parse: Blocked, before. It is
 //     neither at the goal nor behind it.
-//  5. The installed version is the newest one for the hop target, or
-//     newer: Skip, after.
+//  5. A newer unlisted version blocks the hop. A matching build is skipped.
 //  6. The version at the start of the hop is not in the catalogue:
 //     Submit, before.
 //  7. Otherwise: Submit, after.
@@ -158,12 +157,16 @@ func (p *upgradePlanner) addonSteps(to fleet.Version) (before, after []Step) {
 		}
 		chosen := versions[0]
 		step.To = chosen
+		current := p.simAddons[a.Name]
+		if fleet.CompareAddonVersions(current, chosen) > 0 && !addonVersionListed(current, versions) {
+			blocked(BlockerUnavailable, "%s at %s is newer than the newest version compatible with %s (%s). Resolve compatibility manually before upgrading", a.Name, current, to, chosen)
+			continue
+		}
 		if fleet.CompareAddonVersions(a.Version, chosen) >= 0 {
 			step.Action, step.Reason = Skip, AlreadyAtTarget
 			after = append(after, step)
 			continue
 		}
-		current := p.simAddons[a.Name]
 		if fleet.CompareAddonVersions(current, chosen) < 0 {
 			p.simAddons[a.Name] = chosen
 		}

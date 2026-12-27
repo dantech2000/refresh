@@ -68,7 +68,8 @@ func StepStatus(s apidoc.StepStatus) Status {
 func PlanView(doc apidoc.Plan) Description {
 	d := Description{Title: "Plan", Subtitle: string(doc.Operation), Failures: doc.Failures}
 	worst := apidoc.PlanNothingToDo
-	for _, c := range doc.Clusters {
+	suffixes := sectionSuffixes(len(doc.Clusters), func(i int) apidoc.ClusterPlan { return doc.Clusters[i] })
+	for i, c := range doc.Clusters {
 		if decisionRank(c.Decision) > decisionRank(worst) {
 			worst = c.Decision
 		}
@@ -83,7 +84,7 @@ func PlanView(doc apidoc.Plan) Description {
 				d.blocker = c.Cluster + " (" + c.Region + ") · " + d.blocker
 			}
 		}
-		d.Sections = append(d.Sections, planSections(doc.Operation, c, sectionSuffix(len(doc.Clusters), c.Cluster))...)
+		d.Sections = append(d.Sections, planSections(doc.Operation, c, suffixes[i])...)
 	}
 	d.Status, d.Label = DecisionStatus(worst), string(worst)
 	if worst == apidoc.PlanNothingToDo && planHasBusyTarget(doc) {
@@ -126,13 +127,24 @@ func decisionRank(d apidoc.PlanDecision) int {
 	return 0
 }
 
-// sectionSuffix returns what follows a section title: nothing for a plan
-// of one cluster, and the cluster otherwise.
-func sectionSuffix(clusters int, cluster string) string {
-	if clusters <= 1 {
-		return ""
+// Preserve existing keys unless case folding would alias two targets.
+func sectionSuffixes(count int, at func(int) apidoc.ClusterPlan) []string {
+	out := make([]string, count)
+	if count <= 1 {
+		return out
 	}
-	return " " + cluster
+	seen := map[string]int{}
+	for i := range count {
+		seen[strings.ToLower(at(i).Cluster)]++
+	}
+	for i := range count {
+		c := at(i)
+		out[i] = " " + c.Cluster
+		if seen[strings.ToLower(c.Cluster)] > 1 {
+			out[i] += "@" + c.Region + "#" + strconv.Itoa(i+1)
+		}
+	}
+	return out
 }
 
 // planSections returns the sections of the plan of one cluster.
@@ -313,8 +325,9 @@ func RunView(doc apidoc.Run) Description {
 		FailuresTitle: "FAILURES",
 	}
 	manual := 0
-	for _, c := range doc.Clusters {
-		suffix := sectionSuffix(len(doc.Clusters), c.Cluster)
+	suffixes := sectionSuffixes(len(doc.Clusters), func(i int) apidoc.ClusterPlan { return doc.Clusters[i].ClusterPlan })
+	for i, c := range doc.Clusters {
+		suffix := suffixes[i]
 		left := manualSteps(c.Steps)
 		manual += len(left)
 		d.Sections = append(d.Sections,

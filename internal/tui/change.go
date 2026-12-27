@@ -31,7 +31,7 @@ func (m Model) changeScreen(w, h int) Block {
 			{sp(1), dim("On the fleet screen, select a cluster and press p, a, U, or B to preview one.")}}
 	}
 	top := m.changeHeader(c, w)
-	bodyH := h - len(top)
+	bodyH := max(0, h-len(top))
 	lw := max(44, w*48/100)
 	rw := w - lw - 1
 	return append(top, hjoin(bodyH, col{m.changeSteps(c, lw, bodyH), lw}, vrule(bodyH, m.bd), col{m.changeLog(c, rw, bodyH), rw})...)
@@ -262,16 +262,13 @@ func (m Model) nodeTable(c state.Change, ref change.StepRef, w int) Block {
 	snap := p.Snapshot
 	nodes := slices.Clone(snap.Nodes)
 	slices.SortStableFunc(nodes, func(a, b noderoll.NodeView) int { return phaseOrder(a) - phaseOrder(b) })
-	old, nameW := 0, len("NODE")
+	nameW := len("NODE")
 	for _, n := range nodes {
-		if !n.OnTarget {
-			old++
-		}
 		nameW = max(nameW, width(n.Name))
 	}
 	nameW = min(nameW, 30)
 	// At least one, so that a roll with no node yet divides by no zero.
-	planned := max(1, snap.Total, old+snap.ReadyTarget+snap.Joining)
+	planned := max(1, snap.Total)
 	source := "watched"
 	if !p.Watching {
 		source = "polled"

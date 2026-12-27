@@ -64,7 +64,7 @@ func TestVersionSkew(t *testing.T) {
 		{
 			name: "a nodegroup ahead or of another major version is not behind", cp: "1.33",
 			nodegroups: []fleet.Nodegroup{ng("ng-a", "1.34"), ng("ng-b", "2.30")},
-			outcome:    health.Pass, message: "every nodegroup on 1.33 and every add-on at its latest",
+			outcome:    health.Unreadable, message: "not read: nodegroup ng-a, nodegroup ng-b",
 		},
 		{
 			name: "a part that was not read", cp: "1.33",
@@ -83,7 +83,7 @@ func TestVersionSkew(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			snap := &fleet.Snapshot{Cluster: fleet.Cluster{Name: "prod", Version: mustVersion(t, tt.cp)}, Nodegroups: tt.nodegroups, Addons: tt.addons}
-			snap.Have.Cluster = fleet.Collected
+			snap.Have = fleet.Have{Cluster: fleet.Collected, Nodegroups: fleet.Collected, Addons: fleet.Collected}
 			got := health.VersionSkew().Run(context.Background(), &health.Input{Snapshot: snap})
 			if got.Outcome != tt.outcome || got.Message != tt.message {
 				t.Errorf("result = %s %q,\nwant %s %q", got.Outcome, got.Message, tt.outcome, tt.message)

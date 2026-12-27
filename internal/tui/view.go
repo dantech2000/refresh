@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/dantech2000/refresh/internal/domain"
 	"github.com/dantech2000/refresh/internal/tui/state"
 	"github.com/dantech2000/refresh/internal/view"
 )
@@ -71,7 +72,7 @@ func (m Model) frame() Block {
 // tok is a status token: the mark and the label, both in the color of the
 // status.
 func (m Model) tok(s view.Status, label string) Seg {
-	return statusSeg(s, m.th.Mark(s)+" "+label)
+	return statusSeg(s, m.th.Mark(s)+" "+view.TerminalText(label))
 }
 
 // mark is the mark of a status in its color.
@@ -117,7 +118,7 @@ func (m Model) topBar(w int) Line {
 		synced,
 	}
 	badgeL := Line{badge(view.RoleWarn, "READ-ONLY")}
-	if !m.st.ReadOnly {
+	if m.loaded && !m.st.ReadOnly {
 		badgeL = Line{badge(view.RoleFail, "CHANGES ON")} // this TUI can change real clusters
 	}
 	for _, drop := range [][]int{nil, {1}, {1, 2}, {0, 1, 2}, {0, 1, 2, 3}} {
@@ -157,6 +158,10 @@ func (m Model) logStrip(w int) Line {
 	var cluster state.Key
 	if m.screen != screenFleet {
 		cluster = m.cluster().Key
+		if c, ok := m.change(); ok && m.screen == screenChange {
+			cluster.Name = domain.ClusterName(c.Target.Cluster)
+			cluster.Region = domain.Region(c.Target.Region)
+		}
 	}
 	for i := len(m.st.Feed) - 1; i >= 0; i-- {
 		e := m.st.Feed[i]

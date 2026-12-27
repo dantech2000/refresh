@@ -113,8 +113,14 @@ func evaluateWorkloads(total, running int, problems []finding) Result {
 // podProblem says what is wrong with a pod, or "" for a Running pod whose
 // containers are all ready.
 func podProblem(pod *corev1.Pod) string {
+	if pod.Status.Phase == "" {
+		return "phase unknown"
+	}
 	if pod.Status.Phase != corev1.PodRunning {
 		return string(pod.Status.Phase)
+	}
+	if len(pod.Status.ContainerStatuses) == 0 || len(pod.Status.ContainerStatuses) < len(pod.Spec.Containers) {
+		return "container readiness unknown"
 	}
 	for _, c := range pod.Status.ContainerStatuses {
 		if !c.Ready {

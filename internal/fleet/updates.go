@@ -71,7 +71,12 @@ func RollbackWindowOf(snap *Snapshot, now time.Time) (Rollback, bool) {
 			}
 		}
 	}
-	if upgrade == nil || (rollback != nil && rollback.CreatedAt.After(upgrade.CreatedAt)) || snap.Cluster.Version.Minor == 0 {
+	// A reversed clock or a tie cannot establish that an upgrade was
+	// the last successful transition to the current version.
+	if upgrade == nil || upgrade.CreatedAt.IsZero() || upgrade.CreatedAt.After(now) || snap.Cluster.Version.Minor == 0 {
+		return Rollback{}, false
+	}
+	if rollback != nil && (rollback.CreatedAt.IsZero() || !rollback.CreatedAt.Before(upgrade.CreatedAt)) {
 		return Rollback{}, false
 	}
 	until := upgrade.CreatedAt.Add(RollbackWindow)
@@ -110,8 +115,8 @@ func (f *Fetcher) fetchUpdates(ctx context.Context, c *awsx.Clients, cluster str
 		if err != nil {
 			return described{err: err}
 		}
-		if out.Update == nil {
-			return described{}
+		if !awsx.MatchesUpdate(id, out.Update) {
+			return described{err: errEmptyAnswer}
 		}
 		return described{update: newUpdate(out.Update)}
 	})
@@ -120,9 +125,7 @@ func (f *Fetcher) fetchUpdates(ctx context.Context, c *awsx.Clients, cluster str
 		if r.err != nil {
 			return nil, stateOf(r.err), r.err
 		}
-		if r.update.ID != "" {
-			updates = append(updates, r.update)
-		}
+		updates = append(updates, r.update)
 	}
 	if started < len(results) {
 		return nil, NotAttempted, nil

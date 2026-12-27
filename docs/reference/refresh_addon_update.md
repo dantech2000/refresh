@@ -75,7 +75,7 @@ refresh addon update [addon...] [flags]
       --poll-interval duration           Time between two status polls (default 15s)
   -q, --quiet[=true|false]               Print no progress; questions, warnings, and the result still show
       --require-healthy[=true|false]     Stop on any health warning, and do not ask
-      --skip-addon strings               Leave these add-ons out of --all, by exact name
+      --skip-addon strings               Leave these add-ons out of --all, by exact name (default [])
       --skip-health-check[=true|false]   Skip the health gate before the change
       --version string                   Add-on version to move to, with exactly one add-on (default: the latest that the cluster can run)
       --wait-timeout duration            How long to wait for each add-on; 0 means no limit (default 5m0s)
@@ -101,3 +101,5 @@ refresh addon update [addon...] [flags]
 
 * [refresh addon](refresh_addon.md)	 - Work with EKS add-ons
 
+
+<!-- refresh gen-docs -->

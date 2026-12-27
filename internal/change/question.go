@@ -140,23 +140,31 @@ func startQuestion(p *Plan) string {
 func fleetQuestion(p *Plan) *Question {
 	q := &Question{Kind: ConfirmStart}
 	var rolls, left []string
+	counts := map[string]int{}
+	for i := range p.Clusters {
+		counts[p.Clusters[i].Cluster]++
+	}
 	count := 0
 	for i := range p.Clusters {
 		cp := &p.Clusters[i]
+		label := cp.Cluster
+		if counts[label] > 1 {
+			label += " (" + cp.Region + ")"
+		}
 		names := workNames(cp.Steps())
 		switch {
 		case cp.Decision() == DecisionBlocked:
-			left = append(left, cp.Cluster)
+			left = append(left, label)
 			continue
 		case len(names) == 0:
 			continue
 		}
 		count += len(names)
-		rolls = append(rolls, cp.Cluster+": "+strings.Join(names, ", "))
+		rolls = append(rolls, label+": "+strings.Join(names, ", "))
 		if v := cp.Gate; v.Decision == health.Ask {
 			q.Kind = GateWarnings
 			for _, reason := range v.Reasons {
-				q.Reasons = append(q.Reasons, cp.Cluster+": "+reason.String())
+				q.Reasons = append(q.Reasons, label+": "+reason.String())
 			}
 		}
 	}

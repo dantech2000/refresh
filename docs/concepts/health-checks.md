@@ -373,7 +373,7 @@ After a roll, the command verifies the result. `--skip-verify` leaves this out.
 | Check | Issue (exit `5`) | Could not read (exit `4`) |
 |---|---|---|
 | `NodegroupActive` | A rolled nodegroup is not `ACTIVE` | The nodegroup could not be read |
-| `NodesReady` | A new node is not `Ready` after the wait | The node list fails |
+| `NodesReady` | A new node is not `Ready` or ready capacity is below the desired size after the wait | The node list or desired size cannot be confirmed |
 | `NewPendingPods` | A pod that was not `Pending` before the roll is `Pending` and stuck: the scheduler cannot place it, or a container cannot pull its image or read its configuration | The pod list fails |
 
 `NodesReady` waits for the new nodes: at most 2 minutes, and never past the

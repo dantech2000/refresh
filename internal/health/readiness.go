@@ -140,6 +140,12 @@ func runVersionSkew(_ context.Context, in *Input) Result {
 	atLimit, behind, unreadNodegroups := nodegroupSkew(snap)
 	addonsBehind, unreadAddons := addonSkew(snap)
 	unread := slices.Concat(unreadNodegroups, unreadAddons)
+	if !snap.Have.Nodegroups.Listed() {
+		unread = append(unread, "nodegroup list")
+	}
+	if !snap.Have.Addons.Listed() {
+		unread = append(unread, "add-on list")
+	}
 	r := Result{Findings: findingNames(slices.Concat(atLimit, behind, addonsBehind))}
 	var parts []string
 	if len(behind) > 0 {
@@ -173,7 +179,7 @@ func runVersionSkew(_ context.Context, in *Input) Result {
 // each as the message names it.
 func nodegroupSkew(snap *fleet.Snapshot) (atLimit, behind []finding, unread []string) {
 	for _, n := range snap.Nodegroups {
-		if n.State != fleet.Collected {
+		if n.State != fleet.Collected || n.Version.IsZero() || n.Version.Major != snap.Cluster.Version.Major || n.Version.Compare(snap.Cluster.Version) > 0 {
 			unread = append(unread, "nodegroup "+n.Name)
 			continue
 		}
@@ -192,7 +198,7 @@ func nodegroupSkew(snap *fleet.Snapshot) (atLimit, behind []finding, unread []st
 // as the message names it.
 func addonSkew(snap *fleet.Snapshot) (behind []finding, unread []string) {
 	for _, a := range snap.Addons {
-		if a.State != fleet.Collected || a.LatestState != fleet.Collected {
+		if a.State != fleet.Collected || a.LatestState != fleet.Collected || !fleet.ValidAddonVersion(a.Version) || !fleet.ValidAddonVersion(a.Latest) {
 			unread = append(unread, "add-on "+a.Name)
 			continue
 		}

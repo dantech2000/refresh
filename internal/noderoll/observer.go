@@ -128,7 +128,7 @@ func (o *Observer) identify(ctx context.Context) error {
 // Watching reports whether the observer reads from the caches of its
 // watches. A snapshot then costs no request for the nodes and the events,
 // so a caller can take one more often.
-func (o *Observer) Watching() bool { return o.inf != nil }
+func (o *Observer) Watching() bool { return o.inf != nil && o.inf.nodesWatch.ok() }
 
 // Close stops the watches and waits for their goroutines. The observer
 // lists on each snapshot after it. Close may be called more than once.
@@ -148,7 +148,14 @@ func (o *Observer) Close() {
 // the cache has to be proved: see proveNodes.
 func (o *Observer) listNodes(ctx context.Context) ([]*corev1.Node, error) {
 	o.cached = false
-	if o.inf == nil || !o.inf.nodesWatch.ok() {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if o.inf == nil {
+		return o.listNodesLive(ctx)
+	}
+	activity := o.inf.nodesWatch.consume()
+	if activity == brokenWatch {
 		return o.listNodesLive(ctx)
 	}
 	cached, err := o.inf.nodes.List(labels.Everything())
@@ -156,14 +163,20 @@ func (o *Observer) listNodes(ctx context.Context) ([]*corev1.Node, error) {
 		return nil, err
 	}
 	now := o.now()
-	if o.inf.nodesWatch.heard() || o.proved.IsZero() {
+	if activity == activeWatch || o.proved.IsZero() {
 		o.proved = now
 	}
-	if now.Sub(o.proved) < watchProofLimit {
+	if freshAt(now, o.proved, watchProofLimit) {
 		o.cached = true
 		return cached, nil
 	}
 	return o.proveNodes(ctx, cached)
+}
+
+// A clock correction invalidates evidence recorded in the future.
+func freshAt(now, at time.Time, limit time.Duration) bool {
+	age := now.Sub(at)
+	return age >= 0 && age < limit
 }
 
 // proveNodes lists the nodes because the watch delivered nothing for
@@ -185,6 +198,7 @@ func (o *Observer) proveNodes(ctx context.Context, cached []*corev1.Node) ([]*co
 	if !sameNodes(cached, live) {
 		o.inf.nodesWatch.lags()
 		o.inf.eventsWatch.lags()
+		o.warnings.state = warningsStale
 	}
 	return live, nil
 }
@@ -235,6 +249,9 @@ func (o *Observer) Snapshot(ctx context.Context) (Snapshot, error) {
 	// a snapshot must not show what the cache held that long ago. When the
 	// live list differs, the snapshot shows it. Its pods are not read
 	// again, so the snapshot takes no longer: the next one reads them.
+	if snap.Draining == 0 {
+		o.drains = drainCache{refresh: o.drains.refresh}
+	}
 	if snap.Draining > 0 && !o.fillPodEviction(ctx, &snap) && o.cached {
 		live, err := o.proveNodes(ctx, nodes)
 		if err != nil {

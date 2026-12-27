@@ -53,6 +53,9 @@ func (p *Progress) Add(_ string, snaps []*fleet.Snapshot) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.status != nil {
+		p.status.Clear()
+	}
 	p.answered++
 	p.snaps = append(p.snaps, snaps...)
 	if p.table.Draw(p.render(p.snaps, p.answered)) || p.status == nil {
@@ -63,6 +66,8 @@ func (p *Progress) Add(_ string, snaps []*fleet.Snapshot) {
 
 // Clear removes what Add drew, so that the final table prints once.
 func (p *Progress) Clear() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.table != nil {
 		p.table.Clear()
 	}

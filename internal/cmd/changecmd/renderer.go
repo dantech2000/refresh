@@ -40,8 +40,8 @@ type LineRenderer struct {
 }
 
 type pollLine struct {
-	status, pollError string
-	at                time.Time
+	updateID, status, pollError string
+	at                          time.Time
 }
 
 // NewRenderer returns the renderer of a command that has no live panel.
@@ -77,6 +77,8 @@ func (r *LineRenderer) Render(e change.Event) {
 	th := r.ios.ErrTheme()
 	switch e.Kind {
 	case change.PlanReady:
+		clear(r.polls)
+		clear(r.steps)
 		doc := e.Plan.Document()
 		r.fleet = len(doc.Clusters) > 1
 		r.phases = doc.Operation == change.ClusterUpgrade || doc.Operation == change.ClusterRollback
@@ -185,15 +187,20 @@ func (r *LineRenderer) name(ref change.StepRef) string {
 // last line of the update is a minute old.
 func (r *LineRenderer) poll(e change.Event) {
 	// The poll that ends a wait says what the line of the step says next.
-	if r.quiet || e.Update.Final {
+	if e.Update.Final {
+		delete(r.polls, e.Step)
 		return
 	}
-	u, last := e.Update, r.polls[e.Step]
-	changed := u.Status != last.status || u.PollError != last.pollError
+	if r.quiet {
+		return
+	}
+	u := e.Update
+	last, seen := r.polls[e.Step]
+	changed := !seen || u.UpdateID != last.updateID || u.Status != last.status || u.PollError != last.pollError
 	if !changed && e.At.Sub(last.at) < quietInterval {
 		return
 	}
-	r.polls[e.Step] = pollLine{status: u.Status, pollError: u.PollError, at: e.At}
+	r.polls[e.Step] = pollLine{updateID: u.UpdateID, status: u.Status, pollError: u.PollError, at: e.At}
 	name := r.name(e.Step)
 	switch {
 	case u.PollError != "":

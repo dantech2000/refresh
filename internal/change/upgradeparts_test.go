@@ -17,7 +17,7 @@ func TestParseParts(t *testing.T) {
 	if _, err := ParseParts([]string{"controlplane"}); err == nil || !strings.Contains(err.Error(), "control-plane, addons, nodegroups") {
 		t.Fatalf("a word that is no part: err = %v", err)
 	}
-	for _, empty := range [][]string{{""}, {","}, {" , "}} {
+	for _, empty := range [][]string{{""}, {","}, {" , "}, {"addons", ""}, {",addons"}, {"addons,"}} {
 		if _, err := ParseParts(empty); err == nil {
 			t.Fatalf("%q: an empty --only means every part", empty)
 		}

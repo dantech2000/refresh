@@ -28,11 +28,11 @@ type Line []Seg
 type Block []Line
 
 // Segment helpers keep screen code short.
-func tx(s string) Seg                       { return Seg{Text: s, Role: view.RoleText} }
-func role(r view.Role, s string) Seg        { return Seg{Text: s, Role: r} }
-func bold(r view.Role, s string) Seg        { return Seg{Text: s, Role: r, Bold: true} }
-func dim(s string) Seg                      { return Seg{Text: s, Role: view.RoleDim} }
-func sub(s string) Seg                      { return Seg{Text: s, Role: view.RoleSubtext} }
+func tx(s string) Seg                       { return Seg{Text: view.TerminalText(s), Role: view.RoleText} }
+func role(r view.Role, s string) Seg        { return Seg{Text: view.TerminalText(s), Role: r} }
+func bold(r view.Role, s string) Seg        { return Seg{Text: view.TerminalText(s), Role: r, Bold: true} }
+func dim(s string) Seg                      { return Seg{Text: view.TerminalText(s), Role: view.RoleDim} }
+func sub(s string) Seg                      { return Seg{Text: view.TerminalText(s), Role: view.RoleSubtext} }
 func sp(n int) Seg                          { return Seg{Text: strings.Repeat(" ", max(0, n))} }
 func statusSeg(s view.Status, t string) Seg { return Seg{Text: t, Role: view.RoleOf(s)} }
 

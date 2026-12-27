@@ -68,17 +68,21 @@ func planUpgrade(ctx context.Context, d Deps, req UpgradeRequest, refresh *insig
 	if err != nil {
 		return nil, err
 	}
-	if refresh != nil && p.readsInsights() {
+	for attempt := 0; refresh != nil && p.readsInsights(); attempt++ {
 		t, live := p.cp.Target, p.live.String()
-		if !refresh.current(t, live) {
-			if err := refresh.refresh(ctx, t, live); err != nil {
-				p.in.Insights = func(fleet.Version) insightsRead { return insightsRead{Refreshed: true, RefreshErr: err} }
-			} else {
-				d.Fetch = d.Fetch.Fresh()
-				if p, err = start(); err != nil {
-					return nil, err
-				}
-			}
+		if refresh.current(t, live) {
+			break
+		}
+		if attempt >= maxHops {
+			return nil, errors.New("cluster kept changing while refreshing insights. Plan again")
+		}
+		if err := refresh.refresh(ctx, t, live); err != nil {
+			p.in.Insights = func(fleet.Version) insightsRead { return insightsRead{Refreshed: true, RefreshErr: err} }
+			break
+		}
+		d.Fetch = d.Fetch.Fresh()
+		if p, err = start(); err != nil {
+			return nil, err
 		}
 	}
 	plan := p.finish()

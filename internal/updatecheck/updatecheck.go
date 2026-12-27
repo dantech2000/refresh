@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dantech2000/refresh/internal/atomicfile"
 )
 
 // DefaultURL is the GitHub Releases "latest" endpoint of this project.
@@ -63,6 +65,12 @@ type cache struct {
 	LatestTag string    `json:"latestTag"`
 }
 
+// A clock correction must not suppress release checks indefinitely.
+func (c cache) fresh(now time.Time) bool {
+	age := now.Sub(c.LastCheck)
+	return age >= 0 && age < checkInterval
+}
+
 // release is the subset of the GitHub release payload we parse.
 type release struct {
 	TagName string `json:"tag_name"`
@@ -74,7 +82,7 @@ type release struct {
 // otherwise it returns the error, which callers ignore (fail-silent).
 func (c *Checker) LatestTag(ctx context.Context) (string, error) {
 	cached, ok := c.readCache()
-	if ok && c.now().Sub(cached.LastCheck) < checkInterval {
+	if ok && cached.fresh(c.now()) {
 		return cached.LatestTag, nil
 	}
 
@@ -173,20 +181,7 @@ func (c *Checker) writeCache(cc cache) {
 	// Write a temporary file and rename it over the cache, so another
 	// refresh that reads the cache now sees the old file or the new one,
 	// never a part of one. CreateTemp makes the file private (0600).
-	tmp, err := os.CreateTemp(filepath.Dir(c.CachePath), filepath.Base(c.CachePath)+".*.tmp")
-	if err != nil {
-		return
-	}
-	_, err = tmp.Write(b)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), c.CachePath)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-	}
+	_ = atomicfile.Replace(c.CachePath, b)
 }
 
 // UpgradeHint returns a one-line "newer version available" message when latest

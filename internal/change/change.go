@@ -150,9 +150,9 @@ func (RollRequest) kind() Kind { return NodegroupUpdate }
 type Selector struct {
 	// Text is the selection as the user wrote it, as -f flags, such as
 	// "-f name=web-*".
-	// A message names it, and two requests with the same Text ask for the
-	// same selection.
 	Text string
+	// Filters preserves argument boundaries even when a pattern contains " -f ".
+	Filters []string
 	// Match reports whether the selection takes the nodegroup.
 	Match func(n fleet.Nodegroup) bool
 }
