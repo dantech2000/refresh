@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.19.3](https://github.com/dantech2000/refresh/compare/v0.19.2...v0.19.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **deps:** bump github.com/go-openapi/swag/fileutils ([#779](https://github.com/dantech2000/refresh/issues/779)) ([1abad08](https://github.com/dantech2000/refresh/commit/1abad089822111972bce985df68c4724ca4cdd28))
+* **deps:** bump github.com/go-openapi/swag/pools from 0.30.1 to 0.31.0 ([#783](https://github.com/dantech2000/refresh/issues/783)) ([02ad159](https://github.com/dantech2000/refresh/commit/02ad15920e9574179c01dc221963736e6c73c966))
+
 ## [0.19.2](https://github.com/dantech2000/refresh/compare/v0.19.1...v0.19.2) (2026-12-27)
 
 
